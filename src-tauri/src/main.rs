@@ -17,14 +17,43 @@ struct Pty {
 #[derive(Default)]
 struct Ptys(Mutex<HashMap<u32, Pty>>);
 
+
+/// PowerShell init: every accepted command line is appended (time, folder, text) to our own history log.
+const HISTORY_INIT_PS: &str = r#"try { $__old = (Get-PSReadLineOption).AddToHistoryHandler; Set-PSReadLineOption -AddToHistoryHandler ({ param($l) $r = if ($__old) { $__old.Invoke($l) } else { $true }; try { if ($l.Trim() -and (($r -is [bool] -and $r) -or "$r" -eq 'MemoryAndFile')) { $o = [pscustomobject]@{ t = (Get-Date).ToString('s'); d = (Get-Location).Path; c = $l } | ConvertTo-Json -Compress; [System.IO.File]::AppendAllText($env:MINITERM_HISTORY_LOG, $o + "`n", (New-Object System.Text.UTF8Encoding $false)) } } catch {}; $r }.GetNewClosure()) } catch {}"#;
+
+fn b64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(T[(n >> 18 & 63) as usize] as char);
+        out.push(T[(n >> 12 & 63) as usize] as char);
+        out.push(if c.len() > 1 { T[(n >> 6 & 63) as usize] as char } else { '=' });
+        out.push(if c.len() > 2 { T[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn history_init_arg() -> String {
+    let utf16: Vec<u8> = HISTORY_INIT_PS.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    b64(&utf16)
+}
+
 fn spawn_shell(
     pair: &portable_pty::PtyPair,
     cwd: &Option<String>,
+    hist_log: &Option<String>,
 ) -> Result<Box<dyn Child + Send + Sync>, String> {
     let mut last = String::new();
     for exe in ["pwsh.exe", "powershell.exe"] {
         let mut cmd = CommandBuilder::new(exe);
         cmd.arg("-NoLogo");
+        if let Some(p) = hist_log {
+            cmd.env("MINITERM_HISTORY_LOG", p);
+            cmd.arg("-NoExit");
+            cmd.arg("-EncodedCommand");
+            cmd.arg(history_init_arg());
+        }
         if let Some(c) = cwd {
             if std::path::Path::new(c).is_dir() {
                 cmd.cwd(c);
@@ -52,7 +81,8 @@ fn pty_spawn(
     let pair = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
-    let child = spawn_shell(&pair, &cwd)?;
+    let hist_log = store_path(&app, "history.log").ok().map(|p| p.to_string_lossy().into_owned());
+    let child = spawn_shell(&pair, &cwd, &hist_log)?;
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
@@ -119,13 +149,32 @@ fn pty_kill(state: State<Ptys>, id: u32) {
     }
 }
 
-/// PSReadLine history, newest first, de-duplicated.
+#[derive(serde::Serialize)]
+struct HistItem {
+    cmd: String,
+    t: Option<String>,
+    d: Option<String>,
+}
+
+/// PSReadLine history, newest first, de-duplicated; commands run since the history log exists carry time and folder.
 #[tauri::command]
-fn read_history() -> Vec<String> {
+fn read_history(app: AppHandle) -> Vec<HistItem> {
     let Ok(appdata) = std::env::var("APPDATA") else { return vec![] };
     let path = std::path::Path::new(&appdata)
         .join("Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt");
     let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
+    let mut meta: HashMap<String, (String, String)> = HashMap::new();
+    if let Ok(lp) = store_path(&app, "history.log") {
+        if let Ok(log) = std::fs::read_to_string(lp) {
+            for line in log.lines() {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(line) {
+                    if let (Some(c), Some(t), Some(d)) = (v["c"].as_str(), v["t"].as_str(), v["d"].as_str()) {
+                        meta.insert(c.trim().to_string(), (t.to_string(), d.to_string()));
+                    }
+                }
+            }
+        }
+    }
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for line in text.lines().rev() {
@@ -133,7 +182,8 @@ fn read_history() -> Vec<String> {
         if l.is_empty() || !seen.insert(l.to_string()) {
             continue;
         }
-        out.push(l.to_string());
+        let m = meta.get(l);
+        out.push(HistItem { cmd: l.to_string(), t: m.map(|x| x.0.clone()), d: m.map(|x| x.1.clone()) });
         if out.len() >= 5000 {
             break;
         }

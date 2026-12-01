@@ -35,7 +35,7 @@ const STORE = 'miniterm.json.text';
 export const jsonViewer: Plugin = {
   id: 'json',
   title: 'JSON',
-  icon: '{ }',
+  icon: 'braces',
   exts: ['json', 'jsonl', 'geojson'],
   mount(root, api) {
     const ta = h('textarea', { class: 'pta', placeholder: 'Вставь JSON сюда…', spellcheck: false });

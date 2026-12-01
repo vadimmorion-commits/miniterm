@@ -8,7 +8,7 @@ import { timeTool } from './time';
 const installTool: Plugin = {
   id: 'install',
   title: 'Установка',
-  icon: '📦',
+  icon: 'package',
   mount(root, api) {
     root.textContent = 'Загрузка…';
     void import('./install').then(m => { root.textContent = ''; m.mountInstaller(root, api); });
@@ -18,7 +18,7 @@ const installTool: Plugin = {
 const httpTool: Plugin = {
   id: 'http',
   title: 'HTTP',
-  icon: '🌐',
+  icon: 'globe',
   mount(root, api) {
     root.textContent = 'Загрузка…';
     void import('./http').then(m => { root.textContent = ''; m.mountHttp(root, api); });

@@ -7,62 +7,115 @@
 </head>
 <body>
   <div id="top" data-tauri-drag-region>
-    <button id="btnSide" class="ib" title="Вкладки (Ctrl+B)">▤</button>
-    <button id="btnFiles" class="ib" title="Проводник (Ctrl+Shift+B)">🗁</button>
-    <button id="btnTools" class="ib" title="Инструменты: JSON, Parquet, время (Ctrl+Shift+J)">🧰</button>
-    <button id="btnSet" class="ib" title="Настройки">⚙</button>
+    <button id="btnSide" class="ib" title="Боковая панель (Ctrl+B)" data-ic="panel-left" data-sz="16"></button>
+    <button id="btnFiles" class="ib" title="Проводник (Ctrl+Shift+B)" data-ic="folder" data-sz="16"></button>
+    <button id="btnTools" class="ib" title="Панель инструментов (Ctrl+Shift+J)" data-ic="wrench" data-sz="16"></button>
+    <button id="btnSet" class="ib" title="Настройки" data-ic="settings" data-sz="16"></button>
     <span id="verBadge" class="vb" title="Сборка"></span>
     <button id="btnUpd" class="updbtn" hidden></button>
     <div class="grow" data-tauri-drag-region></div>
-    <button id="btnHist" title="Поиск по истории (Ctrl+R)">⌕ Поиск по истории команд…</button>
+    <button id="btnHist" title="Поиск по истории (Ctrl+R)"><span data-ic="search" data-sz="14"></span><span class="lbl">Поиск по истории команд…</span><kbd>Ctrl+R</kbd></button>
     <div class="grow" data-tauri-drag-region></div>
-    <button id="btnKey" class="keybtn" title="Нажать клавишу (настраивается в ⚙)" hidden></button>
-    <button id="wMin" class="wc" title="Свернуть">—</button>
-    <button id="wMax" class="wc" title="Развернуть">▢</button>
-    <button id="wClose" class="wc close" title="Закрыть">✕</button>
+    <button id="btnKey" class="keybtn" title="Нажать клавишу (настраивается в настройках)" hidden></button>
+    <span class="vsep"></span>
+    <button id="wMin" class="wc" title="Свернуть" data-ic="minus" data-sz="14"></button>
+    <button id="wMax" class="wc" title="Развернуть" data-ic="square" data-sz="12"></button>
+    <button id="wClose" class="wc close" title="Закрыть" data-ic="x" data-sz="14"></button>
   </div>
   <div id="body">
     <aside id="side">
       <div class="shead">
-        <input id="tabq" placeholder="Поиск вкладок…" />
-        <button id="newbtn" class="ib" title="Новая вкладка (Ctrl+T)">+</button>
+        <label class="sbox"><span data-ic="search" data-sz="14"></span><input id="tabq" placeholder="Поиск вкладок…" /></label>
+        <button id="newbtn" class="sbtn" title="Новая вкладка (Ctrl+T)" data-ic="plus" data-sz="14"></button>
       </div>
       <div id="tablist"></div>
-      <div id="sidesplit" hidden title="Потяни, чтобы изменить высоту · двойной клик — авто"></div>
+      <div id="sidesplit" hidden title="Потяните или кликните дважды для авто-высоты"></div>
       <div id="sideplug" hidden></div>
     </aside>
     <aside id="files" hidden>
       <div class="shead">
-        <button id="fUp" class="ib" title="На уровень вверх">↑</button>
-        <button id="fRef" class="ib" title="Обновить">⟳</button>
+        <button id="fUp" class="ib sm" title="На уровень вверх" data-ic="arrow-up" data-sz="14"></button>
+        <button id="fRef" class="ib sm" title="Обновить" data-ic="refresh" data-sz="13"></button>
         <div id="fpath"></div>
-        <button id="fClose" class="ib" title="Закрыть">✕</button>
+        <button id="fClose" class="ib sm" title="Закрыть" data-ic="x" data-sz="14"></button>
       </div>
       <div class="shead"><input id="fq" placeholder="Поиск папок и файлов…" /></div>
       <div id="ftree"></div>
-      <div id="fhint">клик — открыть · двойной клик — cd / вставить путь</div>
+      <div id="fhint">Клик — открыть · 2× — cd / путь</div>
     </aside>
     <div id="main"></div>
     <aside id="tools" hidden>
-      <div id="tgrip" title="Потяни, чтобы изменить ширину"></div>
-      <div class="shead"><div id="ttabs"></div><button id="tWide" class="ib" title="На всю рабочую область (терминал скрывается)">⤢</button><button id="tClose" class="ib" title="Закрыть">✕</button></div>
+      <div id="tgrip" title="Потяните, чтобы изменить ширину"></div>
+      <div class="shead">
+        <div id="ttabs"></div>
+        <div class="tctl">
+          <button id="tWide" class="ib sm" title="На всю рабочую область" data-ic="maximize" data-sz="14"></button>
+          <button id="tClose" class="ib sm" title="Закрыть панель (Ctrl+Shift+J)" data-ic="x" data-sz="14"></button>
+        </div>
+      </div>
       <div id="tbody"></div>
     </aside>
   </div>
-  <div id="settings" hidden>
-    <div class="row"><span>Размер шрифта</span>
-      <button id="fsMinus" class="ib">−</button><span id="fsVal">14</span><button id="fsPlus" class="ib">+</button></div>
-    <div class="row"><span>Отладочный лог (курсор, набор)</span><input type="checkbox" id="dbgOn"></div>
-    <div class="row"><span class="dimtxt" id="dbgPath">лог: &lt;папка данных&gt;\debug.log</span></div>
-    <div class="row"><span>Кнопка клавиши в шапке</span><input type="checkbox" id="hkOn"></div>
-    <div class="row"><span>Клавиши (до 4)</span><input id="hkKeys" class="sin" placeholder="F8 или Ctrl+Alt+B" spellcheck="false"></div>
-    <div class="row"><span>Режим</span><select id="hkMode" class="sin"><option value="hold">зажать / отпустить (2 клика)</option><option value="tap">одно нажатие</option></select></div>
-    <div class="row"><button id="updCheck">Проверить обновления</button><span id="updStatus" class="dimtxt"></span></div>
-    <div class="row"><button id="resetLayout">Сбросить вкладки и раскладку</button></div>
+
+  <div id="settings" class="ov center" hidden>
+    <div class="modal">
+      <div class="mhead"><span>Настройки MiniTerm</span><button id="setClose" class="ib" title="Закрыть" data-ic="x" data-sz="16"></button></div>
+      <div class="mtabs">
+        <button class="mtab on" data-tab="appearance">Внешний вид и терминал</button>
+        <button class="mtab" data-tab="system">Клавиша и система</button>
+      </div>
+      <div class="mbody" id="tab-appearance">
+        <div>
+          <span class="lbl2">Тема оформления (UI и терминал)</span>
+          <div class="grid3" id="themeCards"></div>
+        </div>
+        <label><span class="lbl2">Шрифт терминала</span><select id="fontSel" class="field"></select></label>
+        <div class="grid2">
+          <div><span class="lbl2">Размер и межстрочный</span>
+            <div class="seg">
+              <div class="stepper"><button id="fsMinus" title="Меньше (Ctrl+-)">−</button><span id="fsVal">14</span><button id="fsPlus" title="Больше (Ctrl+=)">+</button></div>
+              <select id="lhSel" class="field mono"><option value="1">1.0</option><option value="1.1">1.1</option><option value="1.2">1.2</option><option value="1.3">1.3</option><option value="1.4">1.4</option></select>
+            </div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div><span class="lbl2">Курсор</span>
+            <div class="seg" id="cursorSeg">
+              <button class="segb" data-v="block">Блок</button><button class="segb" data-v="bar">Черта</button><button class="segb" data-v="underline">Линия</button>
+              <label class="icb" style="margin-left:4px"><input type="checkbox" id="blinkOn"><span>Миг.</span></label>
+            </div>
+          </div>
+          <div><span class="lbl2">Плотность панелей</span>
+            <div class="seg" id="densSeg"><button class="segb grow1" data-v="compact">Компактная</button><button class="segb grow1" data-v="comfortable">Свободная</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="mbody" id="tab-system" hidden>
+        <div class="card"><div><b>Кнопка клавиши в шапке</b><div class="dimtxt">Нажимает указанную клавишу за вас</div></div><input type="checkbox" id="hkOn"></div>
+        <div class="grid2">
+          <label><span class="lbl2">Клавиши (до 4)</span><input id="hkKeys" class="field mono" placeholder="F8 или Ctrl+Alt+B" spellcheck="false"></label>
+          <label><span class="lbl2">Режим нажатия</span>
+            <select id="hkMode" class="field"><option value="hold">Зажать / отпустить</option><option value="tap">Одно нажатие</option></select>
+          </label>
+        </div>
+        <div class="card"><div><b>Отладочный лог (курсор, ресайз)</b><div class="sub" id="dbgPath">&lt;папка данных&gt;\debug.log</div></div><input type="checkbox" id="dbgOn"></div>
+        <div class="row2">
+          <div><button class="btn" id="updCheck">Проверить обновления</button></div>
+          <span class="dimtxt" id="updStatus">DEV-сборка не обновляется с GitHub</span>
+        </div>
+        <div class="row2"><span class="dimtxt">Вернуть вкладки и панели по умолчанию</span><button class="btn" id="resetLayout">Сбросить раскладку</button></div>
+      </div>
+    </div>
   </div>
-  <div id="hist" hidden>
-    <input id="histq" placeholder="Поиск по истории…  ↑↓ выбор, Enter вставить, Esc закрыть" />
-    <div id="histlist"></div>
+
+  <div id="hist" class="ov top" hidden>
+    <div class="modal">
+      <div class="hhead"><span data-ic="search" data-sz="16"></span><input id="histq" placeholder="Поиск по истории PSReadLine…" spellcheck="false" /><kbd>Esc</kbd></div>
+      <div class="htabs"><button class="htab on" data-v="hist">История</button><button class="htab" data-v="fav">Избранное <span id="favn" class="dimtxt"></span></button><span class="dimtxt htabs-hint">Tab — переключить · Ctrl+D — в избранное</span></div>
+      <div id="favform" class="favform" hidden></div>
+      <div id="histlist"></div>
+      <div class="hfoot"><span>↑↓ выбор · Enter вставить в терминал</span><span id="histcount"></span></div>
+    </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>

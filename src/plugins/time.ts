@@ -74,7 +74,7 @@ function relative(ms: number): string {
 export const timeTool: Plugin = {
   id: 'time',
   title: 'Unix-время',
-  icon: '⏱',
+  icon: 'clock',
   mount(root, api) {
     const input = h('input', { spellcheck: false, class: 'pin', placeholder: 'Unix (с/мс/мкс/нс) или дата: 2026-11-24 15:30:00' });
     const sel = h('select', { class: 'pin small wide-sel', title: 'Как читать дату без часового пояса' },

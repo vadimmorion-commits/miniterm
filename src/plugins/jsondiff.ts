@@ -34,8 +34,8 @@ const short = (v: unknown) => {
 
 export const jsonDiff: Plugin = {
   id: 'jsondiff',
-  title: 'Сравнение JSON',
-  icon: '⇄',
+  title: 'Сравнение',
+  icon: 'git-compare',
   mount(root, api) {
     const ta = h('textarea', { class: 'pta half', placeholder: 'JSON A (было)', spellcheck: false });
     const tb = h('textarea', { class: 'pta half', placeholder: 'JSON B (стало)', spellcheck: false });

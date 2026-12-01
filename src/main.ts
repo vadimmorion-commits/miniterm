@@ -1,4 +1,10 @@
 import './style.css';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/cyrillic-400.css';
+import '@fontsource/ibm-plex-mono/latin-700.css';
+import '@fontsource/ibm-plex-mono/cyrillic-700.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -6,12 +12,22 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initSideLayout } from './sidelayout';
+import { THEME_LIST, isThemeId, xtermTheme, type ThemeId } from './themes';
+import { ic, hydrateIcons } from './icons';
+import { favs, loadFavs, saveFavs, findFav, folderNames, upsertFav, removeFav, DEFAULT_FOLDER, type Fav } from './favorites';
 import { plugins, type PluginApi, type PluginHandle } from './plugins';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, hotkeyOn: true, hotkey: 'F8', hotkeyMode: 'hold', debug: true };
+const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, hotkeyOn: true, hotkey: 'F8', hotkeyMode: 'hold', debug: true, theme: 'dark' as ThemeId,
+  fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, density: 'compact' as 'compact' | 'comfortable' };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
+if (!isThemeId(ui.theme)) ui.theme = 'dark';
+ui.fontFamily = ui.fontFamily.replace(/'JetBrains Mono'(?! Variable)/, "'JetBrains Mono Variable'");
+document.documentElement.dataset.theme = ui.theme;
+if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'compact';
+document.documentElement.dataset.density = ui.density;
+hydrateIcons();
 // ---------- hotkey button (presses a real key for external tools, e.g. a speech-recognition hotkey) ----------
 let keyHeld = false;
 let keySwallowUntil = 0;
@@ -157,14 +173,16 @@ async function createPane(cwd: string): Promise<number> {
   const el = document.createElement('div');
   el.className = 'pane';
   const term = new Terminal({
-    fontFamily: 'Cascadia Mono, Consolas, monospace',
+    fontFamily: ui.fontFamily,
     fontSize: ui.fontSize,
-    cursorBlink: true,
+    lineHeight: ui.lineHeight,
+    cursorStyle: ui.cursorStyle,
+    cursorBlink: ui.cursorBlink,
     scrollback: 10000,
     allowProposedApi: true,
     // the shell sits behind ConPTY, which repaints/reflows on its own: tell xterm so it does not fight it
     windowsPty: { backend: 'conpty', buildNumber: 22631 },
-    theme: { background: '#1b1d23', foreground: '#d6d9e0', cursor: '#5aa2ff', selectionBackground: '#5aa2ff55' },
+    theme: xtermTheme(ui.theme),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -337,13 +355,14 @@ function renderTabs() {
     el.dataset.label = name;
     const info = document.createElement('div');
     info.className = 'ti';
-    const t1 = document.createElement('div'); t1.className = 't1'; t1.textContent = name;
+    const t1 = document.createElement('div'); t1.className = 't1'; t1.innerHTML = ic('terminal', 14);
+    const t1s = document.createElement('span'); t1s.textContent = name; t1.append(t1s);
     const t2 = document.createElement('div'); t2.className = 't2';
-    t2.textContent = branch ? `⎇ ${branch}` : cwd;
+    t2.textContent = branch ? branch : cwd;
     t2.title = cwd;
     info.append(t1, t2);
     const x = document.createElement('button');
-    x.className = 'x'; x.textContent = '×';
+    x.className = 'x'; x.title = 'Закрыть вкладку (Ctrl+W)'; x.innerHTML = ic('x', 12);
     x.onclick = ev => { ev.stopPropagation(); void askCloseTab(tabs[i]); };
     el.append(info, x);
     el.onclick = () => switchTab(i);
@@ -458,9 +477,12 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     const h = document.createElement('div'); h.className = 'cdlg-t'; h.textContent = title;
     const p = document.createElement('div'); p.className = 'cdlg-p'; p.textContent = text;
     const row = document.createElement('div'); row.className = 'cdlg-b';
-    const no = document.createElement('button'); no.className = 'pbtn'; no.textContent = 'Отмена';
-    const yes = document.createElement('button'); yes.className = 'pbtn danger'; yes.textContent = okLabel;
-    row.append(no, yes); box.append(h, p, row); ov.append(box); document.body.append(ov);
+    const no = document.createElement('button'); no.className = 'btn'; no.textContent = 'Отмена';
+    const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = okLabel;
+    const foot = document.createElement('div'); foot.className = 'cdlg-f';
+    const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = 'Esc — отмена';
+    row.append(no, yes); foot.append(hint, row);
+    const head = document.createElement('div'); head.append(h, p); box.append(head, foot); ov.append(box); document.body.append(ov);
     const done = (v: boolean) => {
       window.removeEventListener('keydown', onKey, true);
       ov.remove(); confirmOpen = false; prevFocus?.focus?.(); resolve(v);
@@ -479,7 +501,8 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
 }
 async function askCloseTab(t: Tab) {
   const n = leaves(t.root).length;
-  const ok = await confirmDialog('Закрыть вкладку?', n > 1 ? `В ней ${n} панели, запущенные процессы будут оборваны.` : 'Запущенный в ней процесс (например агент) будет оборван.', 'Закрыть');
+  const nm = basename(panes.get(t.active)?.cwd ?? '') || 'shell';
+  const ok = await confirmDialog(`Закрыть вкладку «${nm}»?`, n > 1 ? `В ней ${n} панели, запущенные процессы будут оборваны.` : 'Запущенный в ней процесс (например агент) будет оборван.', 'Закрыть');
   if (!ok) return;
   const i = tabs.indexOf(t);
   if (i >= 0) closeTab(i);
@@ -540,48 +563,161 @@ function moveFocus(delta: number) {
 const $hist = document.getElementById('hist')!;
 const $histq = document.getElementById('histq') as HTMLInputElement;
 const $histlist = document.getElementById('histlist')!;
-let histAll: string[] = [];
-let histShown: string[] = [];
+interface HistItem { cmd: string; t: string | null; d: string | null }
+let histAll: HistItem[] = [];
+let histTab: 'hist' | 'fav' = 'hist';
+let histShown: { cmd: string; fav?: Fav }[] = [];
 let histSel = 0;
+let favForm: { cmd: string; id?: string } | null = null;
+let lastFolder = DEFAULT_FOLDER;
+const $favform = document.getElementById('favform')!;
 
+function fmtWhen(iso: string): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
+  if (!m) return iso;
+  return `${m[3]}.${m[2]}${m[1] === String(new Date().getFullYear()) ? '' : '.' + m[1]} ${m[4]}`;
+}
+function mkBtn(cls: string, icon: string, title: string, fn: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = cls; b.title = title; b.innerHTML = ic(icon, 14);
+  b.onclick = ev => { ev.stopPropagation(); fn(); };
+  return b;
+}
+function renderFavForm() {
+  $favform.replaceChildren();
+  $favform.hidden = !favForm;
+  if (!favForm) return;
+  const cur = favForm;
+  const ex = (cur.id ? favs.list.find(f => f.id === cur.id) : undefined) ?? findFav(cur.cmd);
+  const cmd = document.createElement('div'); cmd.className = 'fcmd'; cmd.textContent = cur.cmd;
+  const title = document.createElement('input'); title.className = 'field'; title.placeholder = 'Короткая подпись: что делает команда'; title.value = ex?.title ?? ''; title.spellcheck = false;
+  const folder = document.createElement('input'); folder.className = 'field'; folder.placeholder = 'Папка'; folder.value = ex?.folder ?? lastFolder; folder.spellcheck = false;
+  folder.setAttribute('list', 'favfolders');
+  const dl = document.createElement('datalist'); dl.id = 'favfolders';
+  for (const n of folderNames()) { const o = document.createElement('option'); o.value = n; dl.append(o); }
+  const save = async () => {
+    const f: Fav = { id: ex?.id ?? `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, cmd: cur.cmd, title: title.value.trim(), folder: folder.value.trim() || DEFAULT_FOLDER };
+    lastFolder = f.folder;
+    upsertFav(f); await saveFavs();
+    favForm = null; histRender(); $histq.focus();
+  };
+  const cancel = () => { favForm = null; histRender(); $histq.focus(); };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') { e.preventDefault(); void save(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+  };
+  title.addEventListener('keydown', key); folder.addEventListener('keydown', key);
+  const row = document.createElement('div'); row.className = 'frow';
+  const ok = document.createElement('button'); ok.className = 'btn primary'; ok.textContent = 'Сохранить'; ok.onclick = () => void save();
+  const no = document.createElement('button'); no.className = 'btn'; no.textContent = 'Отмена'; no.onclick = cancel;
+  row.append(title, folder, dl, ok, no);
+  if (ex) {
+    const del = document.createElement('button'); del.className = 'btn'; del.textContent = 'Удалить';
+    del.onclick = async () => { removeFav(ex.id); await saveFavs(); favForm = null; histRender(); $histq.focus(); };
+    row.append(del);
+  }
+  $favform.append(cmd, row);
+  title.focus();
+}
 function histRender() {
   const words = $histq.value.toLowerCase().split(/\s+/).filter(Boolean);
-  histShown = histAll.filter(h => { const l = h.toLowerCase(); return words.every(w => l.includes(w)); }).slice(0, 60);
-  histSel = Math.min(histSel, Math.max(0, histShown.length - 1));
-  $histlist.replaceChildren(...histShown.map((h, i) => {
-    const d = document.createElement('div');
-    d.className = 'hi' + (i === histSel ? ' sel' : '');
-    d.textContent = h;
-    d.onclick = () => histPick(i);
-    return d;
-  }));
+  document.querySelectorAll<HTMLElement>('.htab').forEach(b => b.classList.toggle('on', b.dataset.v === histTab));
+  document.getElementById('favn')!.textContent = favs.list.length ? String(favs.list.length) : '';
+  renderFavForm();
+  const nodes: HTMLElement[] = [];
+  if (histTab === 'hist') {
+    const items = histAll.filter(h => { const l = (h.cmd + ' ' + (h.d ?? '') + ' ' + (findFav(h.cmd)?.title ?? '')).toLowerCase(); return words.every(w => l.includes(w)); }).slice(0, 60);
+    histShown = items.map(h => ({ cmd: h.cmd, fav: findFav(h.cmd) }));
+    histSel = Math.min(histSel, Math.max(0, histShown.length - 1));
+    items.forEach((h, i) => {
+      const fav = histShown[i].fav;
+      const d = document.createElement('div');
+      d.className = 'hi' + (i === histSel ? ' sel' : '');
+      const c = document.createElement('span'); c.className = 'hc'; c.textContent = h.cmd;
+      if (fav?.title) { const tg = document.createElement('span'); tg.className = 'htag'; tg.textContent = fav.title; d.append(tg); }
+      d.append(c);
+      if (h.t || h.d) {
+        const m = document.createElement('span'); m.className = 'hmeta';
+        const folder = (h.d ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2).join('\\');
+        m.textContent = [folder, h.t ? fmtWhen(h.t) : ''].filter(Boolean).join(' · ');
+        m.title = [h.d, h.t?.replace('T', ' ')].filter(Boolean).join('  ·  ');
+        d.append(m);
+      }
+      d.append(mkBtn('hstar' + (fav ? ' on' : ''), 'star', fav ? 'Изменить избранное' : 'В избранное', () => { favForm = { cmd: h.cmd, id: fav?.id }; renderFavForm(); }));
+      d.onclick = () => histPick(i);
+      nodes.push(d);
+    });
+    if (!nodes.length) { const e = document.createElement('div'); e.className = 'hempty'; e.textContent = 'Совпадений в истории не найдено'; nodes.push(e); }
+    document.getElementById('histcount')!.textContent = `${histShown.length} команд`;
+  } else {
+    const items = favs.list
+      .filter(f => { const l = (f.title + ' ' + f.cmd + ' ' + f.folder).toLowerCase(); return words.every(w => l.includes(w)); })
+      .sort((a, b) => a.folder.localeCompare(b.folder, 'ru') || (a.title || a.cmd).localeCompare(b.title || b.cmd, 'ru'));
+    histShown = items.map(f => ({ cmd: f.cmd, fav: f }));
+    histSel = Math.min(histSel, Math.max(0, histShown.length - 1));
+    let prev = '';
+    items.forEach((f, i) => {
+      if (f.folder !== prev) {
+        prev = f.folder;
+        const g = document.createElement('div'); g.className = 'hgrp';
+        g.innerHTML = ic('folder-open', 14); const gn = document.createElement('span'); gn.textContent = `${f.folder} (${items.filter(x => x.folder === f.folder).length})`; g.append(gn);
+        nodes.push(g);
+      }
+      const d = document.createElement('div');
+      d.className = 'hi fav' + (i === histSel ? ' sel' : '');
+      const col = document.createElement('div'); col.className = 'hcol';
+      if (f.title) { const t = document.createElement('div'); t.className = 'hft'; t.textContent = f.title; col.append(t); }
+      const c = document.createElement('div'); c.className = 'hfc'; c.textContent = f.cmd; col.append(c);
+      const act = document.createElement('span'); act.className = 'hact';
+      act.append(mkBtn('hstar', 'pencil', 'Изменить подпись и папку', () => { favForm = { cmd: f.cmd, id: f.id }; renderFavForm(); }),
+        mkBtn('hstar', 'x', 'Убрать из избранного', async () => { removeFav(f.id); await saveFavs(); histRender(); }));
+      d.append(col, act);
+      d.onclick = () => histPick(i);
+      nodes.push(d);
+    });
+    if (!items.length) { const e = document.createElement('div'); e.className = 'hempty'; e.textContent = favs.list.length ? 'Ничего не найдено' : 'Избранное пусто. Откройте «История» и нажмите звёздочку у команды.'; nodes.push(e); }
+    document.getElementById('histcount')!.textContent = `${histShown.length} в избранном`;
+  }
+  $histlist.replaceChildren(...nodes);
   $histlist.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
+function setHistTab(t: 'hist' | 'fav') { histTab = t; histSel = 0; favForm = null; histRender(); $histq.focus(); }
+document.querySelectorAll<HTMLElement>('.htab').forEach(b => { b.onclick = () => setHistTab(b.dataset.v as 'hist' | 'fav'); });
+$hist.addEventListener('mousedown', ev => { if (ev.target === $hist) histClose(); });
 async function histOpen() {
-  histAll = await invoke<string[]>('read_history');
-  $histq.value = ''; histSel = 0;
+  const [h] = await Promise.all([invoke<HistItem[]>('read_history'), loadFavs()]);
+  histAll = h;
+  $histq.value = ''; histSel = 0; favForm = null;
   $hist.hidden = false;
   histRender();
   $histq.focus();
 }
 function histClose() {
-  $hist.hidden = true;
+  $hist.hidden = true; favForm = null;
   const tab = tabs[activeTab];
   if (tab) panes.get(tab.active)?.term.focus();
 }
 function histPick(i: number) {
-  const text = histShown[i];
+  const text = histShown[i]?.cmd;
   histClose();
   const tab = tabs[activeTab];
   if (text && tab) void invoke('pty_write', { id: tab.active, data: text });
 }
 $histq.addEventListener('input', () => { histSel = 0; histRender(); });
 $histq.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { e.preventDefault(); histClose(); }
+  if (e.key === 'Escape') { e.preventDefault(); if (favForm) { favForm = null; histRender(); } else histClose(); }
+  else if (e.key === 'Tab') { e.preventDefault(); setHistTab(histTab === 'hist' ? 'fav' : 'hist'); }
   else if (e.key === 'ArrowDown') { e.preventDefault(); histSel = Math.min(histSel + 1, histShown.length - 1); histRender(); }
   else if (e.key === 'ArrowUp') { e.preventDefault(); histSel = Math.max(histSel - 1, 0); histRender(); }
   else if (e.key === 'Enter') { e.preventDefault(); histPick(histSel); }
+  else if ((e.ctrlKey && e.key.toLowerCase() === 'd') && histShown[histSel]) { e.preventDefault(); const r = histShown[histSel]; favForm = { cmd: r.cmd, id: r.fav?.id }; renderFavForm(); }
 });
+// Esc works wherever the focus is inside the overlay (after a click on the list the input no longer has it)
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $hist.hidden) return;
+  e.preventDefault(); e.stopPropagation();
+  if (favForm) { favForm = null; histRender(); $histq.focus(); } else histClose();
+}, true);
 
 // ---------- global shortcuts ----------
 window.addEventListener('keydown', e => {
@@ -675,6 +811,29 @@ function toggleFiles() {
   ui.files = !ui.files; applyLayout();
   if (ui.files) { syncExplorer(true); void explRender(); }
 }
+function setTheme(id: ThemeId) {
+  ui.theme = id;
+  document.documentElement.dataset.theme = id;
+  for (const p of panes.values()) {
+    p.term.options.theme = xtermTheme(id);
+    try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
+    p.term.refresh(0, p.term.rows - 1);
+  }
+  saveUi();
+}
+const $themeCards = document.getElementById('themeCards')!;
+function drawThemeCards() {
+  $themeCards.replaceChildren(...THEME_LIST.map(t => {
+    const b = document.createElement('button');
+    b.className = 'themecard' + (t.id === ui.theme ? ' on' : '');
+    b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
+    (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(t.id).background);
+    (b.querySelector('.tn span') as HTMLElement).textContent = t.name;
+    (b.querySelector('.tb') as HTMLElement).textContent = t.badge;
+    b.onclick = () => { setTheme(t.id); drawThemeCards(); };
+    return b;
+  }));
+}
 function setFont(n: number) {
   ui.fontSize = Math.min(32, Math.max(8, n));
   for (const p of panes.values()) p.term.options.fontSize = ui.fontSize;
@@ -683,10 +842,67 @@ function setFont(n: number) {
 $btnSide.onclick = toggleSide;
 $btnFiles.onclick = toggleFiles;
 document.getElementById('fClose')!.onclick = toggleFiles;
-document.getElementById('btnSet')!.onclick = ev => { ev.stopPropagation(); $settings.hidden = !$settings.hidden; };
-document.addEventListener('mousedown', ev => {
-  if (!$settings.hidden && !$settings.contains(ev.target as globalThis.Node) && (ev.target as HTMLElement).id !== 'btnSet') $settings.hidden = true;
+void Promise.all([document.fonts.load('13px "JetBrains Mono Variable"'), document.fonts.load('13px "IBM Plex Mono"'), document.fonts.load('13px "Manrope Variable"')])
+  .then(() => { applyLook(); }).catch(() => { /* fonts are optional */ });
+function openSettings(v: boolean) { $settings.hidden = !v; if (v) { drawThemeCards(); syncLookUi(); } }
+document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden);
+document.getElementById('setClose')!.onclick = () => openSettings(false);
+$settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.hidden) { e.preventDefault(); e.stopPropagation(); openSettings(false); } }, true);
+$settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
+  tb.onclick = () => {
+    $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
+    document.getElementById('tab-appearance')!.hidden = tb.dataset.tab !== 'appearance';
+    document.getElementById('tab-system')!.hidden = tb.dataset.tab !== 'system';
+  };
 });
+// terminal look: font, line height, cursor, density. Cell size changes -> re-fit (fitPane keeps the cursor line intact).
+const $lhSel = document.getElementById('lhSel') as HTMLSelectElement;
+const $blinkOn = document.getElementById('blinkOn') as HTMLInputElement;
+function syncLookUi() {
+  { const fs = document.getElementById('fontSel') as HTMLSelectElement | null; if (fs) fs.value = ui.fontFamily; }
+  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink;
+  document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.cursorStyle));
+  document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.density));
+  $fsVal.textContent = String(ui.fontSize);
+}
+function applyLook() {
+  document.documentElement.dataset.density = ui.density;
+  for (const p of panes.values()) {
+    const o = p.term.options;
+    o.fontFamily = ui.fontFamily; o.fontSize = ui.fontSize; o.lineHeight = ui.lineHeight; o.cursorStyle = ui.cursorStyle; o.cursorBlink = ui.cursorBlink;
+    try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
+  }
+  dlog('look', { font: ui.fontFamily, size: ui.fontSize, lh: ui.lineHeight, cursor: ui.cursorStyle, density: ui.density });
+  syncLookUi(); saveUi();
+  requestAnimationFrame(fitAll); window.setTimeout(fitAll, 250);
+}
+const FONTS = [
+  { name: 'JetBrains Mono', fam: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace" },
+  { name: 'IBM Plex Mono', fam: "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace" },
+  { name: 'Cascadia Mono', fam: "'Cascadia Mono', Consolas, monospace" },
+  { name: 'Consolas', fam: 'Consolas, monospace' },
+];
+if (!FONTS.some(f => f.fam === ui.fontFamily)) ui.fontFamily = FONTS[0].fam;
+async function setFontFamily(fam: string) {
+  ui.fontFamily = fam;
+  syncLookUi(); // highlight at once
+  const first = fam.split(',')[0].trim();
+  try { await Promise.all([document.fonts.load(`400 ${ui.fontSize}px ${first}`, 'Abc Абв 123'), document.fonts.load(`700 ${ui.fontSize}px ${first}`, 'Abc Абв 123')]); } catch { /* system font */ }
+  applyLook();
+}
+const $fontSel = document.getElementById('fontSel') as HTMLSelectElement;
+for (const f of FONTS) {
+  const o = document.createElement('option');
+  o.value = f.fam; o.textContent = f.name; o.style.fontFamily = f.fam;
+  $fontSel.append(o);
+}
+$fontSel.value = ui.fontFamily;
+$fontSel.onchange = () => { void setFontFamily($fontSel.value); };
+$lhSel.onchange = () => { ui.lineHeight = Number($lhSel.value) || 1.2; applyLook(); };
+$blinkOn.onchange = () => { ui.cursorBlink = $blinkOn.checked; applyLook(); };
+document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.onclick = () => { ui.cursorStyle = b.dataset.v as typeof ui.cursorStyle; applyLook(); }; });
+document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => { b.onclick = () => { ui.density = b.dataset.v as typeof ui.density; applyLook(); }; });
 document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
 const $btnKey = document.getElementById('btnKey') as HTMLButtonElement;
 const $hkOn = document.getElementById('hkOn') as HTMLInputElement;
@@ -694,7 +910,9 @@ const $hkKeys = document.getElementById('hkKeys') as HTMLInputElement;
 const $hkMode = document.getElementById('hkMode') as HTMLSelectElement;
 function refreshKeyBtn() {
   $btnKey.hidden = !ui.hotkeyOn;
-  $btnKey.textContent = (keyHeld ? '⏺ ' : '🎙 ') + ui.hotkey;
+  $btnKey.innerHTML = ic('mic', 14);
+  const kl = document.createElement('span'); kl.className = 'k'; kl.textContent = ui.hotkey; $btnKey.append(kl);
+  if (keyHeld) { const hs = document.createElement('span'); hs.style.fontSize = '10px'; hs.textContent = 'зажата'; $btnKey.append(hs); }
   $btnKey.classList.toggle('on', keyHeld);
   $btnKey.title = ui.hotkeyMode === 'tap' ? `Нажать ${ui.hotkey}` : keyHeld ? `${ui.hotkey} зажата — клик отпустит` : `Клик зажмёт ${ui.hotkey}, второй клик отпустит`;
 }
@@ -844,7 +1062,8 @@ function selectTool(id: string) {
 }
 for (const pl of plugins) {
   const b = document.createElement('button');
-  b.className = 'ttab'; b.dataset.id = pl.id; b.textContent = `${pl.icon} ${pl.title}`;
+  b.className = 'ttab'; b.dataset.id = pl.id; b.innerHTML = ic(pl.icon, 14);
+  const bl = document.createElement('span'); bl.textContent = pl.title; b.append(bl);
   b.onclick = () => selectTool(pl.id);
   $ttabs.appendChild(b);
 }
@@ -916,13 +1135,14 @@ function syncExplorer(force = false) {
   }
 }
 
-function fileRow(icon: string, name: string, dir: boolean, indent: number, sub?: string): HTMLElement {
+function fileRow(kind: 'file' | 'dir' | 'dir-open', name: string, dir: boolean, indent: number, sub?: string): HTMLElement {
   const r = document.createElement('div');
   r.className = 'fr' + (dir ? ' dir' : '');
   r.style.paddingLeft = `${8 + indent * 14}px`;
-  const ic = document.createElement('span'); ic.className = 'ic'; ic.textContent = icon;
+  const icn = document.createElement('span'); icn.className = 'ic';
+  icn.innerHTML = kind === 'file' ? '<span style="width:12px"></span>' + ic('file', 14) : ic(kind === 'dir-open' ? 'chevron-down' : 'chevron-right', 12) + ic('folder', 14);
   const nm = document.createElement('span'); nm.textContent = name;
-  r.append(ic, nm);
+  r.append(icn, nm);
   if (sub) { const s = document.createElement('span'); s.className = 'sub'; s.textContent = sub; r.append(s); }
   return r;
 }
@@ -939,7 +1159,7 @@ async function addDir(frag: DocumentFragment, p: string, depth: number, token: n
     if (token !== explToken) return;
     const full = joinPath(p, e.name);
     const open = e.dir && expanded.has(full);
-    const row = fileRow(e.dir ? (open ? '▾' : '▸') : '·', e.name, e.dir, depth);
+    const row = fileRow(e.dir ? (open ? 'dir-open' : 'dir') : 'file', e.name, e.dir, depth);
     row.onclick = () => {
       if (!e.dir) return;
       if (open) expanded.delete(full); else expanded.add(full);
@@ -963,7 +1183,7 @@ async function explRender() {
     if (token !== explToken) return;
     for (const f of res) {
       const rel = f.path.startsWith(explRoot) ? f.path.slice(explRoot.length).replace(/^[\\/]/, '') : f.path;
-      const row = fileRow(f.dir ? '▸' : '·', basename(f.path), f.dir, 0, parentPath(rel) === rel ? '' : rel);
+      const row = fileRow(f.dir ? 'dir' : 'file', basename(f.path), f.dir, 0, parentPath(rel) === rel ? '' : rel);
       row.title = f.path;
       row.onclick = () => { if (f.dir) { explRoot = f.path; $fq.value = ''; void explRender(); } };
       row.ondblclick = () => { if (f.dir) cdTo(f.path); else if (!openInTool(f.path)) sendToActive(psQuote(f.path) + ' '); };

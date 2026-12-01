@@ -12,7 +12,7 @@ const cell = (v: unknown): string => {
 export const parquetViewer: Plugin = {
   id: 'parquet',
   title: 'Parquet',
-  icon: '▦',
+  icon: 'table',
   exts: ['parquet', 'pq'],
   mount(root, api) {
     const path = h('input', { spellcheck: false, class: 'pin', placeholder: 'Путь к .parquet файлу' });

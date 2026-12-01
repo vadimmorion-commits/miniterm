@@ -1,6 +1,7 @@
 import type { PluginApi } from './types';
 import { h, btn, parseJson } from './dom';
 import { renderValue } from './json';
+import { ic } from '../icons';
 
 interface KV { k: string; v: string; on: boolean }
 type BodyType = 'none' | 'json' | 'text' | 'form';
@@ -177,7 +178,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
         on.addEventListener('change', () => { row.on = on.checked; save(); });
         k.addEventListener('input', () => { row.k = k.value; save(); });
         v.addEventListener('input', () => { row.v = v.value; save(); });
-        box.append(h('div', { class: 'hrow' }, on, k, v, btn('✕', () => { list.splice(i, 1); draw(); save(); })));
+        box.append(h('div', { class: 'hrow' }, on, k, v, h('button', { class: 'pbtn', title: 'Удалить', innerHTML: ic('x', 12), onclick: () => { list.splice(i, 1); draw(); save(); } })));
       });
       box.append(btn('+ добавить', () => { list.push({ k: '', v: '', on: true }); draw(); }));
     };
@@ -185,6 +186,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
     return box;
   }
 
+  const savedNote = (t: string) => h('span', { class: 'hsaved-note' }, h('span', { innerHTML: ic('check', 14) }), t);
   const saveRow = h('div', { class: 'prow' });
   saveRow.hidden = true;
   const isSaved = () => st.groups.some(g => g.reqs.some(x => x.id === st.cur.id));
@@ -202,7 +204,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       const g = st.groups.find(x => x.reqs.some(q => q.id === st.cur.id))!;
       persistCur(st.cur.name, g.name);
       saveRow.hidden = false;
-      saveRow.replaceChildren(h('span', { class: 'jd' }, `✓ Сохранено: ${g.name} / ${st.cur.name}`),
+      saveRow.replaceChildren(savedNote(`Сохранено: ${g.name} / ${st.cur.name}`),
         btn('Переименовать / в другую группу', () => { saveRow.hidden = true; openSaveForm(); }));
       return;
     }
@@ -219,7 +221,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       const nm = name.value.trim();
       if (!nm) { name.focus(); return; }
       persistCur(nm, grp.value.trim() || 'Без группы');
-      saveRow.replaceChildren(h('span', { class: 'jd' }, `✓ Сохранено: ${grp.value.trim() || 'Без группы'} / ${nm}`));
+      saveRow.replaceChildren(savedNote(`Сохранено: ${grp.value.trim() || 'Без группы'} / ${nm}`));
     };
     name.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     grp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
@@ -249,9 +251,9 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
 
     const tabs = ['Параметры', 'Заголовки', 'Тело', 'Авторизация', 'Опции'];
     const panes = tabs.map(() => h('div', { class: 'hpane' }));
-    const tbar = h('div', { class: 'prow' });
+    const tbar = h('div', { class: 'hsub' });
     const show = (n: number) => { panes.forEach((p, i) => { p.hidden = i !== n; }); [...tbar.children].forEach((b, i) => b.classList.toggle('on', i === n)); };
-    tabs.forEach((t, i) => { const b = h('button', { class: 'ttab' }, t); b.onclick = () => show(i); tbar.append(b); });
+    tabs.forEach((t, i) => { const b = h('button', { class: 'pbtn' }, t); b.onclick = () => show(i); tbar.append(b); });
 
     panes[0].append(kvEditor(r.params, ['параметр', 'значение']));
     panes[1].append(kvEditor(r.headers, ['заголовок', 'значение']));
@@ -296,7 +298,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       h('div', { class: 'prow hline' }, method, url, sendBtn),
       h('div', { class: 'prow' },
         btn('Новый', newReq),
-        btn('💾 Сохранить', () => void quickSave()),
+        btn('Сохранить', () => void quickSave()),
         btn('Копировать как curl', () => api.copy(toCurl(st.cur, env()))),
         btn('curl из буфера', async () => { try { const t = await navigator.clipboard.readText(); if (!importCurl(t)) say('В буфере не curl-команда'); } catch { /* denied */ } })),
       saveRow, tbar, ...panes);
@@ -304,6 +306,10 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
   }
 
   const say = (t: string, err = true) => { respBox.replaceChildren(h('div', { class: 'pstatus' + (err ? ' err' : '') }, t)); };
+  const showError = (msg: string) => {
+    const cp = btn('Копировать', () => { api.copy(msg); cp.textContent = 'Скопировано'; window.setTimeout(() => { cp.textContent = 'Копировать'; }, 1200); }, 'Копировать ошибку');
+    respBox.replaceChildren(h('div', { class: 'herr' }, h('div', { class: 'msg' }, h('span', { innerHTML: ic('alert', 16) }), h('span', {}, msg)), cp));
+  };
 
   // ---------- sending / response ----------
   async function send() {
@@ -316,7 +322,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
         req: { method: r.method, url: b.url, headers: b.headers, body: b.body, insecure: r.insecure, follow: r.follow, timeout_s: r.timeout },
       });
       showResp(resp);
-    } catch (e) { say('✗ ' + String(e)); }
+    } catch (e) { showError(String(e)); }
   }
 
   function showResp(r: Resp) {
@@ -350,19 +356,19 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
   const newReq = () => { st.cur = blank(); save(); renderEditor(); respBox.replaceChildren(); renderSaved(); };
   function renderSaved() {
     const total = st.groups.reduce((n, g) => n + g.reqs.length, 0);
-    saved.replaceChildren(h('div', { class: 'shd' }, h('span', {}, `🌐 HTTP-запросы (${total})`), btn('+ Новый', newReq, 'Новый запрос')));
-    if (!total) saved.append(h('div', { class: 'sempty' }, 'Пока пусто. Нажми «💾 Сохранить» в запросе.'));
+    saved.replaceChildren(h('div', { class: 'shd' }, h('span', {}, h('span', { innerHTML: ic('globe', 14) }), h('span', { class: 'tt' }, `HTTP-запросы (${total})`)), btn('+ Новый', newReq, 'Новый запрос')));
+    if (!total) saved.append(h('div', { class: 'sempty' }, 'Пока пусто. Нажмите «Сохранить» в запросе.'));
     for (const g of st.groups) {
       const shut = collapsed.has(g.name);
-      saved.append(h('div', { class: 'sgrp fitrow', onclick: () => { if (shut) collapsed.delete(g.name); else collapsed.add(g.name); renderSaved(); } },
-        `${shut ? '▸' : '▾'} 🗀 ${g.name} (${g.reqs.length})`));
+      saved.append(h('div', { class: 'sgrp fitrow', 'data-label': `${g.name} (${g.reqs.length})`, onclick: () => { if (shut) collapsed.delete(g.name); else collapsed.add(g.name); renderSaved(); } },
+        h('span', { innerHTML: ic(shut ? 'chevron-right' : 'chevron-down', 14) + ic('folder-open', 14) }), `${g.name} (${g.reqs.length})`));
       if (shut) continue;
       for (const q of g.reqs) {
         saved.append(h('div', { class: 'sreq fitrow' + (q.id === st.cur.id ? ' cur' : ''), title: q.url, 'data-label': `${q.method}  ${q.name || q.url}  · ${g.name}`,
           onclick: (ev: Event) => { if ((ev.target as HTMLElement).closest('button')) return; st.cur = JSON.parse(JSON.stringify(q)); save(); renderEditor(); respBox.replaceChildren(); renderSaved(); } },
           h('span', { class: 'hm ' + q.method }, q.method),
           h('span', { class: 'hn' }, q.name || q.url),
-          btn('✕', () => { g.reqs = g.reqs.filter(x => x !== q); st.groups = st.groups.filter(x => x.reqs.length); save(); renderSaved(); }, 'Удалить')));
+          h('button', { class: 'x', title: 'Удалить', innerHTML: ic('x', 12), onclick: () => { g.reqs = g.reqs.filter(x => x !== q); st.groups = st.groups.filter(x => x.reqs.length); save(); renderSaved(); } })));
       }
     }
   }
