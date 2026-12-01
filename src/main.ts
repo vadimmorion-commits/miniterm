@@ -10,8 +10,21 @@ import { plugins, type PluginApi, type PluginHandle } from './plugins';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null };
+const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, hotkeyOn: true, hotkey: 'F8', hotkeyMode: 'hold', debug: true };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
+// ---------- hotkey button (presses a real key for external tools, e.g. a speech-recognition hotkey) ----------
+let keyHeld = false;
+let keySwallowUntil = 0;
+const parseCombo = (s: string): string[] | null => {
+  const k = s.split('+').map(x => x.trim()).filter(Boolean);
+  return k.length >= 1 && k.length <= 4 ? k : null;
+};
+/** Our own synthetic key must not reach the shell (F8 would start history search there). */
+function isOwnKey(e: KeyboardEvent): boolean {
+  if (!keyHeld && Date.now() > keySwallowUntil) return false;
+  const norm = (x: string) => { const l = x.toLowerCase(); return l === 'ctrl' ? 'control' : l === 'esc' ? 'escape' : l === 'win' ? 'meta' : l; };
+  return (parseCombo(ui.hotkey) ?? []).some(k => norm(k) === norm(e.key));
+}
 function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
 
 // ---------- model ----------
@@ -111,6 +124,34 @@ function parseOsc7(data: string): string | null {
   try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 }
 
+// ---------- debug log (cursor / typed-text state), written to <data dir>/debug.log ----------
+let dbgBuf: string[] = [];
+let dbgTimer = 0;
+function dlog(tag: string, data: Record<string, unknown>) {
+  if (!ui.debug) return;
+  dbgBuf.push(`${new Date().toISOString().slice(11, 23)} ${tag} ${JSON.stringify(data)}`);
+  if (!dbgTimer) dbgTimer = window.setTimeout(() => {
+    dbgTimer = 0;
+    const text = dbgBuf.join('\n') + '\n'; dbgBuf = [];
+    invoke<string>('debug_log', { text }).then(p => { const el = document.getElementById('dbgPath'); if (el) el.textContent = p; }).catch(() => {});
+  }, 300);
+}
+/** Snapshot of where the cursor is and what the line being typed looks like. */
+function termState(t: Terminal) {
+  const b = t.buffer.active;
+  const absY = b.baseY + b.cursorY;
+  let first = absY; while (first > 0 && b.getLine(first)?.isWrapped) first--;
+  let last = absY; while (b.getLine(last + 1)?.isWrapped) last++;
+  let text = '';
+  for (let y = first; y <= last; y++) text += b.getLine(y)?.translateToString(y === last) ?? '';
+  return {
+    cols: t.cols, rows: t.rows, buf: b.type, curX: b.cursorX, curY: b.cursorY, baseY: b.baseY, absY,
+    lineFirst: first, lineLast: last, lineRows: last - first + 1, lineLen: text.length,
+    lineHead: text.slice(0, 30), lineTail: text.slice(-30),
+    wrapFlags: Array.from({ length: Math.min(last - first + 1, 8) }, (_, i) => b.getLine(first + i)?.isWrapped ? 1 : 0).join(''),
+  };
+}
+
 async function createPane(cwd: string): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
@@ -121,6 +162,8 @@ async function createPane(cwd: string): Promise<number> {
     cursorBlink: true,
     scrollback: 10000,
     allowProposedApi: true,
+    // the shell sits behind ConPTY, which repaints/reflows on its own: tell xterm so it does not fight it
+    windowsPty: { backend: 'conpty', buildNumber: 22631 },
     theme: { background: '#1b1d23', foreground: '#d6d9e0', cursor: '#5aa2ff', selectionBackground: '#5aa2ff55' },
   });
   const fit = new FitAddon();
@@ -140,8 +183,24 @@ async function createPane(cwd: string): Promise<number> {
     if (p) { pane.cwd = p; updateTabTitles(); syncExplorer(); save(); }
     return true;
   });
-  term.onData(d => { void invoke('pty_write', { id, data: d }); });
-  term.onResize(({ cols, rows }) => { if (pane.spawned && cols >= 20 && rows >= 3) void invoke('pty_resize', { id, cols, rows }); });
+  term.onData(d => {
+    void invoke('pty_write', { id, data: d });
+    if (ui.debug) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
+  });
+  if (ui.debug) {
+    let curTimer = 0;
+    term.onCursorMove(() => {
+      window.clearTimeout(curTimer);
+      curTimer = window.setTimeout(() => dlog('cursor', { pane: id, ...termState(term) }), 150);
+    });
+  }
+  // send only the final size: a burst of resizes while dragging a panel garbles ConPTY's screen
+  let rsTimer = 0;
+  term.onResize(({ cols, rows }) => {
+    dlog('xterm-resize', { pane: id, to: `${cols}x${rows}`, ...termState(term) });
+    window.clearTimeout(rsTimer);
+    rsTimer = window.setTimeout(() => { if (pane.spawned && cols >= 20 && rows >= 3) { dlog('pty-resize-sent', { pane: id, cols, rows }); void invoke('pty_resize', { id, cols, rows }); } }, 120);
+  });
 
   // Ctrl+V with image-only clipboard -> Alt+V for Claude Code (image paste)
   el.addEventListener('paste', ev => {
@@ -156,6 +215,7 @@ async function createPane(cwd: string): Promise<number> {
   }, true);
 
   term.attachCustomKeyEventHandler(e => {
+    if (isOwnKey(e)) return false;
     if (e.type !== 'keydown') return true;
     // let the browser fire a real paste event for these
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyV') return false;
@@ -294,6 +354,47 @@ function renderTabs() {
 function updateTabTitles() { renderTabs(); }
 $tabq.addEventListener('input', renderTabs);
 
+/**
+ * xterm.js never reflows soft-wrapped lines that hold the cursor when the terminal gets WIDER or NARROWER (narrowing even cuts them off, see debug.log)
+ * (it expects the program to redraw them, which PSReadLine does not do). ConPTY has already joined
+ * them on its side, so we would be left with a broken prompt/typed line. Work around it: park the
+ * cursor on another row for the moment of the resize, then put it back (ConPTY re-sends the real
+ * cursor position right after the resize anyway).
+ */
+function fitPane(p: Pane) {
+  const dims = p.fit.proposeDimensions();
+  if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return;
+  const t = p.term;
+  const buf = t.buffer.active;
+  dlog('fit', { pane: p.id, propose: `${dims.cols}x${dims.rows}`, ...termState(t) });
+  if (dims.cols !== t.cols && buf.type === 'normal') {
+    const absY = buf.baseY + buf.cursorY;
+    let first = absY; while (first > 0 && buf.getLine(first)?.isWrapped) first--;
+    let last = absY; while (buf.getLine(last + 1)?.isWrapped) last++;
+    if (last > first || dims.cols < t.cols) { // wrapped line, or a line that is about to wrap
+      const top = buf.baseY, bottom = buf.baseY + t.rows - 1;
+      // best: the row right under the line (nothing gets pushed into scrollback while the line grows)
+      const park = last + 1 <= bottom ? last + 1 : top < first || top > last ? top : bottom < first || bottom > last ? bottom : -1;
+      if (park >= 0) {
+        const offset = (absY - first) * t.cols + buf.cursorX; // cursor offset inside the logical line
+        const marker = t.registerMarker(first - absY); // follows the line start through the reflow
+        t.write(`\x1b[${park - buf.baseY + 1};1H`, () => {
+          try { p.fit.fit(); } catch { /* not laid out yet */ }
+          const b = t.buffer.active;
+          dlog('fit-parked-after', { pane: p.id, offset, markerLine: marker?.line, ...termState(t) });
+          if (marker && !marker.isDisposed && marker.line >= 0) {
+            const row = marker.line + Math.floor(offset / t.cols);
+            t.write(`\x1b[${Math.max(1, Math.min(t.rows, row - b.baseY + 1))};${(offset % t.cols) + 1}H`);
+          }
+          marker?.dispose();
+        });
+        return;
+      }
+    }
+  }
+  try { p.fit.fit(); } catch { /* not laid out yet */ }
+}
+
 function fitAll() {
   const tab = tabs[activeTab];
   if (!tab) return;
@@ -301,7 +402,7 @@ function fitAll() {
   for (const l of leaves(tab.root)) {
     const p = panes.get(l.id);
     if (!p || !p.el.isConnected || p.el.clientWidth < 150 || p.el.clientHeight < 60) continue;
-    try { p.fit.fit(); } catch { /* not laid out yet */ }
+    fitPane(p);
     resyncPane(p);
   }
 }
@@ -312,9 +413,8 @@ function resyncPane(p: Pane) {
   window.clearTimeout(resyncTimers.get(p.id));
   resyncTimers.set(p.id, window.setTimeout(() => {
     if (!p.spawned || !p.el.isConnected || p.el.clientWidth < 150) return;
-    try { p.fit.fit(); } catch { return; }
-    const { cols, rows } = p.term;
-    if (cols >= 10 && rows >= 2) void invoke('pty_resize', { id: p.id, cols, rows });
+    fitPane(p);
+    const { rows } = p.term;
     try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
     p.term.refresh(0, rows - 1);
   }, 150));
@@ -522,6 +622,28 @@ window.addEventListener('keydown', e => {
 document.getElementById('newbtn')!.onclick = () => void newTab();
 
 // ---------- layout: sidebar, explorer, settings, window controls ----------
+const MAIN_MIN = 440; // the terminal never gets narrower than this (~45 columns): ConPTY clips prompts when squeezed further
+const TOOLS_MIN = 300;
+let mainMin = MAIN_MIN;
+/** Width the active terminal needs so that nothing already on screen (long path, typed text) gets re-wrapped. */
+function measureMainMin(): number {
+  const tab = tabs[activeTab];
+  const p = tab && panes.get(tab.active);
+  const screen = p?.el.querySelector<HTMLElement>('.xterm-screen');
+  if (!p || !screen || !p.term.cols || $main.offsetWidth < 80) return mainMin;
+  const buf = p.term.buffer.active;
+  let longest = 0;
+  for (let y = buf.viewportY; y < buf.viewportY + p.term.rows; y++) {
+    const l = buf.getLine(y);
+    if (l) longest = Math.max(longest, l.translateToString(true).length);
+  }
+  const cell = screen.clientWidth / p.term.cols;
+  const need = Math.ceil((longest + 4) * cell) + 8 + 14; // pane padding + scrollbar
+  const used = (ui.side ? $side.offsetWidth : 0) + (ui.files ? $files.offsetWidth : 0);
+  const cap = Math.max(MAIN_MIN, window.innerWidth - used - TOOLS_MIN - 80); // always leave room for the tools panel
+  return Math.min(Math.max(MAIN_MIN, need), cap);
+}
+function applyMainMin() { mainMin = measureMainMin(); $main.style.minWidth = mainMin + 'px'; }
 const $side = document.getElementById('side')!;
 const $files = document.getElementById('files')!;
 const $settings = document.getElementById('settings')!;
@@ -530,6 +652,7 @@ const $btnFiles = document.getElementById('btnFiles')!;
 const $fsVal = document.getElementById('fsVal')!;
 
 function applyLayout() {
+  applyMainMin();
   $side.hidden = !ui.side;
   $files.hidden = !ui.files;
   $tools.hidden = !ui.tools;
@@ -563,6 +686,94 @@ document.addEventListener('mousedown', ev => {
   if (!$settings.hidden && !$settings.contains(ev.target as globalThis.Node) && (ev.target as HTMLElement).id !== 'btnSet') $settings.hidden = true;
 });
 document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
+const $btnKey = document.getElementById('btnKey') as HTMLButtonElement;
+const $hkOn = document.getElementById('hkOn') as HTMLInputElement;
+const $hkKeys = document.getElementById('hkKeys') as HTMLInputElement;
+const $hkMode = document.getElementById('hkMode') as HTMLSelectElement;
+function refreshKeyBtn() {
+  $btnKey.hidden = !ui.hotkeyOn;
+  $btnKey.textContent = (keyHeld ? '⏺ ' : '🎙 ') + ui.hotkey;
+  $btnKey.classList.toggle('on', keyHeld);
+  $btnKey.title = ui.hotkeyMode === 'tap' ? `Нажать ${ui.hotkey}` : keyHeld ? `${ui.hotkey} зажата — клик отпустит` : `Клик зажмёт ${ui.hotkey}, второй клик отпустит`;
+}
+async function pressKey(action: 'down' | 'up' | 'tap') {
+  const keys = parseCombo(ui.hotkey);
+  if (!keys) return;
+  keySwallowUntil = Date.now() + 400;
+  await invoke('send_key', { keys, action });
+}
+$btnKey.onmousedown = ev => ev.preventDefault(); // keep the focus in the terminal line
+$btnKey.onclick = async () => {
+  try {
+    if (ui.hotkeyMode === 'tap') await pressKey('tap');
+    else { await pressKey(keyHeld ? 'up' : 'down'); keyHeld = !keyHeld; }
+  } catch (e) {
+    $btnKey.classList.add('err'); $btnKey.title = String(e);
+    window.setTimeout(() => $btnKey.classList.remove('err'), 2500);
+  }
+  refreshKeyBtn();
+  const t = tabs[activeTab]; if (t) panes.get(t.active)?.term.focus();
+};
+async function releaseKey() { if (keyHeld) { keyHeld = false; try { await pressKey('up'); } catch { /* ignore */ } refreshKeyBtn(); } }
+const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
+$dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; saveUi(); };
+$hkOn.checked = ui.hotkeyOn; $hkKeys.value = ui.hotkey; $hkMode.value = ui.hotkeyMode;
+$hkOn.onchange = () => { ui.hotkeyOn = $hkOn.checked; if (!ui.hotkeyOn) void releaseKey(); saveUi(); refreshKeyBtn(); };
+$hkMode.onchange = () => { void releaseKey(); ui.hotkeyMode = $hkMode.value; saveUi(); refreshKeyBtn(); };
+$hkKeys.oninput = () => {
+  const ok = !!parseCombo($hkKeys.value);
+  $hkKeys.classList.toggle('bad', !ok);
+  if (ok) { void releaseKey(); ui.hotkey = $hkKeys.value.trim(); saveUi(); refreshKeyBtn(); }
+};
+refreshKeyBtn();
+
+// build badge: dev / prod, version, build time
+void invoke<{ version: string; channel: string; built: number }>('app_info').then(i => {
+  const b = document.getElementById('verBadge')!;
+  const d = i.built ? new Date(i.built * 1000) : null;
+  const t = d ? ` · ${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
+  b.textContent = `${i.channel.toUpperCase()} v${i.version}${t}`;
+  b.classList.add(i.channel);
+  b.title = i.channel === 'dev' ? 'Сборка для разработки (отдельные данные)' : 'Рабочая сборка';
+  document.title = `MiniTerm ${i.channel === 'dev' ? '[DEV] ' : ''}v${i.version}`;
+  appChannel = i.channel;
+  if (i.channel === 'prod') window.setTimeout(() => void checkUpdate(false), 4000);
+}).catch(() => { /* not in tauri */ });
+
+// ---------- self-update from GitHub ----------
+type UpdInfo = { current: string; latest: string; newer: boolean; notes: string; asset_url: string; page: string };
+let appChannel = '';
+const $updBtn = document.getElementById('btnUpd') as HTMLButtonElement;
+const $updStatus = document.getElementById('updStatus')!;
+let pendingUpd: UpdInfo | null = null;
+async function offerUpdate(u: UpdInfo) {
+  if (!u.asset_url) { $updStatus.textContent = `v${u.latest}: в релизе нет exe-файла`; return; }
+  const notes = u.notes.trim().slice(0, 500);
+  const ok = await confirmDialog(`Обновить до ${u.latest}?`,
+    `Сейчас v${u.current}. Приложение закроется, скачает обновление с GitHub и запустится само.${notes ? '\n\n' + notes : ''}`, 'Обновить и перезапустить');
+  if (!ok) return;
+  $updStatus.textContent = 'Скачиваю…';
+  try {
+    await invoke('apply_update', { assetUrl: u.asset_url });
+    await releaseKey(); saveNow();
+    await win.destroy();
+  } catch (e) { $updStatus.textContent = '✗ ' + String(e); }
+}
+async function checkUpdate(manual: boolean) {
+  if (manual) $updStatus.textContent = 'Проверяю…';
+  try {
+    const u = await invoke<UpdInfo>('check_update');
+    if (u.newer) {
+      pendingUpd = u;
+      $updBtn.hidden = false; $updBtn.textContent = `⬆ ${u.latest}`; $updBtn.title = `Доступно обновление: ${u.latest}`;
+      $updStatus.textContent = `Доступна ${u.latest}`;
+      if (manual) await offerUpdate(u);
+    } else if (manual) $updStatus.textContent = `Установлена последняя версия (v${u.current})`;
+  } catch (e) { if (manual) $updStatus.textContent = '✗ ' + String(e); }
+}
+$updBtn.onclick = () => { if (pendingUpd) void offerUpdate(pendingUpd); };
+document.getElementById('updCheck')!.onclick = () => void checkUpdate(true);
+
 document.getElementById('fsPlus')!.onclick = () => setFont(ui.fontSize + 1);
 document.getElementById('resetLayout')!.onclick = () => {
   try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
@@ -577,7 +788,7 @@ document.getElementById('wClose')!.onclick = () => void win.close();
 void win.onCloseRequested(async ev => {
   ev.preventDefault();
   const ok = await confirmDialog('Закрыть MiniTerm?', 'Все вкладки закроются, запущенные процессы (в том числе агенты) будут оборваны.', 'Закрыть приложение');
-  if (ok) { saveNow(); await win.destroy(); }
+  if (ok) { await releaseKey(); saveNow(); await win.destroy(); }
 });
 
 // ---------- tools panel (plugins) ----------
@@ -655,9 +866,11 @@ document.getElementById('tClose')!.onclick = () => toggleTools(false);
 document.getElementById('tWide')!.onclick = () => { ui.wide = !ui.wide; applyLayout(); };
 document.getElementById('tgrip')!.onmousedown = ev => {
   ev.preventDefault();
+  applyMainMin();
   if (ui.wide) { ui.wide = false; applyLayout(); }
   const move = (m: MouseEvent) => {
-    ui.toolsW = Math.min(window.innerWidth - 320, Math.max(300, window.innerWidth - m.clientX));
+    const used = (ui.side ? $side.offsetWidth : 0) + (ui.files ? $files.offsetWidth : 0);
+    ui.toolsW = Math.min(window.innerWidth - used - mainMin, Math.max(TOOLS_MIN, window.innerWidth - m.clientX));
     $tools.style.width = ui.toolsW + 'px';
     fitAll();
   };

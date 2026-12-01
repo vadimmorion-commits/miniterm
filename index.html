@@ -11,9 +11,12 @@
     <button id="btnFiles" class="ib" title="Проводник (Ctrl+Shift+B)">🗁</button>
     <button id="btnTools" class="ib" title="Инструменты: JSON, Parquet, время (Ctrl+Shift+J)">🧰</button>
     <button id="btnSet" class="ib" title="Настройки">⚙</button>
+    <span id="verBadge" class="vb" title="Сборка"></span>
+    <button id="btnUpd" class="updbtn" hidden></button>
     <div class="grow" data-tauri-drag-region></div>
     <button id="btnHist" title="Поиск по истории (Ctrl+R)">⌕ Поиск по истории команд…</button>
     <div class="grow" data-tauri-drag-region></div>
+    <button id="btnKey" class="keybtn" title="Нажать клавишу (настраивается в ⚙)" hidden></button>
     <button id="wMin" class="wc" title="Свернуть">—</button>
     <button id="wMax" class="wc" title="Развернуть">▢</button>
     <button id="wClose" class="wc close" title="Закрыть">✕</button>
@@ -49,6 +52,12 @@
   <div id="settings" hidden>
     <div class="row"><span>Размер шрифта</span>
       <button id="fsMinus" class="ib">−</button><span id="fsVal">14</span><button id="fsPlus" class="ib">+</button></div>
+    <div class="row"><span>Отладочный лог (курсор, набор)</span><input type="checkbox" id="dbgOn"></div>
+    <div class="row"><span class="dimtxt" id="dbgPath">лог: &lt;папка данных&gt;\debug.log</span></div>
+    <div class="row"><span>Кнопка клавиши в шапке</span><input type="checkbox" id="hkOn"></div>
+    <div class="row"><span>Клавиши (до 4)</span><input id="hkKeys" class="sin" placeholder="F8 или Ctrl+Alt+B" spellcheck="false"></div>
+    <div class="row"><span>Режим</span><select id="hkMode" class="sin"><option value="hold">зажать / отпустить (2 клика)</option><option value="tap">одно нажатие</option></select></div>
+    <div class="row"><button id="updCheck">Проверить обновления</button><span id="updStatus" class="dimtxt"></span></div>
     <div class="row"><button id="resetLayout">Сбросить вкладки и раскладку</button></div>
   </div>
   <div id="hist" hidden>

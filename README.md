@@ -50,6 +50,30 @@ npx tauri dev
 
 Installers (after a full `npx tauri build`): `src-tauri\target\release\bundle\nsis\*-setup.exe`, `bundle\msi\*.msi`.
 
+## Working in the app while developing it
+
+Two copies, so rebuilding never kills the one you work in:
+
+| | exe | data |
+|---|---|---|
+| **stable** (daily use) | `C:\Work\miniterm-stable\miniterm.exe` | normal app data |
+| **dev** (what gets rebuilt) | `src-tauri\target\release\miniterm.exe` | separate: `C:\Work\miniterm-dev-data` |
+
+```powershell
+cd C:\Work\miniterm
+powershell -ExecutionPolicy Bypass -File scripts\stable-run.ps1     # start your everyday copy
+powershell -ExecutionPolicy Bypass -File scripts\dev-run.ps1        # start the dev build (stops only the previous dev instance)
+powershell -ExecutionPolicy Bypass -File scripts\stable-update.ps1  # promote the dev build to stable (works while stable is running; restart it afterwards)
+```
+
+Never use `taskkill /IM miniterm.exe`: it kills every copy, including the stable one.
+
+### Updates from GitHub
+
+The app checks GitHub releases (`vadimmorion-commits/miniterm`) on start (stable copy only) and via ⚙ → "Проверить обновления". If a newer version exists, a green `⬆ vX.Y.Z` button appears in the top bar: it closes the app normally, downloads `miniterm.exe` from the release, swaps the file and starts the new version. The dev build never self-updates.
+
+To publish: bump `version` in `src-tauri/tauri.conf.json`, `npx tauri build --no-bundle`, then `powershell -ExecutionPolicy Bypass -File scripts/release.ps1 -Notes "..."`.
+
 ## Roadmap
 - Design polish
 - Themes, backgrounds, fonts

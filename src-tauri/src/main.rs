@@ -336,9 +336,25 @@ fn store_path(app: &AppHandle, name: &str) -> Result<std::path::PathBuf, String>
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-') {
         return Err("bad store name".into());
     }
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    // a dev build can be pointed at its own folder so it never touches the data of the copy you work in
+    let dir = match std::env::var_os("MINITERM_DATA_DIR") {
+        Some(d) => std::path::PathBuf::from(d),
+        None => app.path().app_data_dir().map_err(|e| e.to_string())?,
+    };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join(name))
+}
+
+#[tauri::command]
+fn debug_log(app: AppHandle, text: String) -> Result<String, String> {
+    use std::io::Write;
+    let p = store_path(&app, "debug.log")?;
+    if std::fs::metadata(&p).map(|m| m.len() > 5_000_000).unwrap_or(false) {
+        let _ = std::fs::rename(&p, p.with_file_name("debug.old.log"));
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|e| e.to_string())?;
+    f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -696,6 +712,216 @@ fn list_archives(dir: String) -> Result<Vec<ArchiveInfo>, String> {
     Ok(v)
 }
 
+// ---------------- synthetic key presses (for external hotkey tools) ----------------
+#[cfg(windows)]
+fn vk_code(name: &str) -> Option<(u16, bool)> {
+    let n = name.trim().to_ascii_lowercase();
+    let plain = |v: u16| Some((v, false));
+    let ext = |v: u16| Some((v, true));
+    match n.as_str() {
+        "ctrl" | "control" => plain(0x11),
+        "alt" => plain(0x12),
+        "shift" => plain(0x10),
+        "win" | "meta" | "cmd" => ext(0x5B),
+        "esc" | "escape" => plain(0x1B),
+        "space" => plain(0x20),
+        "enter" | "return" => plain(0x0D),
+        "tab" => plain(0x09),
+        "backspace" => plain(0x08),
+        "pause" => plain(0x13),
+        "capslock" => plain(0x14),
+        "scrolllock" => plain(0x91),
+        "insert" | "ins" => ext(0x2D),
+        "delete" | "del" => ext(0x2E),
+        "home" => ext(0x24),
+        "end" => ext(0x23),
+        "pageup" | "pgup" => ext(0x21),
+        "pagedown" | "pgdn" => ext(0x22),
+        "left" => ext(0x25),
+        "up" => ext(0x26),
+        "right" => ext(0x27),
+        "down" => ext(0x28),
+        s if s.len() == 1 => {
+            let c = s.as_bytes()[0];
+            if c.is_ascii_lowercase() { plain((c - b'a') as u16 + 0x41) }
+            else if c.is_ascii_digit() { plain((c - b'0') as u16 + 0x30) }
+            else { None }
+        }
+        s if s.starts_with('f') => match s[1..].parse::<u16>() {
+            Ok(k) if (1..=24).contains(&k) => plain(0x6F + k),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// action: "down" | "up" | "tap". Keys go down in the given order and up in reverse.
+#[tauri::command]
+fn send_key(keys: Vec<String>, action: String) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+        if keys.is_empty() || keys.len() > 4 {
+            return Err("нужно от 1 до 4 клавиш".into());
+        }
+        let mut codes = Vec::new();
+        for k in &keys {
+            codes.push(vk_code(k).ok_or_else(|| format!("неизвестная клавиша: {k}"))?);
+        }
+        let mk = |(vk, ex): (u16, bool), up: bool| -> INPUT {
+            let scan = unsafe { MapVirtualKeyW(vk as u32, 0) } as u16;
+            let mut flags = 0u32;
+            if up { flags |= KEYEVENTF_KEYUP; }
+            if ex { flags |= KEYEVENTF_EXTENDEDKEY; }
+            INPUT {
+                r#type: INPUT_KEYBOARD,
+                Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+            }
+        };
+        let mut inputs: Vec<INPUT> = Vec::new();
+        if action != "up" { for c in &codes { inputs.push(mk(*c, false)); } }
+        if action != "down" { for c in codes.iter().rev() { inputs.push(mk(*c, true)); } }
+        let n = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<INPUT>() as i32) };
+        if n as usize != inputs.len() { return Err("Windows не принял нажатие (SendInput)".into()); }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    { let _ = (keys, action); Err("только Windows".into()) }
+}
+
+/// Which build this is: "dev" (target\ folder or MINITERM_DATA_DIR set) or "prod", plus version and build time.
+#[tauri::command]
+fn app_info(app: AppHandle) -> serde_json::Value {
+    let exe = std::env::current_exe().ok();
+    let p = exe.as_ref().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let dev = std::env::var_os("MINITERM_DATA_DIR").is_some() || p.contains("\\target\\");
+    let built = exe
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    serde_json::json!({ "version": app.package_info().version.to_string(), "channel": if dev { "dev" } else { "prod" }, "built": built })
+}
+
+// ---------------- self-update from GitHub releases ----------------
+const UPDATE_REPO: &str = "vadimmorion-commits/miniterm";
+
+fn is_dev_build() -> bool {
+    let p = std::env::current_exe().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+    std::env::var_os("MINITERM_DATA_DIR").is_some() || p.contains("\\target\\")
+}
+
+fn ver_parts(v: &str) -> Vec<u64> {
+    v.trim_start_matches(['v', 'V'])
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|x| !x.is_empty())
+        .map(|x| x.parse().unwrap_or(0))
+        .collect()
+}
+
+fn is_newer(latest: &str, current: &str) -> bool {
+    let (a, b) = (ver_parts(latest), ver_parts(current));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y { return x > y; }
+    }
+    false
+}
+
+#[derive(serde::Serialize)]
+struct UpdInfo { current: String, latest: String, newer: bool, notes: String, asset_url: String, page: String }
+
+fn do_check_update(current: String) -> Result<UpdInfo, String> {
+    let url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest");
+    let mut resp = ureq::get(&url)
+        .header("User-Agent", "MiniTerm-updater")
+        .header("Accept", "application/vnd.github+json")
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .build()
+        .call()
+        .map_err(|e| format!("нет связи с GitHub: {e}"))?;
+    if resp.status().as_u16() == 404 {
+        return Err("на GitHub пока нет ни одного релиза".into());
+    }
+    if !resp.status().is_success() {
+        return Err(format!("GitHub ответил {}", resp.status()));
+    }
+    let text = resp.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let latest = v["tag_name"].as_str().unwrap_or("").to_string();
+    let assets = v["assets"].as_array().cloned().unwrap_or_default();
+    let pick = assets
+        .iter()
+        .find(|a| a["name"].as_str().map(|n| n.eq_ignore_ascii_case("miniterm.exe")).unwrap_or(false))
+        .or_else(|| assets.iter().find(|a| a["name"].as_str().map(|n| n.to_lowercase().ends_with(".exe") && !n.to_lowercase().contains("setup")).unwrap_or(false)));
+    Ok(UpdInfo {
+        newer: !latest.is_empty() && is_newer(&latest, &current),
+        current,
+        latest,
+        notes: v["body"].as_str().unwrap_or("").to_string(),
+        asset_url: pick.and_then(|a| a["browser_download_url"].as_str()).unwrap_or("").to_string(),
+        page: v["html_url"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdInfo, String> {
+    let cur = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || do_check_update(cur)).await.map_err(|e| e.to_string())?
+}
+
+/// Downloads the new exe next to the current one and starts a detached helper that waits for this
+/// process to exit, swaps the files and starts the new version. The caller then closes the app normally.
+fn do_apply_update(asset_url: String) -> Result<(), String> {
+    if is_dev_build() { return Err("dev-сборка не обновляется с GitHub (она пересобирается из исходников)".into()); }
+    if !asset_url.starts_with("https://github.com/") { return Err("неожиданный адрес обновления".into()); }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let new = exe.with_file_name("miniterm.update.exe");
+    let old = exe.with_file_name("miniterm.exe.old");
+    {
+        let mut resp = ureq::get(&asset_url)
+            .header("User-Agent", "MiniTerm-updater")
+            .config()
+            .timeout_global(Some(std::time::Duration::from_secs(300)))
+            .build()
+            .call()
+            .map_err(|e| format!("не удалось скачать: {e}"))?;
+        let mut rd = resp.body_mut().with_config().limit(300 * 1024 * 1024).reader();
+        let mut f = std::fs::File::create(&new).map_err(|e| e.to_string())?;
+        std::io::copy(&mut rd, &mut f).map_err(|e| format!("ошибка загрузки: {e}"))?;
+    }
+    let ok = std::fs::read(&new).map(|b| b.len() > 1_000_000 && b.starts_with(b"MZ")).unwrap_or(false);
+    if !ok {
+        let _ = std::fs::remove_file(&new);
+        return Err("скачанный файл не похож на exe".into());
+    }
+    let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 60; Start-Sleep -Milliseconds 400; \
+         Remove-Item -LiteralPath '{old}' -Force; Move-Item -LiteralPath '{exe}' -Destination '{old}' -Force; \
+         Move-Item -LiteralPath '{new}' -Destination '{exe}' -Force; Start-Process -FilePath '{exe}'",
+        pid = std::process::id(), old = q(&old), exe = q(&exe), new = q(&new)
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
+            .creation_flags(0x0800_0008) // CREATE_NO_WINDOW | DETACHED_PROCESS
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn apply_update(asset_url: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || do_apply_update(asset_url)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn downloads_dir() -> Result<String, String> {
     let home = std::env::var("USERPROFILE").map_err(|e| e.to_string())?;
@@ -728,7 +954,7 @@ fn path_exists(path: String) -> bool {
 fn main() {
     tauri::Builder::default()
         .manage(Ptys::default())
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, install_version, update_preview, update_apply, list_archives, launch_exe, path_exists, downloads_dir])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, install_version, update_preview, update_apply, list_archives, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, debug_log])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {
