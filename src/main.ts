@@ -371,7 +371,9 @@ function fitPane(p: Pane) {
     const absY = buf.baseY + buf.cursorY;
     let first = absY; while (first > 0 && buf.getLine(first)?.isWrapped) first--;
     let last = absY; while (buf.getLine(last + 1)?.isWrapped) last++;
-    if (last > first || dims.cols < t.cols) { // wrapped line, or a line that is about to wrap
+    // wrapped line, or a single line that will not fit the new width (short lines are left alone: parking shifts them)
+    const needCols = last > first ? 0 : Math.max(buf.getLine(absY)?.translateToString(true).length ?? 0, buf.cursorX + 1);
+    if (last > first || needCols > dims.cols) {
       const top = buf.baseY, bottom = buf.baseY + t.rows - 1;
       // best: the row right under the line (nothing gets pushed into scrollback while the line grows)
       const park = last + 1 <= bottom ? last + 1 : top < first || top > last ? top : bottom < first || bottom > last ? bottom : -1;

@@ -11,6 +11,8 @@ Warp-style layout (vertical tabs, mini file explorer), light on memory, easy to 
 - Clipboard: text paste, and image paste for CLI tools (sends `Alt+V` when the clipboard holds only an image)
 - Dark theme, own window controls
 
+Docs: [User guide](docs/USER-GUIDE.md) (RU) · [Architecture](docs/ARCHITECTURE.md) (RU)
+
 ## Shortcuts
 | Key | Action |
 |---|---|
