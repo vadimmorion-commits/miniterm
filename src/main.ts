@@ -5,11 +5,12 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { initSideLayout } from './sidelayout';
 import { plugins, type PluginApi, type PluginHandle } from './plugins';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14 };
+const ui = { side: true, files: false, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
 
@@ -272,7 +273,8 @@ function renderTabs() {
     if (cwd && !branchCache.has(cwd)) { branchCache.set(cwd, ''); refreshBranch(cwd); }
     const branch = branchCache.get(cwd);
     const el = document.createElement('div');
-    el.className = 'tab' + (i === activeTab ? ' active' : '');
+    el.className = 'tab fitrow' + (i === activeTab ? ' active' : '');
+    el.dataset.label = name;
     const info = document.createElement('div');
     info.className = 'ti';
     const t1 = document.createElement('div'); t1.className = 't1'; t1.textContent = name;
@@ -300,7 +302,22 @@ function fitAll() {
     const p = panes.get(l.id);
     if (!p || !p.el.isConnected || p.el.clientWidth < 150 || p.el.clientHeight < 60) continue;
     try { p.fit.fit(); } catch { /* not laid out yet */ }
+    resyncPane(p);
   }
+}
+// After the layout settles, force xterm and the pty to agree on the size and repaint,
+// otherwise the shell keeps wrapping at the old (narrow) width after a panel is closed.
+const resyncTimers = new Map<number, number>();
+function resyncPane(p: Pane) {
+  window.clearTimeout(resyncTimers.get(p.id));
+  resyncTimers.set(p.id, window.setTimeout(() => {
+    if (!p.spawned || !p.el.isConnected || p.el.clientWidth < 150) return;
+    try { p.fit.fit(); } catch { return; }
+    const { cols, rows } = p.term;
+    if (cols >= 10 && rows >= 2) void invoke('pty_resize', { id: p.id, cols, rows });
+    try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
+    p.term.refresh(0, rows - 1);
+  }, 150));
 }
 new ResizeObserver(() => fitAll()).observe($main);
 
@@ -526,6 +543,7 @@ function applyLayout() {
   $fsVal.textContent = String(ui.fontSize);
   saveUi();
   requestAnimationFrame(fitAll);
+  window.setTimeout(fitAll, 250);
 }
 function toggleSide() { ui.side = !ui.side; applyLayout(); }
 function toggleFiles() {
@@ -567,6 +585,29 @@ const $tools = document.getElementById('tools')!;
 const $ttabs = document.getElementById('ttabs')!;
 const $tbody = document.getElementById('tbody')!;
 const $btnTools = document.getElementById('btnTools')!;
+const $sideplug = document.getElementById('sideplug')!;
+const sideLayout = initSideLayout({
+  side: document.getElementById('side')!, head: document.querySelector('#side .shead')!,
+  tablist: document.getElementById('tablist')!, split: document.getElementById('sidesplit')!, plug: $sideplug,
+  getSplit: () => ui.sideSplit, setSplit: v => { ui.sideSplit = v; saveUi(); },
+});
+const sideSections = new Map<string, HTMLElement>();
+function updateSideSections() {
+  let any = false;
+  for (const [id, el] of sideSections) { const on = ui.tools && ui.tool === id; el.hidden = !on; any ||= on; }
+  $sideplug.hidden = !any;
+  if (any) sideLayout.setArea('req');
+  sideLayout.schedule();
+  requestAnimationFrame(fitAll);
+}
+const apiFor = (id: string): PluginApi => ({
+  ...pluginApi,
+  sidebar: () => {
+    let el = sideSections.get(id);
+    if (!el) { el = document.createElement('div'); el.className = 'sideplug-sec'; sideSections.set(id, el); $sideplug.appendChild(el); updateSideSections(); }
+    return el;
+  },
+});
 const pluginApi: PluginApi = {
   getSelection: () => { const t = tabs[activeTab]; return (t && panes.get(t.active)?.term.getSelection()) || ''; },
   copy: text => { void navigator.clipboard.writeText(text); },
@@ -581,10 +622,11 @@ function selectTool(id: string) {
     const pane = document.createElement('div');
     pane.className = 'tpane';
     $tbody.appendChild(pane);
-    mounted.set(pl.id, { pane, handle: pl.mount(pane, pluginApi) });
+    mounted.set(pl.id, { pane, handle: pl.mount(pane, apiFor(pl.id)) });
   }
   for (const [pid, m] of mounted) m.pane.hidden = pid !== pl.id;
   $ttabs.querySelectorAll('.ttab').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === pl.id));
+  updateSideSections();
   saveUi();
 }
 for (const pl of plugins) {
@@ -597,6 +639,7 @@ function toggleTools(force?: boolean) {
   ui.tools = force ?? !ui.tools;
   applyLayout();
   if (ui.tools) selectTool(ui.tool);
+  updateSideSections();
 }
 function openInTool(path: string): boolean {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();

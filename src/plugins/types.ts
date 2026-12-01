@@ -3,6 +3,8 @@ export interface PluginApi {
   getSelection(): string;
   copy(text: string): void;
   invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
+  /** A section in the left sidebar, below the chat tabs; shown only while this tool is open. */
+  sidebar?(): HTMLElement;
 }
 
 export interface PluginHandle {

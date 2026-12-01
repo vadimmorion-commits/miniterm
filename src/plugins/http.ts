@@ -160,9 +160,10 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
 
   const editor = h('div', { class: 'hedit' });
   const respBox = h('div', { class: 'hresp' });
-  const saved = h('details', { class: 'hsaved' });
+  const saved = api.sidebar ? api.sidebar() : h('details', { class: 'hsaved' });
   const envBox = h('details', { class: 'hsaved' });
-  root.append(editor, respBox, saved, envBox);
+  if (!api.sidebar) root.append(saved);
+  root.append(editor, respBox, envBox);
 
   // ---------- small editors ----------
   function kvEditor(list: KV[], ph: [string, string]): HTMLElement {
@@ -294,7 +295,7 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
     editor.replaceChildren(
       h('div', { class: 'prow hline' }, method, url, sendBtn),
       h('div', { class: 'prow' },
-        btn('Новый', () => { st.cur = blank(); save(); renderEditor(); respBox.replaceChildren(); }),
+        btn('Новый', newReq),
         btn('💾 Сохранить', () => void quickSave()),
         btn('Копировать как curl', () => api.copy(toCurl(st.cur, env()))),
         btn('curl из буфера', async () => { try { const t = await navigator.clipboard.readText(); if (!importCurl(t)) say('В буфере не curl-команда'); } catch { /* denied */ } })),
@@ -344,20 +345,26 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       bodyBox, hdrs);
   }
 
-  // ---------- saved requests ----------
+  // ---------- saved requests (left sidebar) ----------
+  const collapsed = new Set<string>();
+  const newReq = () => { st.cur = blank(); save(); renderEditor(); respBox.replaceChildren(); renderSaved(); };
   function renderSaved() {
-    const open = saved.open || !saved.dataset.init; saved.dataset.init = '1';
-    saved.replaceChildren(h('summary', {}, `Сохранённые запросы (${st.groups.reduce((n, g) => n + g.reqs.length, 0)})`));
+    const total = st.groups.reduce((n, g) => n + g.reqs.length, 0);
+    saved.replaceChildren(h('div', { class: 'shd' }, h('span', {}, `🌐 HTTP-запросы (${total})`), btn('+ Новый', newReq, 'Новый запрос')));
+    if (!total) saved.append(h('div', { class: 'sempty' }, 'Пока пусто. Нажми «💾 Сохранить» в запросе.'));
     for (const g of st.groups) {
-      saved.append(h('div', { class: 'hgroup' }, g.name));
+      const shut = collapsed.has(g.name);
+      saved.append(h('div', { class: 'sgrp fitrow', onclick: () => { if (shut) collapsed.delete(g.name); else collapsed.add(g.name); renderSaved(); } },
+        `${shut ? '▸' : '▾'} 🗀 ${g.name} (${g.reqs.length})`));
+      if (shut) continue;
       for (const q of g.reqs) {
-        saved.append(h('div', { class: 'hitem' },
+        saved.append(h('div', { class: 'sreq fitrow' + (q.id === st.cur.id ? ' cur' : ''), title: q.url, 'data-label': `${q.method}  ${q.name || q.url}  · ${g.name}`,
+          onclick: (ev: Event) => { if ((ev.target as HTMLElement).closest('button')) return; st.cur = JSON.parse(JSON.stringify(q)); save(); renderEditor(); respBox.replaceChildren(); renderSaved(); } },
           h('span', { class: 'hm ' + q.method }, q.method),
-          h('span', { class: 'hn', title: q.url, onclick: () => { st.cur = JSON.parse(JSON.stringify(q)); save(); renderEditor(); respBox.replaceChildren(); renderSaved(); } }, q.name || q.url),
+          h('span', { class: 'hn' }, q.name || q.url),
           btn('✕', () => { g.reqs = g.reqs.filter(x => x !== q); st.groups = st.groups.filter(x => x.reqs.length); save(); renderSaved(); }, 'Удалить')));
       }
     }
-    saved.open = open;
   }
 
   function renderEnv() {
