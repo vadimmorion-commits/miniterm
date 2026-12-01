@@ -31,6 +31,25 @@ npm run tauri dev            # development
 npx tauri build --no-bundle  # release exe in src-tauri/target/release
 ```
 
+## How to run (project folder: `C:\Work\miniterm`)
+
+```powershell
+cd C:\Work\miniterm
+
+# 1. Run the already built exe (fastest)
+.\src-tauri\target\release\miniterm.exe
+
+# 2. Rebuild, then run
+taskkill /IM miniterm.exe /F          # close the running app first, otherwise "Access is denied"
+npx tauri build --no-bundle           # ~2-3 min
+.\src-tauri\target\release\miniterm.exe
+
+# 3. Dev mode (hot reload of the frontend)
+npx tauri dev
+```
+
+Installers (after a full `npx tauri build`): `src-tauri\target\release\bundle\nsis\*-setup.exe`, `bundle\msi\*.msi`.
+
 ## Roadmap
 - Design polish
 - Themes, backgrounds, fonts

@@ -82,6 +82,27 @@ function parseCurl(src: string): Partial<Req> | null {
   return r;
 }
 
+/** Pretty-print JSON; tolerates unquoted {{vars}} outside strings. */
+function prettyJson(text: string): { ok: true; text: string } | { ok: false; error: string } {
+  const vars: string[] = [];
+  let src = ''; let inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) { src += c; if (c === '\\') src += text[++i] ?? ''; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { inStr = true; src += c; continue; }
+    if (c === '{' && text[i + 1] === '{') {
+      const e = text.indexOf('}}', i);
+      if (e > 0) { vars.push(text.slice(i, e + 2)); src += '"__HV' + (vars.length - 1) + '__"'; i = e + 1; continue; }
+    }
+    src += c;
+  }
+  try {
+    let out = JSON.stringify(JSON.parse(src), null, 2);
+    out = out.replace(/"__HV(\d+)__"/g, (_m, n: string) => vars[Number(n)]);
+    return { ok: true, text: out };
+  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+}
+
 const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 // ---------- request building ----------
@@ -163,8 +184,52 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
     return box;
   }
 
+  const saveRow = h('div', { class: 'prow' });
+  saveRow.hidden = true;
+  const isSaved = () => st.groups.some(g => g.reqs.some(x => x.id === st.cur.id));
+  function persistCur(name: string, group: string) {
+    st.cur.name = name;
+    for (const g of st.groups) g.reqs = g.reqs.filter(x => x.id !== st.cur.id);
+    let g = st.groups.find(x => x.name === group);
+    if (!g) { g = { name: group, reqs: [] }; st.groups.push(g); }
+    g.reqs.push(JSON.parse(JSON.stringify(st.cur)));
+    st.groups = st.groups.filter(x => x.reqs.length);
+    save(); renderSaved();
+  }
+  function quickSave() {
+    if (isSaved() && st.cur.name) {
+      const g = st.groups.find(x => x.reqs.some(q => q.id === st.cur.id))!;
+      persistCur(st.cur.name, g.name);
+      saveRow.hidden = false;
+      saveRow.replaceChildren(h('span', { class: 'jd' }, `✓ Сохранено: ${g.name} / ${st.cur.name}`),
+        btn('Переименовать / в другую группу', () => { saveRow.hidden = true; openSaveForm(); }));
+      return;
+    }
+    openSaveForm();
+  }
+  function openSaveForm() {
+    const name = h('input', { class: 'pin', spellcheck: false, placeholder: 'название запроса', value: st.cur.name });
+    const grp = h('input', { class: 'pin', spellcheck: false, placeholder: 'группа (папка)' });
+    grp.setAttribute('list', 'hgroups');
+    const dl = h('datalist', { id: 'hgroups' }, ...st.groups.map(g => h('option', { value: g.name })));
+    const found = st.groups.find(g => g.reqs.some(x => x.id === st.cur.id));
+    if (found) grp.value = found.name;
+    const go = () => {
+      const nm = name.value.trim();
+      if (!nm) { name.focus(); return; }
+      persistCur(nm, grp.value.trim() || 'Без группы');
+      saveRow.replaceChildren(h('span', { class: 'jd' }, `✓ Сохранено: ${grp.value.trim() || 'Без группы'} / ${nm}`));
+    };
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    grp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    saveRow.hidden = false;
+    saveRow.replaceChildren(name, grp, dl, btn('Сохранить', go), btn('Отмена', () => { saveRow.hidden = true; }));
+    name.focus();
+  }
+
   function renderEditor() {
     const r = st.cur;
+    saveRow.hidden = true;
     const method = h('select', { class: 'pin hmethod' }, ...METHODS.map(m => h('option', { value: m }, m)));
     method.value = r.method;
     method.addEventListener('change', () => { r.method = method.value; save(); });
@@ -196,7 +261,13 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
     bt.addEventListener('change', () => { r.bodyType = bt.value as BodyType; save(); });
     const body = h('textarea', { class: 'pta', spellcheck: false, placeholder: '{ "key": "value" }', value: r.body });
     body.addEventListener('input', () => { r.body = body.value; save(); });
-    panes[2].append(h('div', { class: 'prow' }, bt, btn('Формат JSON', () => { const p = parseJson(body.value); if (p.ok) { body.value = JSON.stringify(p.value, null, 2); r.body = body.value; save(); } })), body);
+    const fmtMsg = h('span', { class: 'jd' });
+    const fmt = () => {
+      const p = prettyJson(body.value);
+      if (p.ok) { body.value = p.text; r.body = p.text; fmtMsg.textContent = ''; save(); }
+      else fmtMsg.textContent = '✗ не JSON: ' + p.error;
+    };
+    panes[2].append(h('div', { class: 'prow' }, bt, btn('Формат JSON', fmt), fmtMsg), body);
 
     const at = h('select', { class: 'pin small wide-sel' }, h('option', { value: 'none' }, 'нет'), h('option', { value: 'bearer' }, 'Bearer'), h('option', { value: 'basic' }, 'Basic'));
     at.value = r.auth.type;
@@ -224,9 +295,10 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       h('div', { class: 'prow hline' }, method, url, sendBtn),
       h('div', { class: 'prow' },
         btn('Новый', () => { st.cur = blank(); save(); renderEditor(); respBox.replaceChildren(); }),
+        btn('💾 Сохранить', () => void quickSave()),
         btn('Копировать как curl', () => api.copy(toCurl(st.cur, env()))),
         btn('curl из буфера', async () => { try { const t = await navigator.clipboard.readText(); if (!importCurl(t)) say('В буфере не curl-команда'); } catch { /* denied */ } })),
-      tbar, ...panes);
+      saveRow, tbar, ...panes);
     show(r.bodyType !== 'none' ? 2 : r.params.length ? 0 : r.headers.length ? 1 : 0);
   }
 
@@ -274,26 +346,8 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
 
   // ---------- saved requests ----------
   function renderSaved() {
-    const open = saved.open;
-    const name = h('input', { class: 'pin', spellcheck: false, placeholder: 'название запроса', value: st.cur.name });
-    const grp = h('input', { class: 'pin', spellcheck: false, placeholder: 'группа' });
-    grp.setAttribute('list', 'hgroups');
-    const dl = h('datalist', { id: 'hgroups' }, ...st.groups.map(g => h('option', { value: g.name })));
-    const found = st.groups.find(g => g.reqs.some(x => x.id === st.cur.id));
-    if (found) grp.value = found.name;
-    const doSave = () => {
-      const nm = name.value.trim(), gn = grp.value.trim() || 'Без группы';
-      if (!nm) { name.focus(); return; }
-      st.cur.name = nm;
-      for (const g of st.groups) g.reqs = g.reqs.filter(x => x.id !== st.cur.id);
-      let g = st.groups.find(x => x.name === gn);
-      if (!g) { g = { name: gn, reqs: [] }; st.groups.push(g); }
-      g.reqs.push(JSON.parse(JSON.stringify(st.cur)));
-      st.groups = st.groups.filter(x => x.reqs.length || x === g);
-      save(); renderSaved();
-    };
-    saved.replaceChildren(h('summary', {}, `Сохранённые запросы (${st.groups.reduce((n, g) => n + g.reqs.length, 0)})`),
-      h('div', { class: 'prow' }, name, grp, dl, btn('💾 Сохранить', doSave)));
+    const open = saved.open || !saved.dataset.init; saved.dataset.init = '1';
+    saved.replaceChildren(h('summary', {}, `Сохранённые запросы (${st.groups.reduce((n, g) => n + g.reqs.length, 0)})`));
     for (const g of st.groups) {
       saved.append(h('div', { class: 'hgroup' }, g.name));
       for (const q of g.reqs) {

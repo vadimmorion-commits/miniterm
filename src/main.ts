@@ -282,10 +282,10 @@ function renderTabs() {
     info.append(t1, t2);
     const x = document.createElement('button');
     x.className = 'x'; x.textContent = '×';
-    x.onclick = ev => { ev.stopPropagation(); closeTab(i); };
+    x.onclick = ev => { ev.stopPropagation(); void askCloseTab(tabs[i]); };
     el.append(info, x);
     el.onclick = () => switchTab(i);
-    el.onauxclick = ev => { if (ev.button === 1) closeTab(i); };
+    el.onauxclick = ev => { if (ev.button === 1) void askCloseTab(tabs[i]); };
     $tabs.appendChild(el);
   });
 }
@@ -325,6 +325,52 @@ async function newTab(cwd?: string) {
 function switchTab(i: number) {
   if (i < 0 || i >= tabs.length || i === activeTab) return;
   activeTab = i; render(); save();
+}
+
+// ---------- confirm dialog ----------
+let confirmOpen = false;
+function confirmDialog(title: string, text: string, okLabel: string): Promise<boolean> {
+  if (confirmOpen) return Promise.resolve(false);
+  confirmOpen = true;
+  return new Promise(resolve => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const ov = document.createElement('div'); ov.className = 'cdlg-ov';
+    const box = document.createElement('div'); box.className = 'cdlg';
+    const h = document.createElement('div'); h.className = 'cdlg-t'; h.textContent = title;
+    const p = document.createElement('div'); p.className = 'cdlg-p'; p.textContent = text;
+    const row = document.createElement('div'); row.className = 'cdlg-b';
+    const no = document.createElement('button'); no.className = 'pbtn'; no.textContent = 'Отмена';
+    const yes = document.createElement('button'); yes.className = 'pbtn danger'; yes.textContent = okLabel;
+    row.append(no, yes); box.append(h, p, row); ov.append(box); document.body.append(ov);
+    const done = (v: boolean) => {
+      window.removeEventListener('keydown', onKey, true);
+      ov.remove(); confirmOpen = false; prevFocus?.focus?.(); resolve(v);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (document.activeElement === no ? yes : no).focus(); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); (document.activeElement === yes ? yes : no).click(); }
+      else e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    no.onclick = () => done(false); yes.onclick = () => done(true);
+    ov.onmousedown = ev => { if (ev.target === ov) done(false); };
+    no.focus();
+  });
+}
+async function askCloseTab(t: Tab) {
+  const n = leaves(t.root).length;
+  const ok = await confirmDialog('Закрыть вкладку?', n > 1 ? `В ней ${n} панели, запущенные процессы будут оборваны.` : 'Запущенный в ней процесс (например агент) будет оборван.', 'Закрыть');
+  if (!ok) return;
+  const i = tabs.indexOf(t);
+  if (i >= 0) closeTab(i);
+}
+async function askClosePane(id: number) {
+  const tab = tabs.find(t => findLeaf(t.root, id));
+  if (!tab) return;
+  if (tab.root.t === 'leaf') { await askCloseTab(tab); return; }
+  const ok = await confirmDialog('Закрыть панель?', 'Запущенный в ней процесс (например агент) будет оборван.', 'Закрыть');
+  if (ok) closePane(id);
 }
 
 function closeTab(i: number) {
@@ -436,7 +482,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (c && !s && !a && e.code === 'KeyT') { stop(); void newTab(); }
-  else if (c && !s && !a && e.code === 'KeyW') { stop(); if (tab) closePane(tab.active); }
+  else if (c && !s && !a && e.code === 'KeyW') { stop(); if (tab) void askClosePane(tab.active); }
   else if (c && !a && e.code === 'Tab') { stop(); switchTab((activeTab + (s ? -1 : 1) + tabs.length) % tabs.length); }
   else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(Number(e.code.slice(5)) - 1); }
   else if (c && s && e.code === 'KeyD') { stop(); void splitActive('row'); }
@@ -510,6 +556,11 @@ const win = getCurrentWindow();
 document.getElementById('wMin')!.onclick = () => void win.minimize();
 document.getElementById('wMax')!.onclick = () => void win.toggleMaximize();
 document.getElementById('wClose')!.onclick = () => void win.close();
+void win.onCloseRequested(async ev => {
+  ev.preventDefault();
+  const ok = await confirmDialog('Закрыть MiniTerm?', 'Все вкладки закроются, запущенные процессы (в том числе агенты) будут оборваны.', 'Закрыть приложение');
+  if (ok) { saveNow(); await win.destroy(); }
+});
 
 // ---------- tools panel (plugins) ----------
 const $tools = document.getElementById('tools')!;
