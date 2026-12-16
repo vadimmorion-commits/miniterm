@@ -1,0 +1,26 @@
+import type { Dict } from '../i18n';
+/** Messages produced by the Rust side (Russian). `{x}` = any text; matched line by line in tErr(). */
+export const D: Dict = {
+  'не удалось сохранить пароль в диспетчере учётных данных Windows': { uk: 'не вдалося зберегти пароль у диспетчері облікових даних Windows', en: 'could not save the password in Windows Credential Manager' },
+  'только Windows': { uk: 'лише Windows', en: 'Windows only' },
+  'файл не найден: {p}': { uk: 'файл не знайдено: {p}', en: 'file not found: {p}' },
+  'нет подключения': { uk: 'немає підключення', en: 'not connected' },
+  'Подсказка: {h}': { uk: 'Підказка: {h}', en: 'Hint: {h}' },
+  'Операция затронула {n} строк вместо {m} — изменения отменены:': { uk: 'Операція зачепила рядків: {n} замість {m} — зміни скасовано:', en: 'The operation affected {n} rows instead of {m} — changes rolled back:' },
+  '(изменения отменены)': { uk: '(зміни скасовано)', en: '(changes rolled back)' },
+  'распаковка {a}: {b}': { uk: 'розпакування {a}: {b}', en: 'extracting {a}: {b}' },
+  'недопустимый путь: {p}': { uk: 'неприпустимий шлях: {p}', en: 'invalid path: {p}' },
+  'бэкап {rel}: {e}': { uk: 'бекап {rel}: {e}', en: 'backup {rel}: {e}' },
+  '{rel}: {e} (возможно, программа запущена — закрой её)': { uk: '{rel}: {e} (можливо, програму запущено — закрийте її)', en: '{rel}: {e} (the program may be running — close it)' },
+  'нужно от 1 до 4 клавиш': { uk: 'потрібно від 1 до 4 клавіш', en: '1 to 4 keys are required' },
+  'неизвестная клавиша: {k}': { uk: 'невідома клавіша: {k}', en: 'unknown key: {k}' },
+  'Windows не принял нажатие (SendInput)': { uk: 'Windows не прийняла натискання (SendInput)', en: 'Windows rejected the key press (SendInput)' },
+  'нет связи с GitHub: {e}': { uk: 'немає зв’язку з GitHub: {e}', en: 'cannot reach GitHub: {e}' },
+  'на GitHub пока нет ни одного релиза': { uk: 'на GitHub поки немає жодного релізу', en: 'there are no releases on GitHub yet' },
+  'GitHub ответил {s}': { uk: 'GitHub відповів {s}', en: 'GitHub replied {s}' },
+  'dev-сборка не обновляется с GitHub (она пересобирается из исходников)': { uk: 'dev-збірка не оновлюється з GitHub (її перезбирають з вихідного коду)', en: 'a dev build is not updated from GitHub (it is rebuilt from source)' },
+  'неожиданный адрес обновления': { uk: 'неочікувана адреса оновлення', en: 'unexpected update address' },
+  'не удалось скачать: {e}': { uk: 'не вдалося завантажити: {e}', en: 'download failed: {e}' },
+  'ошибка загрузки: {e}': { uk: 'помилка завантаження: {e}', en: 'download error: {e}' },
+  'скачанный файл не похож на exe': { uk: 'завантажений файл не схожий на exe', en: 'the downloaded file does not look like an exe' },
+};

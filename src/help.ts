@@ -1,0 +1,300 @@
+import { lang, t, type Lang } from './i18n';
+
+/** Release history: the minor number (0.X.0) is a big change and is added here by hand; the last number grows by itself with every commit (.githooks/pre-commit).
+ *  "Info" window: a short user guide and a release history. Content is kept per language here (the texts are long, so they do not go through the t() dictionaries). */
+type Sec = { h: string; items: string[] };
+type Rel = { v: string; date: string; items: string[] };
+type Pack = { guide: Sec[]; rel: Rel[] };
+
+const RU: Pack = {
+  guide: [
+    { h: 'Вкладки и панели', items: [
+      'Новая вкладка — `Ctrl+T` или `+` над списком. Закрыть — `Ctrl+W` (всегда спрашивает, чтобы не оборвать агента).',
+      'Разделить панель: `Ctrl+Shift+D` (вправо), `Ctrl+Shift+E` (вниз); между панелями — `Alt+стрелки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
+      'Перетащить вкладку мышью — поменять порядок. Замок в ⚙ отключает перетаскивание, чтобы не переставить случайно.',
+      'Группировка по проектам: вкладки одной папки встают рядом (кнопка в ⚙, по желанию — кнопка над списком вкладок).',
+      'Вкладки, папки и экраны панелей запоминаются при перезапуске.',
+    ] },
+    { h: 'Агенты (claude, mlai, codex…)', items: [
+      'MiniTerm запоминает, какой агент запущен в панели, и после перезапуска предлагает вернуть разговор (`--continue` / `--resume`).',
+      'Режим — в ⚙: спрашивать / возвращать сами / не возвращать. Если оболочку убили извне, панель перезапускается и агент возвращается.',
+      'На вкладке виден значок запущенного агента.',
+    ] },
+    { h: 'Перенос списка вкладок в другую копию', items: [
+      '⚙ → «Клавиша и система» → «Список вкладок»: «Экспорт» кладёт файл в «Загрузки», «Импорт…» добавляет вкладки из файла к текущим.',
+      'Галочка «С агентами» решает, переносить ли информацию о запущенных агентах (тогда предложит вернуть разговоры).',
+    ] },
+    { h: 'Панели и поиск', items: [
+      'Левая панель — `Ctrl+B`, проводник — `Ctrl+Shift+B`, инструменты справа — `Ctrl+Shift+J`.',
+      'Поиск по истории команд и избранное — `Ctrl+R` (Tab переключает вкладки, `Ctrl+D` — в избранное).',
+      'В дереве проводника: клик — открыть, двойной клик — `cd` в папку или вставка пути.',
+    ] },
+    { h: 'Проводник', items: [
+      'Два режима: дерево и таблица (кнопка в шапке панели). В таблице — колонки «Название» (всегда), «Расширение», «Тип», «Размер», «Создан», «Изменён»: правый клик по заголовку включает и убирает колонки; клик по заголовку — сортировка, список «Группировка» — по типу или расширению.',
+      'Выделение: клик, `Ctrl`+клик, `Shift`+клик и `Shift`+стрелки, `Ctrl+A`. Операции над группой: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` — переименовать, `F7` или `Ctrl+Shift+N` — новая папка, `Del` — в корзину, `Shift+Del` — удалить насовсем (с подтверждением).',
+      'Переходы: `Enter` — открыть, `Backspace` или `Alt+↑` — на уровень вверх, `Alt+←` / `Alt+→` — назад и вперёд; `F4`, `Ctrl+L` или `Alt+D` — строка пути, в неё можно вставить путь к папке или файлу и нажать `Enter`. `F3` или `Ctrl+F` — фильтр по названию.',
+      'Одна панель: клик по файлу показывает просмотр (текст, csv, Excel, изображения) под таблицей; границу можно тянуть, глаз скрывает просмотр. Двойной клик открывает файл программой Windows, как в обычном проводнике. Ширину панели рядом с терминалом тянут за край.',
+      'Две панели: кнопка «две панели» в шапке; граница между ними тянется (доля в процентах). `Tab` — переключить панель, `F5` — копировать в другую панель, `F6` — переместить. Файлы можно перетащить мышью в папку, в другую панель или на быстрый переход (`Ctrl` — копировать).',
+      'Быстрые переходы в шапке: Загрузки, Рабочий стол, Документы и ваши папки. Звезда закрепляет или открепляет текущую папку; правый клик по ярлычку — переименовать, сдвинуть, убрать. Что не влезло — в «⋯» вместе с недавними папками; там же «Вернуть системные папки». Удалённая папка пропадает из списка, папка на отключённом диске скрывается до его возвращения.',
+      'Открытые папки помнятся, пока приложение запущено; после выхода — нет. Правый клик по файлу: открыть, вставить путь или `cd` в терминал, копировать путь.',
+    ] },
+    { h: 'Инструменты', items: [
+      'JSON, сравнение JSON, Parquet, Unix-время, HTTP-клиент, просмотр баз данных (SQLite и PostgreSQL), внешние плагины из папки `plugins`.',
+      'Ширину панели можно тянуть за левый край; кнопка «на всю рабочую область» разворачивает её поверх терминала.',
+    ] },
+    { h: 'Кнопка клавиши в шапке', items: [
+      'Нажимает за вас клавишу (например `F8` для программы распознавания речи). Включение, клавиши и режим (зажать/отпустить или одно нажатие) — в ⚙.',
+    ] },
+    { h: 'Настройки (⚙)', items: [
+      'Тема, язык (по умолчанию как в Windows; меняется после перезапуска), шрифт, размер, межстрочный интервал, курсор, плотность.',
+      'Копирование: `Ctrl+C` при выделении, `Ctrl+Shift+C` всегда; можно включить копирование при выделении. Правая кнопка — своё меню.',
+      '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` — размер шрифта. «Сбросить раскладку» возвращает вкладки и панели по умолчанию.',
+    ] },
+    { h: 'Обновления', items: [
+      '⚙ → «Проверить обновления» или зелёная кнопка в шапке. DEV-сборка не обновляется. Бейдж версии в шапке показывает DEV/PROD, версию и время сборки.',
+    ] },
+  ],
+  rel: [
+    { v: '0.6.0', date: '15–16.12.2026', items: [
+      'Проводник: режим таблицы с колонками, сортировкой и группировкой; копирование, перенос, переименование, удаление в корзину, групповые операции, горячие клавиши как в Windows.',
+      'Одна или две панели с регулируемой границей; просмотр текста, csv, Excel и изображений; перетаскивание файлов мышью; строка пути, куда можно вставить путь.',
+      'Быстрые переходы (закреплённые папки) в шапке и цветные значки типов файлов.',
+    ] },
+    { v: '0.5.0', date: '12–14.12.2026', items: [
+      'Вкладки: перетаскивание с замком, группировка по проектам, экспорт и импорт списка.',
+      'Если оболочку убили извне (например, обновление PowerShell из Store), панель перезапускается, агент возвращается.',
+      'Окно «Справка»: инструкция и история версий.',
+    ] },
+    { v: '0.4.0', date: '09–10.12.2026', items: [
+      'Интерфейс на русском, украинском и английском; язык по умолчанию как в Windows, выбор в настройках.',
+      'Базы данных: дерево со всеми базами PostgreSQL-сервера, импорт логинов из DBeaver, вкладки таблиц и SQL, сохранённые запросы, фильтры и сортировка столбцов, поиск по именам баз.',
+    ] },
+    { v: '0.3.0', date: '08.12.2026', items: [
+      'Просмотр баз данных: SQLite и PostgreSQL, правка ячеек с подтверждением, выгрузка в CSV.',
+      'Своё контекстное меню (копировать, вставить, выделить всё, очистить), копирование при выделении.',
+      'Сворачиваемая панель вкладок, значки агентов на вкладках; исправление высоты окна при развороте.',
+    ] },
+    { v: '0.2.0', date: '07.12.2026', items: [
+      'Возврат разговоров агентов после перезапуска, сохранение экранов панелей.',
+      'Ввод-вывод терминала в отдельных потоках — приложение больше не зависает; диагностика зависаний.',
+      'Исправления: Shift+Enter, прокрутка, мигание при смене вкладки; переключатель WebGL, кнопка «в конец», окно горячих клавиш.',
+    ] },
+    { v: '0.1.0', date: '24.11 – 01.12.2026', items: [
+      'Первая версия на Tauri 2 и xterm.js: вкладки, панели, проводник, история команд и избранное.',
+      'Инструменты: JSON, сравнение JSON, Parquet, Unix-время, HTTP.',
+      'Три темы, встроенные шрифты, окно настроек, самообновление с GitHub, DEV и PROD копии.',
+    ] },
+  ],
+};
+
+const UK: Pack = {
+  guide: [
+    { h: 'Вкладки та панелі', items: [
+      'Нова вкладка — `Ctrl+T` або `+` над списком. Закрити — `Ctrl+W` (завжди питає, щоб не обірвати агента).',
+      'Розділити панель: `Ctrl+Shift+D` (праворуч), `Ctrl+Shift+E` (вниз); між панелями — `Alt+стрілки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
+      'Перетягніть вкладку мишею, щоб змінити порядок. Замок у ⚙ вимикає перетягування, щоб не переставити випадково.',
+      'Групування за проєктами: вкладки однієї теки стають поруч (кнопка в ⚙, за бажанням — кнопка над списком вкладок).',
+      'Вкладки, теки та екрани панелей запам’ятовуються після перезапуску.',
+    ] },
+    { h: 'Агенти (claude, mlai, codex…)', items: [
+      'MiniTerm запам’ятовує, який агент запущений у панелі, і після перезапуску пропонує повернути розмову (`--continue` / `--resume`).',
+      'Режим — у ⚙: питати / повертати самі / не повертати. Якщо оболонку вбито ззовні, панель перезапускається і агент повертається.',
+      'На вкладці видно значок запущеного агента.',
+    ] },
+    { h: 'Перенесення списку вкладок в іншу копію', items: [
+      '⚙ → «Клавіша і система» → «Список вкладок»: «Експорт» кладе файл у «Завантаження», «Імпорт…» додає вкладки з файлу до поточних.',
+      'Галочка «З агентами» вирішує, чи переносити інформацію про запущених агентів (тоді запропонує повернути розмови).',
+    ] },
+    { h: 'Панелі та пошук', items: [
+      'Ліва панель — `Ctrl+B`, провідник — `Ctrl+Shift+B`, інструменти праворуч — `Ctrl+Shift+J`.',
+      'Пошук в історії команд і обране — `Ctrl+R` (Tab перемикає вкладки, `Ctrl+D` — в обране).',
+      'У дереві провідника: клік — відкрити, подвійний клік — `cd` у теку або вставлення шляху.',
+    ] },
+    { h: 'Провідник', items: [
+      'Два режими: дерево і таблиця (кнопка в шапці панелі). У таблиці — колонки «Назва» (завжди), «Розширення», «Тип», «Розмір», «Створено», «Змінено»: правий клік по заголовку вмикає й вимикає колонки; клік по заголовку — сортування, список «Групування» — за типом або розширенням.',
+      'Виділення: клік, `Ctrl`+клік, `Shift`+клік і `Shift`+стрілки, `Ctrl+A`. Операції над групою: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` — перейменувати, `F7` або `Ctrl+Shift+N` — нова тека, `Del` — у кошик, `Shift+Del` — видалити назавжди (з підтвердженням).',
+      'Переходи: `Enter` — відкрити, `Backspace` або `Alt+↑` — на рівень вгору, `Alt+←` / `Alt+→` — назад і вперед; `F4`, `Ctrl+L` або `Alt+D` — рядок шляху, у нього можна вставити шлях до теки чи файлу й натиснути `Enter`. `F3` або `Ctrl+F` — фільтр за назвою.',
+      'Одна панель: клік по файлу показує перегляд (текст, csv, Excel, зображення) під таблицею; межу можна тягнути, око ховає перегляд. Подвійний клік відкриває файл програмою Windows, як у звичайному провіднику. Ширину панелі поруч із терміналом тягнуть за край.',
+      'Дві панелі: кнопка «дві панелі» в шапці; межа між ними тягнеться (частка у відсотках). `Tab` — перемкнути панель, `F5` — копіювати в іншу панель, `F6` — перемістити. Файли можна перетягнути мишею в теку, в іншу панель або на швидкий перехід (`Ctrl` — копіювати).',
+      'Швидкі переходи в шапці: Завантаження, Робочий стіл, Документи та ваші теки. Зірка закріплює або відкріплює поточну теку; правий клік по ярлику — перейменувати, посунути, прибрати. Що не вмістилося — у «⋯» разом із недавніми теками; там само «Повернути системні теки». Видалена тека зникає зі списку, тека на відключеному диску ховається до його повернення.',
+      'Відкриті теки пам’ятаються, поки застосунок запущений; після виходу — ні. Правий клік по файлу: відкрити, вставити шлях або `cd` у термінал, копіювати шлях.',
+    ] },
+    { h: 'Інструменти', items: [
+      'JSON, порівняння JSON, Parquet, Unix-час, HTTP-клієнт, перегляд баз даних (SQLite і PostgreSQL), зовнішні плагіни з теки `plugins`.',
+      'Ширину панелі можна тягнути за лівий край; кнопка «на всю робочу область» розгортає її поверх терміналу.',
+    ] },
+    { h: 'Кнопка клавіші в шапці', items: [
+      'Натискає за вас клавішу (наприклад `F8` для програми розпізнавання мовлення). Увімкнення, клавіші та режим (затиснути/відпустити або одне натискання) — у ⚙.',
+    ] },
+    { h: 'Налаштування (⚙)', items: [
+      'Тема, мова (за замовчуванням як у Windows; змінюється після перезапуску), шрифт, розмір, міжрядковий інтервал, курсор, щільність.',
+      'Копіювання: `Ctrl+C` при виділенні, `Ctrl+Shift+C` завжди; можна ввімкнути копіювання при виділенні. Права кнопка — власне меню.',
+      '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` — розмір шрифту. «Скинути розкладку» повертає вкладки й панелі за замовчуванням.',
+    ] },
+    { h: 'Оновлення', items: [
+      '⚙ → «Перевірити оновлення» або зелена кнопка в шапці. DEV-збірка не оновлюється. Бейдж версії в шапці показує DEV/PROD, версію і час збірки.',
+    ] },
+  ],
+  rel: [
+    { v: '0.6.0', date: '15–16.12.2026', items: [
+      'Провідник: режим таблиці з колонками, сортуванням і групуванням; копіювання, перенесення, перейменування, видалення в кошик, групові операції, гарячі клавіші як у Windows.',
+      'Одна або дві панелі з регульованою межею; перегляд тексту, csv, Excel і зображень; перетягування файлів мишею; рядок шляху, куди можна вставити шлях.',
+      'Швидкі переходи (закріплені теки) в шапці та кольорові значки типів файлів.',
+    ] },
+    { v: '0.5.0', date: '12–14.12.2026', items: [
+      'Вкладки: перетягування із замком, групування за проєктами, експорт та імпорт списку.',
+      'Якщо оболонку вбито ззовні (наприклад, оновлення PowerShell зі Store), панель перезапускається, агент повертається.',
+      'Вікно «Довідка»: інструкція та історія версій.',
+    ] },
+    { v: '0.4.0', date: '09–10.12.2026', items: [
+      'Інтерфейс російською, українською та англійською; мова за замовчуванням як у Windows, вибір у налаштуваннях.',
+      'Бази даних: дерево з усіма базами PostgreSQL-сервера, імпорт логінів із DBeaver, вкладки таблиць і SQL, збережені запити, фільтри та сортування стовпців, пошук за іменами баз.',
+    ] },
+    { v: '0.3.0', date: '08.12.2026', items: [
+      'Перегляд баз даних: SQLite і PostgreSQL, редагування комірок із підтвердженням, вивантаження в CSV.',
+      'Власне контекстне меню (копіювати, вставити, виділити все, очистити), копіювання при виділенні.',
+      'Панель вкладок, що згортається, значки агентів на вкладках; виправлення висоти вікна при розгортанні.',
+    ] },
+    { v: '0.2.0', date: '07.12.2026', items: [
+      'Повернення розмов агентів після перезапуску, збереження екранів панелей.',
+      'Введення-виведення терміналу в окремих потоках — застосунок більше не зависає; діагностика зависань.',
+      'Виправлення: Shift+Enter, прокрутка, блимання при зміні вкладки; перемикач WebGL, кнопка «в кінець», вікно гарячих клавіш.',
+    ] },
+    { v: '0.1.0', date: '24.11 – 01.12.2026', items: [
+      'Перша версія на Tauri 2 та xterm.js: вкладки, панелі, провідник, історія команд і обране.',
+      'Інструменти: JSON, порівняння JSON, Parquet, Unix-час, HTTP.',
+      'Три теми, вбудовані шрифти, вікно налаштувань, самооновлення з GitHub, DEV і PROD копії.',
+    ] },
+  ],
+};
+
+const EN: Pack = {
+  guide: [
+    { h: 'Tabs and panes', items: [
+      'New tab: `Ctrl+T` or `+` above the list. Close: `Ctrl+W` (always asks, so a running agent is not cut off).',
+      'Split a pane: `Ctrl+Shift+D` (right), `Ctrl+Shift+E` (down); move between panes with `Alt+arrows`. Tabs: `Ctrl+Tab`, `Ctrl+1..9`.',
+      'Drag a tab with the mouse to reorder. The lock in ⚙ turns dragging off so nothing is moved by accident.',
+      'Group by project: tabs of the same folder end up together (button in ⚙, optionally a button above the tab list).',
+      'Tabs, folders and pane screens are remembered across restarts.',
+    ] },
+    { h: 'Agents (claude, mlai, codex…)', items: [
+      'MiniTerm remembers which agent runs in a pane and offers to bring the conversation back after a restart (`--continue` / `--resume`).',
+      'Mode is in ⚙: ask / restore automatically / do not restore. If the shell is killed from outside, the pane restarts and the agent comes back.',
+      'A tab shows the badge of the running agent.',
+    ] },
+    { h: 'Moving the tab list to another copy', items: [
+      '⚙ → "Key and system" → "Tab list": "Export" puts a file in Downloads, "Import…" adds the tabs from a file to the current ones.',
+      '"With agents" decides whether the running-agent info is carried over (you are then offered to restore conversations).',
+    ] },
+    { h: 'Panels and search', items: [
+      'Left panel: `Ctrl+B`, explorer: `Ctrl+Shift+B`, tools on the right: `Ctrl+Shift+J`.',
+      'Command history search and favourites: `Ctrl+R` (Tab switches tabs, `Ctrl+D` adds to favourites).',
+      'Explorer tree: click to open, double-click to `cd` into a folder or insert a path.',
+    ] },
+    { h: 'Explorer', items: [
+      'Two modes: tree and table (button in the panel header). The table has "Name" (always), "Extension", "Type", "Size", "Created" and "Modified" columns: right-click the header to show or hide columns; click a header to sort; the "Grouping" list groups by type or extension.',
+      'Selection: click, `Ctrl`+click, `Shift`+click and `Shift`+arrows, `Ctrl+A`. Group operations: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` rename, `F7` or `Ctrl+Shift+N` new folder, `Del` to the Recycle Bin, `Shift+Del` delete permanently (asks first).',
+      'Navigation: `Enter` open, `Backspace` or `Alt+↑` up one level, `Alt+←` / `Alt+→` back and forward; `F4`, `Ctrl+L` or `Alt+D` focus the path field, where you can paste a folder or file path and press `Enter`. `F3` or `Ctrl+F` filters by name.',
+      'One panel: clicking a file shows a preview (text, csv, Excel, images) under the table; drag the border, the eye hides the preview. Double-click opens the file with the Windows program, like the regular Explorer. Drag the edge to resize the panel next to the terminal.',
+      'Two panels: the "two panels" button in the header; drag the border between them (percentage split). `Tab` switches panels, `F5` copies to the other panel, `F6` moves. Drag files with the mouse into a folder, the other panel or a quick link (`Ctrl` copies).',
+      'Quick links in the header: Downloads, Desktop, Documents and your own folders. The star pins or unpins the current folder; right-click a chip to rename, move or remove it. What does not fit goes into "⋯" together with recent folders, and "Restore system folders" is there too. A deleted folder drops out of the list; a folder on a disconnected drive is hidden until the drive returns.',
+      'Open folders are remembered while the app runs, not after exit. Right-click a file: open, insert the path or `cd` into the terminal, copy the path.',
+    ] },
+    { h: 'Tools', items: [
+      'JSON, JSON diff, Parquet, Unix time, HTTP client, database viewer (SQLite and PostgreSQL), external plugins from the `plugins` folder.',
+      'Drag the left edge to resize the panel; the "full work area" button expands it over the terminal.',
+    ] },
+    { h: 'Key button in the header', items: [
+      'Presses a key for you (e.g. `F8` for a speech-recognition program). Enabling, keys and mode (hold/release or single press) are in ⚙.',
+    ] },
+    { h: 'Settings (⚙)', items: [
+      'Theme, language (follows Windows by default; applies after a restart), font, size, line height, cursor, density.',
+      'Copy: `Ctrl+C` with a selection, `Ctrl+Shift+C` always; copy-on-select is optional. Right click opens its own menu.',
+      '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` change the font size. "Reset layout" restores the default tabs and panes.',
+    ] },
+    { h: 'Updates', items: [
+      '⚙ → "Check for updates" or the green button in the header. A DEV build does not update. The version badge in the header shows DEV/PROD, the version and the build time.',
+    ] },
+  ],
+  rel: [
+    { v: '0.6.0', date: '2026-12-15 – 12-16', items: [
+      'Explorer: table mode with columns, sorting and grouping; copy, move, rename, delete to the Recycle Bin, group operations, Windows-style hotkeys.',
+      'One or two panels with an adjustable border; preview of text, csv, Excel and images; mouse drag and drop; a path field where a path can be pasted.',
+      'Quick links (pinned folders) in the header and coloured file-type icons.',
+    ] },
+    { v: '0.5.0', date: '2026-12-12 – 12-14', items: [
+      'Tabs: drag to reorder with a lock, group by project, export and import of the list.',
+      'If the shell is killed from outside (e.g. the Store updating PowerShell), the pane restarts and the agent comes back.',
+      'Help window: guide and version history.',
+    ] },
+    { v: '0.4.0', date: '2026-12-09 – 12-10', items: [
+      'Interface in Russian, Ukrainian and English; the language follows Windows by default, selectable in settings.',
+      'Databases: tree with all databases of a PostgreSQL server, DBeaver login import, table and SQL tabs, saved queries, column filters and sorting, search by database name.',
+    ] },
+    { v: '0.3.0', date: '2026-12-08', items: [
+      'Database viewer: SQLite and PostgreSQL, cell editing with confirmation, CSV export.',
+      'Own context menu (copy, paste, select all, clear), copy on select.',
+      'Collapsible tab panel, agent badges on tabs; window height fixed when maximized.',
+    ] },
+    { v: '0.2.0', date: '2026-12-07', items: [
+      'Agent conversations are restored after a restart; pane screens are kept.',
+      'Terminal I/O on dedicated threads — the app no longer hangs; hang diagnostics.',
+      'Fixes: Shift+Enter, scrolling, flash on tab switch; WebGL switch, "to bottom" button, hotkey sheet.',
+    ] },
+    { v: '0.1.0', date: '2026-11-24 – 12-01', items: [
+      'First version on Tauri 2 and xterm.js: tabs, panes, explorer, command history and favourites.',
+      'Tools: JSON, JSON diff, Parquet, Unix time, HTTP.',
+      'Three themes, bundled fonts, settings window, self-update from GitHub, DEV and PROD copies.',
+    ] },
+  ],
+};
+
+const PACKS: Record<Lang, Pack> = { ru: RU, uk: UK, en: EN };
+
+/** `code` -> <code>, everything else as text */
+function inline(el: HTMLElement, s: string) {
+  s.split('`').forEach((part, i) => {
+    if (i % 2) { const c = document.createElement('kbd'); c.textContent = part; el.append(c); } else el.append(part);
+  });
+}
+function list(items: string[]): HTMLElement {
+  const ul = document.createElement('ul'); ul.className = 'hlist';
+  for (const s of items) { const li = document.createElement('li'); inline(li, s); ul.append(li); }
+  return ul;
+}
+
+export function initHelp(opts: { version: () => string; onClose: () => void }) {
+  const ov = document.getElementById('help')!;
+  const pack = PACKS[lang] ?? RU;
+  const guide = document.getElementById('help-guide')!;
+  const rel = document.getElementById('help-rel')!;
+  for (const s of pack.guide) {
+    const sec = document.createElement('div');
+    const h = document.createElement('div'); h.className = 'ksec'; h.textContent = s.h;
+    sec.append(h, list(s.items)); guide.append(sec);
+  }
+  const ver = document.createElement('div'); ver.className = 'dimtxt'; ver.id = 'help-ver';
+  rel.append(ver);
+  for (const r of pack.rel) {
+    const sec = document.createElement('div');
+    const h = document.createElement('div'); h.className = 'relhead';
+    const v = document.createElement('b'); v.textContent = r.v;
+    const d = document.createElement('span'); d.className = 'dimtxt'; d.textContent = r.date;
+    h.append(v, d); sec.append(h, list(r.items)); rel.append(sec);
+  }
+  const open = (v: boolean) => {
+    ov.hidden = !v;
+    if (v) ver.textContent = t('Установлена версия') + ': ' + (opts.version() || '—'); else opts.onClose();
+  };
+  ov.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
+    tb.onclick = () => {
+      ov.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
+      guide.hidden = tb.dataset.tab !== 'guide';
+      rel.hidden = tb.dataset.tab !== 'rel';
+    };
+  });
+  document.getElementById('helpClose')!.onclick = () => open(false);
+  document.getElementById('btnHelp')!.onclick = () => open(ov.hidden);
+  ov.addEventListener('mousedown', ev => { if (ev.target === ov) open(false); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) { e.preventDefault(); e.stopPropagation(); open(false); } }, true);
+}

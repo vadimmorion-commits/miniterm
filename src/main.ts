@@ -1,0 +1,1846 @@
+import './style.css';
+import { t, tErr, translateDom, lang, setLang, LANGS, type Lang } from './i18n';
+import '@fontsource-variable/manrope';
+import '@fontsource-variable/jetbrains-mono';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/cyrillic-400.css';
+import '@fontsource/ibm-plex-mono/latin-700.css';
+import '@fontsource/ibm-plex-mono/cyrillic-700.css';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { initSideLayout } from './sidelayout';
+import { initHelp } from './help';
+import { THEME_LIST, isThemeId, xtermTheme, type ThemeId } from './themes';
+import { ic, fileIcon, hydrateIcons } from './icons';
+import { createPanel } from './xplorer';
+import { createQuickBar, pushRecent } from './quick';
+import { favs, loadFavs, saveFavs, findFav, folderNames, upsertFav, removeFav, DEFAULT_FOLDER, type Fav } from './favorites';
+import { plugins, type PluginApi, type PluginHandle } from './plugins';
+import { loadExternalPlugins } from './plugins/external';
+import { h as domH, btn as domBtn } from './plugins/dom';
+
+// ---------- UI settings ----------
+const UI_KEY = 'miniterm.ui.v1';
+const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, hotkeyOn: true, hotkey: 'F8', hotkeyMode: 'hold', debug: true, theme: 'dark' as ThemeId,
+  fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
+if (!isThemeId(ui.theme)) ui.theme = 'dark';
+ui.fontFamily = ui.fontFamily.replace(/'JetBrains Mono'(?! Variable)/, "'JetBrains Mono Variable'");
+document.documentElement.dataset.theme = ui.theme;
+if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'compact';
+document.documentElement.dataset.density = ui.density;
+hydrateIcons();
+translateDom(document.body);
+// ---------- hotkey button (presses a real key for external tools, e.g. a speech-recognition hotkey) ----------
+let keyHeld = false;
+let keySwallowUntil = 0;
+const parseCombo = (s: string): string[] | null => {
+  const k = s.split('+').map(x => x.trim()).filter(Boolean);
+  return k.length >= 1 && k.length <= 4 ? k : null;
+};
+/** Our own synthetic key must not reach the shell (F8 would start history search there). */
+function isOwnKey(e: KeyboardEvent): boolean {
+  if (!keyHeld && Date.now() > keySwallowUntil) return false;
+  const norm = (x: string) => { const l = x.toLowerCase(); return l === 'ctrl' ? 'control' : l === 'esc' ? 'escape' : l === 'win' ? 'meta' : l; };
+  return (parseCombo(ui.hotkey) ?? []).some(k => norm(k) === norm(e.key));
+}
+function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
+
+// ---------- model ----------
+type Leaf = { t: 'leaf'; id: number };
+type Split = { t: 'split'; dir: 'row' | 'col'; a: Node; b: Node; r: number };
+type Node = Leaf | Split;
+type Tab = { root: Node; active: number };
+type Pane = {
+  id: number; term: Terminal; fit: FitAddon; el: HTMLElement; cwd: string;
+  unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
+  sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; lastData: number;
+  exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
+};
+
+const STORE_KEY = 'miniterm.layout.v1';
+const panes = new Map<number, Pane>();
+let tabs: Tab[] = [];
+let activeTab = 0;
+let nextId = 1;
+
+const $tabs = document.getElementById('tablist')!;
+const $tabq = document.getElementById('tabq') as HTMLInputElement;
+const $main = document.getElementById('main')!;
+
+// ---------- persistence ----------
+type AgentRec = { key: string; cmd: string; cwd: string };
+type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
+type SState = { tabs: { root: SNode; active: number }[]; activeTab: number };
+
+function ser(n: Node, activeId: number, out: { idx: number }): SNode {
+  if (n.t === 'leaf') {
+    if (n.id === activeId) out.idx = leafOrder;
+    leafOrder++;
+    const p = panes.get(n.id);
+    const agent = p?.agent; // cleared only by the watcher (agentWatch), never at save/close time
+    return { t: 'leaf', cwd: p?.cwd ?? '', sid: p?.sid, agent };
+  }
+  return { t: 'split', dir: n.dir, a: ser(n.a, activeId, out), b: ser(n.b, activeId, out), r: n.r };
+}
+let leafOrder = 0;
+
+let saveTimer: number | undefined;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(saveNow, 400);
+}
+function snapshot(): SState {
+  return {
+    activeTab,
+    tabs: tabs.map(t => {
+      leafOrder = 0;
+      const out = { idx: 0 };
+      const root = ser(t.root, t.active, out);
+      return { root, active: out.idx };
+    }),
+  };
+}
+function saveNow() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); } catch { /* ignore */ }
+}
+window.addEventListener('beforeunload', saveNow);
+
+function loadState(): SState | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY) || 'null') as SState | null;
+    if (s && Array.isArray(s.tabs) && s.tabs.length) return s;
+  } catch { /* ignore */ }
+  return null;
+}
+
+// ---------- tree helpers ----------
+function leaves(n: Node): Leaf[] {
+  return n.t === 'leaf' ? [n] : [...leaves(n.a), ...leaves(n.b)];
+}
+function replaceNode(root: Node, target: Node, repl: Node): Node {
+  if (root === target) return repl;
+  if (root.t === 'split') {
+    root.a = replaceNode(root.a, target, repl);
+    root.b = replaceNode(root.b, target, repl);
+  }
+  return root;
+}
+function findParent(root: Node, target: Node): Split | null {
+  if (root.t !== 'split') return null;
+  if (root.a === target || root.b === target) return root;
+  return findParent(root.a, target) ?? findParent(root.b, target);
+}
+function findLeaf(root: Node, id: number): Leaf | null {
+  return leaves(root).find(l => l.id === id) ?? null;
+}
+
+// ---------- panes ----------
+function basename(p: string): string {
+  const s = p.replace(/[\\/]+$/, '');
+  const i = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+  return (i >= 0 ? s.slice(i + 1) : s) || p || 'shell';
+}
+
+function parseOsc7(data: string): string | null {
+  const m = /^file:\/\/[^/]*\/(.*)$/.exec(data);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+
+// ---------- debug log (cursor / typed-text state), written to <data dir>/debug.log ----------
+let dbgBuf: string[] = [];
+let dbgTimer = 0;
+function dlog(tag: string, data: Record<string, unknown>) {
+  if (!ui.debug) return;
+  dbgBuf.push(`${new Date().toISOString().slice(11, 23)} ${tag} ${JSON.stringify(data)}`);
+  if (!dbgTimer) dbgTimer = window.setTimeout(() => {
+    dbgTimer = 0;
+    const text = dbgBuf.join('\n') + '\n'; dbgBuf = [];
+    invoke<string>('debug_log', { text }).then(p => { const el = document.getElementById('dbgPath'); if (el) el.textContent = p; }).catch(() => {});
+  }, 300);
+}
+/** Snapshot of where the cursor is and what the line being typed looks like. */
+function termState(t: Terminal) {
+  const b = t.buffer.active;
+  const absY = b.baseY + b.cursorY;
+  let first = absY; while (first > 0 && b.getLine(first)?.isWrapped) first--;
+  let last = absY; while (b.getLine(last + 1)?.isWrapped) last++;
+  let text = '';
+  for (let y = first; y <= last; y++) text += b.getLine(y)?.translateToString(y === last) ?? '';
+  return {
+    cols: t.cols, rows: t.rows, buf: b.type, curX: b.cursorX, curY: b.cursorY, baseY: b.baseY, absY,
+    lineFirst: first, lineLast: last, lineRows: last - first + 1, lineLen: text.length,
+    lineHead: text.slice(0, 30), lineTail: text.slice(-30),
+    wrapFlags: Array.from({ length: Math.min(last - first + 1, 8) }, (_, i) => b.getLine(first + i)?.isWrapped ? 1 : 0).join(''),
+  };
+}
+
+// ---------- diagnostics: page heartbeat + long tasks + errors (the watchdog in Rust writes hang.log) ----------
+window.setInterval(() => { void invoke('js_beat', { note: null }).catch(() => {}); }, 1000);
+try {
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries()) if (e.duration > 400) void invoke('js_beat', { note: `long task ${Math.round(e.duration)} ms` }).catch(() => {});
+  }).observe({ entryTypes: ['longtask'] });
+} catch { /* not supported */ }
+window.addEventListener('error', e => { void invoke('js_beat', { note: `error: ${e.message}` }).catch(() => {}); });
+window.addEventListener('unhandledrejection', e => { void invoke('js_beat', { note: `rejection: ${String(e.reason).slice(0, 200)}` }).catch(() => {}); });
+
+interface CtxItem { label: string; hint?: string; off?: boolean; run: () => void }
+let ctxMenu: HTMLElement | null = null;
+function closeCtxMenu() { ctxMenu?.remove(); ctxMenu = null; }
+function showCtxMenu(x: number, y: number, items: CtxItem[]) {
+  closeCtxMenu();
+  const m = document.createElement('div'); m.className = 'fitpop ctxm';
+  for (const it of items) {
+    const r = document.createElement('div'); r.className = 'fitpop-i ctxi' + (it.off ? ' off' : '');
+    const l = document.createElement('span'); l.textContent = it.label; r.append(l);
+    if (it.hint) { const k = document.createElement('span'); k.className = 'ctxk'; k.textContent = it.hint; r.append(k); }
+    r.onclick = () => { closeCtxMenu(); if (!it.off) it.run(); };
+    m.append(r);
+  }
+  document.body.append(m); ctxMenu = m;
+  m.style.left = Math.max(4, Math.min(x, window.innerWidth - m.offsetWidth - 4)) + 'px';
+  m.style.top = Math.max(4, Math.min(y, window.innerHeight - m.offsetHeight - 4)) + 'px';
+}
+window.addEventListener('mousedown', e => { if (ctxMenu && !ctxMenu.contains(e.target as HTMLElement)) closeCtxMenu(); }, true);
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtxMenu(); }, true);
+window.addEventListener('blur', closeCtxMenu);
+
+/** Clipboard write that survives a busy page / unfocused document: falls back to the old execCommand path. */
+async function copyText(text: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.append(ta); ta.select();
+      const ok = document.execCommand('copy'); ta.remove();
+      dlog('copy-fallback', { ok, err: String(e) });
+      return ok;
+    } catch { dlog('copy-failed', { err: String(e) }); return false; }
+  }
+}
+
+// ---------- agents: remember what runs in a pane so it can be resumed after a restart ----------
+const newSid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+const PROMPT_RE = /^PS [^>]*>/;
+function cursorLine(term: Terminal): string {
+  const b = term.buffer.active;
+  return b.getLine(b.baseY + b.cursorY)?.translateToString(true) ?? '';
+}
+/** Idle shell prompt: the cursor sits on an EMPTY prompt and nothing is drawn below it. A full-screen agent that parks its
+ *  cursor on an old `PS ...> agent` line (qodercli picker) is not an idle shell. */
+function atShellPrompt(term: Terminal): boolean {
+  const b = term.buffer.active;
+  const row = b.baseY + b.cursorY;
+  const m = PROMPT_RE.exec(b.getLine(row)?.translateToString(true) ?? '');
+  if (!m || (b.getLine(row)?.translateToString(true) ?? '').slice(m[0].length).trim()) return false;
+  for (let i = row + 1; i < b.length; i++) if (b.getLine(i)?.translateToString(true).trim()) return false;
+  return true;
+}
+const hasRe = (cmd: string, re: RegExp) => re.test(' ' + cmd + ' ');
+const claudeLike = (bin: string) => ({
+  key: bin, bins: [bin],
+  resume: (cmd: string, picker: boolean) => {
+    if (hasRe(cmd, /\s(--resume|-r)(\s|=)/)) return cmd;
+    if (hasRe(cmd, /\s(--continue|-c)(\s)/)) return picker ? (' ' + cmd + ' ').replace(/\s(--continue|-c)\s/, ' --resume ').trim() : cmd;
+    return cmd + (picker ? ' --resume' : ' --continue');
+  },
+});
+const AGENTS: { key: string; bins: string[]; resume: (cmd: string, picker: boolean) => string }[] = [
+  claudeLike('claude'), claudeLike('mlai'), claudeLike('codebuddy'), claudeLike('qodercli'),
+  { key: 'codex', bins: ['codex'], resume: (cmd, picker) => hasRe(cmd, /\sresume\s/) ? cmd : picker ? 'codex resume' : 'codex resume --last' },
+  { key: 'gemini', bins: ['gemini'], resume: cmd => hasRe(cmd, /\s(--resume|-r)(\s|=)/) ? cmd : cmd + ' --resume' },
+  { key: 'opencode', bins: ['opencode'], resume: cmd => hasRe(cmd, /\s(--continue|-c|--session|-s)(\s|=)/) ? cmd : cmd + ' --continue' },
+  { key: 'free-pi', bins: ['free-pi-cli'], resume: cmd => hasRe(cmd, /\s--continue\s/) ? cmd : cmd + ' --continue' },
+];
+const exeName = (t: string) => t.replace(/^["']|["']$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/(\.exe|\.cmd|\.ps1|@latest)$/, '');
+/** Called on Enter: read the command line from the screen (works for typed, pasted and recalled commands). */
+function noteCommand(p: Pane) {
+  const line = cursorLine(p.term);
+  const m = PROMPT_RE.exec(line);
+  if (!m) return; // Enter inside a running program, not at the shell prompt
+  const cmd = line.slice(m[0].length).trim();
+  if (!cmd) return;
+  if (/^exit(\s|$)/i.test(cmd)) p.exitTyped = true; // the user ends the shell himself: the pane closes
+  const cwd = m[0].slice(3, -1).trim();
+  const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
+  // only the program being started counts (not `echo claude`); behind npx/pnpx any argument may be the package
+  const cands = ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks : [toks[0]];
+  const def = AGENTS.find(a => cands.some(t => a.bins.includes(exeName(t))));
+  if (!def) return;
+  p.agent = { key: def.key, cmd: cmd.replace(/^&\s*/, ''), cwd };
+}
+const AGENT_GLYPH: Record<string, string> = { claude: '✻', mlai: 'M', codebuddy: 'CB', qodercli: 'Q', codex: 'Cx', gemini: '✦', opencode: 'OC', 'free-pi': 'π' };
+const resumeStarting = (p: Pane) => !!p.pendingResume || !!p.hold || (p.resumedAt !== undefined && Date.now() - p.resumedAt < 45_000);
+/** Agent recorded for the pane (for the tab badge), or ''. */
+const tabAgent = (p?: Pane): string => p?.agent?.key ?? '';
+let tabSig = '';
+/** An agent counts as ended only after an idle shell prompt was seen on 3 consecutive checks (6 s): a prompt flash
+ *  while it starts, redraws or is being closed must not erase the record that makes the resume work. */
+window.setInterval(() => {
+  for (const p of panes.values()) {
+    if (!p.agent) { p.idleCnt = 0; continue; }
+    if (resumeStarting(p) || !p.spawned || !atShellPrompt(p.term)) { p.idleCnt = 0; continue; }
+    p.idleCnt = (p.idleCnt ?? 0) + 1;
+    if (p.idleCnt >= 3) {
+      void invoke('js_beat', { note: `agent ${p.agent.key} ended (pane ${p.id}): idle prompt 6 s` }).catch(() => {});
+      p.lastAgent = { rec: p.agent, at: Date.now() };
+      p.agent = undefined; p.idleCnt = 0; save();
+    }
+  }
+  const sig = tabs.map(t => tabAgent(panes.get(t.active))).join(',');
+  if (sig !== tabSig) { tabSig = sig; renderTabs(); }
+}, 2000);
+function resumeCommand(a: AgentRec, picker: boolean): string {
+  const def = AGENTS.find(x => x.key === a.key);
+  return def ? def.resume(a.cmd, picker) : a.cmd;
+}
+async function runResume(p: Pane) {
+  const cmd = p.pendingResume;
+  if (!cmd) return;
+  p.pendingResume = undefined;
+  // wait for the shell prompt: first output seen and then ~0.6 s of silence
+  for (let i = 0; i < 80; i++) {
+    if (p.lastData > 0 && Date.now() - p.lastData > 600) break;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  void invoke('js_beat', { note: `resume pane ${p.id}: ${cmd}` }).catch(() => {});
+  p.resumedAt = Date.now();
+  await invoke('pty_write', { id: p.id, data: cmd + '\r' });
+}
+
+// ---------- screens: the visible text of every pane is kept so a restart does not start from a blank screen ----------
+/** Plain text of the normal screen buffer (last 1500 lines). Own code instead of the serialize addon: that one
+ *  spun the page at 100% CPU on the content of running agents (hang exactly when the 60 s timer fired). */
+function plainScreen(term: Terminal): string {
+  const buf = term.buffer.normal;
+  const first = Math.max(0, buf.length - 1500);
+  const out: string[] = [];
+  for (let i = first; i < buf.length; i++) {
+    const line = buf.getLine(i);
+    if (!line) continue;
+    const txt = line.translateToString(true);
+    if (line.isWrapped && out.length) out[out.length - 1] += txt; else out.push(txt);
+  }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  return out.join('\r\n');
+}
+
+async function saveScreens() {
+  const t0 = performance.now();
+  try {
+    const out: Record<string, string> = {};
+    for (const p of panes.values()) {
+      if (!p.spawned) { if (savedScreens[p.sid]) out[p.sid] = savedScreens[p.sid]; continue; } // not opened yet: keep what we had
+      // no terminal modes (mouse/focus reporting would stay on in the new session) and no alternate screen
+      let t = plainScreen(p.term);
+      if (t.length > 400_000) t = t.slice(t.length - 400_000);
+      if (t.trim()) out[p.sid] = t;
+    }
+    const json = JSON.stringify(out);
+    await invoke('store_write', { name: 'screens.json', text: json });
+    void invoke('js_beat', { note: `saveScreens ${Object.keys(out).length} panes ${Math.round(json.length / 1024)} KB in ${Math.round(performance.now() - t0)} ms` }).catch(() => {});
+  } catch { /* ignore */ }
+}
+window.setInterval(() => { saveNow(); void saveScreens(); }, 60_000);
+
+function setWebgl(p: Pane, on: boolean) {
+  if (!on) { p.gl?.dispose(); p.gl = undefined; return; }
+  if (p.gl) return;
+  try {
+    const gl = new WebglAddon();
+    gl.onContextLoss(() => { gl.dispose(); if (p.gl === gl) p.gl = undefined; });
+    p.term.loadAddon(gl);
+    p.gl = gl;
+  } catch { /* DOM renderer fallback */ }
+}
+
+async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec } = {}): Promise<number> {
+  const id = nextId++;
+  const el = document.createElement('div');
+  el.className = 'pane';
+  const term = new Terminal({
+    fontFamily: ui.fontFamily,
+    fontSize: ui.fontSize,
+    lineHeight: ui.lineHeight,
+    cursorStyle: ui.cursorStyle,
+    cursorBlink: ui.cursorBlink,
+    scrollback: 10000,
+    allowProposedApi: true,
+    // the shell sits behind ConPTY, which repaints/reflows on its own: tell xterm so it does not fight it
+    windowsPty: { backend: 'conpty', buildNumber: 22631 },
+    theme: xtermTheme(ui.theme),
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  // default (Unicode 6) widths count emoji such as the star as 1 cell while the TUI counts 2: the rest of the line shifts and doubles letters
+  term.loadAddon(new Unicode11Addon());
+  term.unicode.activeVersion = '11';
+  const pane: Pane = { id, term, fit, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0 };
+  panes.set(id, pane);
+
+  term.open(el);
+  // selection -> clipboard right away (xterm drops its selection on resize/redraw; the native menu's "Copy" is always grey
+  // because xterm's selection is not a DOM selection); right click: copy the selection, or paste when nothing is selected
+  let selT = 0;
+  term.onSelectionChange(() => {
+    window.clearTimeout(selT);
+    selT = window.setTimeout(() => { if (ui.copyOnSelect && term.hasSelection()) { const t = term.getSelection(); if (t.trim()) void copyText(t); } }, 200);
+  });
+  el.addEventListener('contextmenu', ev => {
+    ev.preventDefault();
+    const sel = term.hasSelection() ? term.getSelection() : '';
+    showCtxMenu(ev.clientX, ev.clientY, [
+      { label: t('Копировать'), hint: 'Ctrl+Shift+C', off: !sel, run: () => { void copyText(sel); term.clearSelection(); } },
+      { label: t('Вставить'), hint: 'Ctrl+V', run: () => { void navigator.clipboard.readText().then(t => { if (t) term.paste(t); term.focus(); }).catch(() => { /* no clipboard access */ }); } },
+      { label: t('Выделить всё'), run: () => term.selectAll() },
+      { label: t('Очистить экран'), run: () => { term.clear(); } },
+    ]);
+  });
+  if (opts.screen) {
+    // the previous session goes into the scrollback (ConPTY clears only the visible screen when the shell starts)
+    // older saves may contain mode switches (alt screen, mouse, focus reporting): drop them
+    const clean = opts.screen.replace(/\x1b\[\?[0-9;]*[hl]/g, '');
+    if (clean.trim()) pane.restore = clean; // written in spawnPane, after the first fit (the row count is final only then)
+  }
+  setWebgl(pane, ui.webgl);
+
+  // "jump to the end" button: shown only while the view is scrolled up from the bottom (Ctrl+Shift+End does the same)
+  const toBottom = document.createElement('button');
+  toBottom.className = 'tobottom'; toBottom.hidden = true; toBottom.title = t('В конец (Ctrl+Shift+End)');
+  toBottom.innerHTML = ic('chevron-down', 16);
+  toBottom.onmousedown = ev => ev.preventDefault();
+  toBottom.onclick = () => { term.scrollToBottom(); term.focus(); };
+  el.appendChild(toBottom);
+  const syncToBottom = () => { const b = term.buffer.active; toBottom.hidden = b.viewportY >= b.baseY; };
+  term.onScroll(syncToBottom); term.onWriteParsed(syncToBottom); term.onResize(syncToBottom);
+
+  term.parser.registerOscHandler(7, data => {
+    const p = parseOsc7(data);
+    if (p) { pane.cwd = p; updateTabTitles(); syncExplorer(); save(); }
+    return true;
+  });
+  term.onData(d => {
+    if (d === '\r') noteCommand(pane);
+    void invoke('pty_write', { id, data: d });
+    if (ui.debug) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
+  });
+  if (ui.debug) {
+    let curTimer = 0;
+    term.onCursorMove(() => {
+      window.clearTimeout(curTimer);
+      curTimer = window.setTimeout(() => dlog('cursor', { pane: id, ...termState(term) }), 150);
+    });
+  }
+  // send only the final size: a burst of resizes while dragging a panel garbles ConPTY's screen
+  let rsTimer = 0;
+  term.onResize(({ cols, rows }) => {
+    dlog('xterm-resize', { pane: id, to: `${cols}x${rows}`, ...termState(term) });
+    window.clearTimeout(rsTimer);
+    rsTimer = window.setTimeout(() => { if (pane.spawned && cols >= 20 && rows >= 3) { dlog('pty-resize-sent', { pane: id, cols, rows }); void invoke('pty_resize', { id, cols, rows }); } }, 120);
+  });
+
+  // Ctrl+V with image-only clipboard -> Alt+V for Claude Code (image paste)
+  el.addEventListener('paste', ev => {
+    const cd = (ev as ClipboardEvent).clipboardData;
+    if (!cd) return;
+    const hasImage = Array.from(cd.items).some(i => i.kind === 'file' && i.type.startsWith('image/'));
+    const hasText = cd.getData('text/plain').length > 0;
+    if (hasImage && !hasText) {
+      ev.preventDefault(); ev.stopPropagation();
+      void invoke('pty_write', { id, data: '\x1bv' });
+    }
+  }, true);
+
+  term.attachCustomKeyEventHandler(e => {
+    if (isOwnKey(e)) return false;
+    // Shift+Enter = newline in chat TUIs (Claude Code expects ESC+CR); plain xterm would send a bare CR (= submit)
+    if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey) {
+      if (e.type === 'keydown') { e.preventDefault(); void invoke('pty_write', { id, data: '\x1b\r' }); }
+      return false;
+    }
+    if (e.type !== 'keydown') return true;
+    // let the browser fire a real paste event for these
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyV') return false;
+    if (e.shiftKey && e.code === 'Insert') return false;
+    return true;
+  });
+
+  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); term.write(e.payload); }));
+  pane.unlisten.push(await listen(`pty-exit-${id}`, () => { void onShellExit(pane); }));
+  return id;
+}
+
+async function spawnPane(pane: Pane) {
+  if (pane.spawned) return;
+  // wait until the pane has a real size, otherwise the shell draws its prompt in a tiny grid
+  const shown = () => pane.el.isConnected && pane.el.clientWidth > 150 && pane.el.clientHeight > 60;
+  // a pane in a hidden tab (resumed agent) takes the size of the visible area: an agent started at 80x24 and resized later redraws as garbage
+  if (!shown() && lastDims) pane.term.resize(lastDims.cols, lastDims.rows);
+  for (let i = 0; i < 60 && !(!shown() && lastDims); i++) {
+    if (pane.el.isConnected && pane.el.clientWidth > 150 && pane.el.clientHeight > 60) {
+      try { pane.fit.fit(); } catch { /* ignore */ }
+      if (pane.term.cols >= 20) break;
+    }
+    await new Promise(r => setTimeout(r, 50));
+  }
+  if (pane.spawned) return;
+  pane.spawned = true;
+  if (pane.restore) {
+    // previous session -> scrollback; the cursor goes home so the new prompt starts at the top of the clean screen
+    // (written at the FINAL size: with a smaller grid the later growth pulled the padding down and the prompt sat mid-screen)
+    pane.term.write('\x1b[2m' + pane.restore + '\x1b[0m\r\n\x1b[2m── ' + t('предыдущая сессия') + ' ──\x1b[0m' + '\r\n'.repeat(pane.term.rows + 1) + '\x1b[H');
+    pane.restore = undefined;
+  }
+  await invoke('pty_spawn', {
+    id: pane.id, cwd: pane.cwd || null,
+    cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5),
+  });
+  if (pane.pendingResume) void runResume(pane);
+}
+
+/** The shell ended. Typed `exit` -> close the pane. Anything else (killed from outside, e.g. the Store updating PowerShell)
+ *  -> start a fresh shell in the same pane and folder and bring the agent that was running back to its conversation. */
+async function onShellExit(p: Pane) {
+  if (!panes.has(p.id)) return;
+  if (p.exitTyped || (p.respawnedAt !== undefined && Date.now() - p.respawnedAt < 15_000)) { closePane(p.id, true); return; }
+  p.respawnedAt = Date.now();
+  const ag = p.agent ?? (p.lastAgent && Date.now() - p.lastAgent.at < 120_000 ? p.lastAgent.rec : undefined);
+  void invoke('js_beat', { note: `pane ${p.id}: shell was ended from outside, restarting${ag ? ' with ' + ag.key : ''}` }).catch(() => {});
+  p.term.write('\r\n\x1b[33m── ' + t('оболочка была завершена извне, запускаю заново') + ' ──\x1b[0m\r\n');
+  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined;
+  await invoke('pty_kill', { id: p.id });
+  if (!panes.has(p.id)) return;
+  p.lastData = 0;
+  try {
+    await invoke('pty_spawn', { id: p.id, cwd: ag?.cwd || p.cwd || null, cols: Math.max(p.term.cols, 20), rows: Math.max(p.term.rows, 5) });
+  } catch { closePane(p.id, true); return; }
+  if (ag) {
+    const picker = [...panes.values()].some(o => o !== p && o.agent && o.agent.key === ag.key && o.agent.cwd.toLowerCase() === ag.cwd.toLowerCase());
+    p.agent = ag;
+    p.pendingResume = resumeCommand(ag, picker);
+    void runResume(p);
+  }
+  save();
+}
+
+function destroyPane(id: number) {
+  const p = panes.get(id);
+  if (!p) return;
+  p.unlisten.forEach(u => u());
+  void invoke('pty_kill', { id });
+  p.term.dispose();
+  p.el.remove();
+  panes.delete(id);
+}
+
+// ---------- rendering ----------
+function buildNode(n: Node, multi: boolean, activeId: number): HTMLElement {
+  if (n.t === 'leaf') {
+    const p = panes.get(n.id)!;
+    p.el.classList.toggle('focus', n.id === activeId);
+    p.el.classList.toggle('multi', multi);
+    p.el.onmousedown = () => focusPane(n.id);
+    const slot = document.createElement('div');
+    slot.className = 'slot';
+    slot.style.flex = '1 1 0';
+    slot.appendChild(p.el);
+    return slot;
+  }
+  const box = document.createElement('div');
+  box.className = `split ${n.dir}`;
+  const a = buildNode(n.a, multi, activeId);
+  const b = buildNode(n.b, multi, activeId);
+  a.style.flex = `${n.r} 1 0`;
+  b.style.flex = `${1 - n.r} 1 0`;
+  const div = document.createElement('div');
+  div.className = 'divider';
+  div.onmousedown = ev => {
+    ev.preventDefault();
+    const rect = box.getBoundingClientRect();
+    const move = (m: MouseEvent) => {
+      const r = n.dir === 'row' ? (m.clientX - rect.left) / rect.width : (m.clientY - rect.top) / rect.height;
+      n.r = Math.min(0.9, Math.max(0.1, r));
+      a.style.flex = `${n.r} 1 0`;
+      b.style.flex = `${1 - n.r} 1 0`;
+      fitAll();
+    };
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); save(); };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+  box.append(a, div, b);
+  return box;
+}
+
+// Each tab keeps its own DOM subtree alive (hidden with display:none) so switching tabs does not
+// tear down and re-create the terminal canvases - that re-creation was the "smeared text" flash.
+const tabWraps = new Map<Tab, HTMLElement>();
+function render(reuse = false) {
+  const t0 = performance.now();
+  const tab = tabs[activeTab];
+  void invoke('js_beat', { note: `render tab ${activeTab} reuse=${reuse}` }).catch(() => {});
+  if (!tab) { $main.replaceChildren(); tabWraps.clear(); return; }
+  const ls = leaves(tab.root);
+  let w = reuse ? tabWraps.get(tab) : undefined;
+  const fresh = !w;
+  if (!w) { w = buildNode(tab.root, ls.length > 1, tab.active); tabWraps.set(tab, w); }
+  // drop wrappers of closed tabs and the stale wrapper this tab had before a structural change
+  const keep = new Set<HTMLElement>(); for (const t of tabs) { const e = tabWraps.get(t); if (e) keep.add(e); }
+  for (const t of Array.from(tabWraps.keys())) if (!tabs.includes(t)) tabWraps.delete(t);
+  for (const c of Array.from($main.children) as HTMLElement[]) if (!keep.has(c)) c.remove();
+  for (const c of Array.from($main.children) as HTMLElement[]) if (c !== w) c.style.display = 'none';
+  w.style.display = '';
+  if (w.parentElement !== $main) $main.appendChild(w);
+  // keep the new content invisible until it is fitted and repainted (2 frames), so no half-drawn state shows
+  w.style.visibility = 'hidden';
+  renderTabs();
+  requestAnimationFrame(() => {
+    fitAll();
+    for (const l of ls) {
+      const p = panes.get(l.id)!;
+      void spawnPane(p);
+      // re-attaching the DOM desyncs xterm's scroll viewport (wheel stops working): resync it
+      if (fresh) p.term.scrollToLine(p.term.buffer.active.viewportY);
+      p.term.refresh(0, p.term.rows - 1);
+    }
+    // WebGL repaints after a resize on the NEXT frame: reveal one frame later so a stretched/stale canvas is never shown
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      w!.style.visibility = '';
+      const ms = Math.round(performance.now() - t0);
+      if (ms > 120) void invoke('js_beat', { note: `tab switch took ${ms} ms (reuse=${reuse})` }).catch(() => {});
+    }));
+    panes.get(tab.active)?.term.focus();
+  });
+  syncExplorer();
+}
+
+const branchCache = new Map<string, string>();
+function refreshBranch(cwd: string) {
+  if (!cwd) return;
+  invoke<string | null>('git_branch', { cwd }).then(b => {
+    const nv = b ?? '';
+    if (branchCache.get(cwd) !== nv) { branchCache.set(cwd, nv); renderTabs(); }
+  }).catch(() => { /* ignore */ });
+}
+
+function renderTabs() {
+  $tabs.replaceChildren();
+  const q = $tabq.value.trim().toLowerCase();
+  tabs.forEach((tb, i) => {
+    const cwd = panes.get(tb.active)?.cwd ?? '';
+    const name = basename(cwd) || 'shell';
+    if (q && !(name + ' ' + cwd).toLowerCase().includes(q)) return;
+    if (cwd && !branchCache.has(cwd)) { branchCache.set(cwd, ''); refreshBranch(cwd); }
+    const branch = branchCache.get(cwd);
+    const el = document.createElement('div');
+    el.className = 'tab fitrow' + (i === activeTab ? ' active' : '');
+    el.dataset.label = name;
+    const info = document.createElement('div');
+    info.className = 'ti';
+    const ag = tabAgent(panes.get(tb.active));
+    el.title = (ag ? ag + ' · ' : '') + name;
+    const t1 = document.createElement('div'); t1.className = 't1';
+    if (ag) { const b = document.createElement('span'); b.className = 'abadge'; b.dataset.a = ag; b.textContent = AGENT_GLYPH[ag] ?? ag[0].toUpperCase(); b.title = ag; t1.append(b); } else t1.innerHTML = ic('terminal', 14);
+    const t1s = document.createElement('span'); t1s.textContent = name; t1.append(t1s);
+    const t2 = document.createElement('div'); t2.className = 't2';
+    t2.textContent = branch ? branch : cwd;
+    t2.title = cwd;
+    info.append(t1, t2);
+    const x = document.createElement('button');
+    x.className = 'x'; x.title = t('Закрыть вкладку (Ctrl+W)'); x.innerHTML = ic('x', 12);
+    x.onclick = ev => { ev.stopPropagation(); void askCloseTab(tabs[i]); };
+    el.append(info, x);
+    el.onclick = () => { if (Date.now() < tabDragEnd) return; switchTab(i); };
+    el.onauxclick = ev => { if (ev.button === 1) void askCloseTab(tabs[i]); };
+    el.onmousedown = ev => { if (ev.button === 0 && !(ev.target as HTMLElement).closest('.x')) startTabDrag(ev, el, i); };
+    $tabs.appendChild(el);
+  });
+}
+
+// ---------- reorder / group tabs ----------
+let tabDragEnd = 0; // swallows the click that follows a drag
+function moveTab(from: number, to: number) { // `to` = index in the array as it is before removal (0..length)
+  if (from === to || from + 1 === to) return;
+  const cur = tabs[activeTab];
+  const [tb] = tabs.splice(from, 1);
+  tabs.splice(to > from ? to - 1 : to, 0, tb);
+  activeTab = tabs.indexOf(cur);
+  renderTabs(); save();
+}
+function startTabDrag(ev: MouseEvent, row: HTMLElement, from: number) {
+  if (!ui.tabsDrag || $tabq.value.trim()) return; // locked, or a filtered list (indexes would not match)
+  const x0 = ev.clientX, y0 = ev.clientY;
+  const rows = () => Array.from($tabs.children) as HTMLElement[];
+  let dragging = false, to = from;
+  const clear = () => rows().forEach(r => r.classList.remove('dropbefore', 'dropafter', 'dragging'));
+  const move = (m: MouseEvent) => {
+    if (!dragging) {
+      if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 6) return;
+      dragging = true; row.classList.add('dragging'); document.body.classList.add('tabdrag');
+    }
+    const rs = rows();
+    to = rs.length;
+    for (let k = 0; k < rs.length; k++) { const b = rs[k].getBoundingClientRect(); if (m.clientY < b.top + b.height / 2) { to = k; break; } }
+    rs.forEach((r, k) => { r.classList.toggle('dropbefore', k === to); r.classList.toggle('dropafter', to === rs.length && k === rs.length - 1); });
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    document.body.classList.remove('tabdrag');
+    clear();
+    if (dragging) { tabDragEnd = Date.now() + 300; moveTab(from, to); }
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+function groupTabs() {
+  const key = (tb: Tab) => (panes.get(tb.active)?.cwd ?? '').toLowerCase().replace(/[\\/]+$/, '');
+  const order: string[] = [];
+  for (const tb of tabs) { const k = key(tb); if (!order.includes(k)) order.push(k); }
+  const cur = tabs[activeTab];
+  tabs = order.flatMap(k => tabs.filter(tb => key(tb) === k));
+  activeTab = tabs.indexOf(cur);
+  renderTabs(); save();
+}
+function syncTabOpts() {
+  $groupBtn.hidden = !ui.groupBtn;
+  $tdOn.checked = ui.tabsDrag; $tgOn.checked = ui.groupBtn;
+}
+const $groupBtn = document.getElementById('groupbtn') as HTMLButtonElement;
+const $tdOn = document.getElementById('tdOn') as HTMLInputElement;
+const $tgOn = document.getElementById('tgOn') as HTMLInputElement;
+$groupBtn.onclick = groupTabs;
+document.getElementById('groupNow')!.onclick = groupTabs;
+$tdOn.onchange = () => { ui.tabsDrag = $tdOn.checked; saveUi(); };
+$tgOn.onchange = () => { ui.groupBtn = $tgOn.checked; saveUi(); syncTabOpts(); };
+syncTabOpts();
+function updateTabTitles() { renderTabs(); }
+$tabq.addEventListener('input', renderTabs);
+
+/**
+ * xterm.js never reflows soft-wrapped lines that hold the cursor when the terminal gets WIDER or NARROWER (narrowing even cuts them off, see debug.log)
+ * (it expects the program to redraw them, which PSReadLine does not do). ConPTY has already joined
+ * them on its side, so we would be left with a broken prompt/typed line. Work around it: park the
+ * cursor on another row for the moment of the resize, then put it back (ConPTY re-sends the real
+ * cursor position right after the resize anyway).
+ */
+let lastDims: { cols: number; rows: number } | null = null; // last real grid size: hidden panes spawn with it, not 80x24
+function fitPane(p: Pane) {
+  const dims = p.fit.proposeDimensions();
+  if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return;
+  if (dims.cols >= 20 && dims.rows >= 5) lastDims = { cols: dims.cols, rows: dims.rows };
+  const t = p.term;
+  const buf = t.buffer.active;
+  dlog('fit', { pane: p.id, propose: `${dims.cols}x${dims.rows}`, ...termState(t) });
+  if (dims.cols !== t.cols && buf.type === 'normal') {
+    const absY = buf.baseY + buf.cursorY;
+    let first = absY; while (first > 0 && buf.getLine(first)?.isWrapped) first--;
+    let last = absY; while (buf.getLine(last + 1)?.isWrapped) last++;
+    // wrapped line, or a single line that will not fit the new width (short lines are left alone: parking shifts them)
+    const needCols = last > first ? 0 : Math.max(buf.getLine(absY)?.translateToString(true).length ?? 0, buf.cursorX + 1);
+    if (last > first || needCols > dims.cols) {
+      const top = buf.baseY, bottom = buf.baseY + t.rows - 1;
+      // best: the row right under the line (nothing gets pushed into scrollback while the line grows)
+      const park = last + 1 <= bottom ? last + 1 : top < first || top > last ? top : bottom < first || bottom > last ? bottom : -1;
+      if (park >= 0) {
+        const offset = (absY - first) * t.cols + buf.cursorX; // cursor offset inside the logical line
+        const marker = t.registerMarker(first - absY); // follows the line start through the reflow
+        t.write(`\x1b[${park - buf.baseY + 1};1H`, () => {
+          try { p.fit.fit(); } catch { /* not laid out yet */ }
+          const b = t.buffer.active;
+          dlog('fit-parked-after', { pane: p.id, offset, markerLine: marker?.line, ...termState(t) });
+          if (marker && !marker.isDisposed && marker.line >= 0) {
+            const row = marker.line + Math.floor(offset / t.cols);
+            t.write(`\x1b[${Math.max(1, Math.min(t.rows, row - b.baseY + 1))};${(offset % t.cols) + 1}H`);
+          }
+          marker?.dispose();
+        });
+        return;
+      }
+    }
+  }
+  try { p.fit.fit(); } catch { /* not laid out yet */ }
+}
+
+function fitAll() {
+  const tab = tabs[activeTab];
+  if (!tab) return;
+  if ($main.offsetWidth < 80 || $main.offsetHeight < 40) return; // hidden (tools in wide mode)
+  for (const l of leaves(tab.root)) {
+    const p = panes.get(l.id);
+    if (!p || !p.el.isConnected || p.el.clientWidth < 150 || p.el.clientHeight < 60) continue;
+    fitPane(p);
+    resyncPane(p);
+  }
+}
+// After the layout settles, force xterm and the pty to agree on the size and repaint,
+// otherwise the shell keeps wrapping at the old (narrow) width after a panel is closed.
+const resyncTimers = new Map<number, number>();
+function resyncPane(p: Pane) {
+  window.clearTimeout(resyncTimers.get(p.id));
+  resyncTimers.set(p.id, window.setTimeout(() => {
+    if (!p.spawned || !p.el.isConnected || p.el.clientWidth < 150) return;
+    fitPane(p);
+    setWebgl(p, ui.webgl);
+    // no atlas reset here: terminals share one glyph atlas, clearing it on a switch repainted the whole screen
+    // 150 ms after the tab was shown (smear) and could leave other panes with garbled glyphs
+    p.term.refresh(0, p.term.rows - 1);
+  }, 150));
+}
+new ResizeObserver(() => fitAll()).observe($main);
+
+// ---------- actions ----------
+function focusPane(id: number) {
+  const tab = tabs[activeTab];
+  if (!tab || tab.active === id) { panes.get(id)?.term.focus(); return; }
+  tab.active = id;
+  const ls = leaves(tab.root);
+  for (const l of ls) panes.get(l.id)?.el.classList.toggle('focus', l.id === id);
+  panes.get(id)?.term.focus();
+  updateTabTitles(); save();
+}
+
+async function newTab(cwd?: string) {
+  const id = await createPane(cwd ?? panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '');
+  tabs.push({ root: { t: 'leaf', id }, active: id });
+  activeTab = tabs.length - 1;
+  render(); save();
+}
+
+function switchTab(i: number) {
+  if (i < 0 || i >= tabs.length || i === activeTab) return;
+  activeTab = i; render(true); save();
+}
+
+// ---------- confirm dialog ----------
+let confirmOpen = false;
+function confirmDialog(title: string, text: string, okLabel: string): Promise<boolean> {
+  if (confirmOpen) return Promise.resolve(false);
+  confirmOpen = true;
+  return new Promise(resolve => {
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const ov = document.createElement('div'); ov.className = 'cdlg-ov';
+    const box = document.createElement('div'); box.className = 'cdlg';
+    const h = document.createElement('div'); h.className = 'cdlg-t'; h.textContent = title;
+    const p = document.createElement('div'); p.className = 'cdlg-p'; p.textContent = text;
+    const row = document.createElement('div'); row.className = 'cdlg-b';
+    const no = document.createElement('button'); no.className = 'btn'; no.textContent = t('Отмена');
+    const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = okLabel;
+    const foot = document.createElement('div'); foot.className = 'cdlg-f';
+    const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = t('Esc — отмена');
+    row.append(no, yes); foot.append(hint, row);
+    const head = document.createElement('div'); head.append(h, p); box.append(head, foot); ov.append(box); document.body.append(ov);
+    const done = (v: boolean) => {
+      window.removeEventListener('keydown', onKey, true);
+      ov.remove(); confirmOpen = false; prevFocus?.focus?.(); resolve(v);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+      else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (document.activeElement === no ? yes : no).focus(); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); (document.activeElement === yes ? yes : no).click(); }
+      else e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    no.onclick = () => done(false); yes.onclick = () => done(true);
+    ov.onmousedown = ev => { if (ev.target === ov) done(false); };
+    no.focus();
+  });
+}
+async function askCloseTab(tb: Tab) {
+  const n = leaves(tb.root).length;
+  const nm = basename(panes.get(tb.active)?.cwd ?? '') || 'shell';
+  const ok = await confirmDialog(t('Закрыть вкладку «{name}»?', { name: nm }), n > 1 ? t('В ней {n} панели, запущенные процессы будут оборваны.', { n }) : t('Запущенный в ней процесс (например агент) будет оборван.'), t('Закрыть'));
+  if (!ok) return;
+  const i = tabs.indexOf(tb);
+  if (i >= 0) closeTab(i);
+}
+async function askClosePane(id: number) {
+  const tab = tabs.find(t => findLeaf(t.root, id));
+  if (!tab) return;
+  if (tab.root.t === 'leaf') { await askCloseTab(tab); return; }
+  const ok = await confirmDialog(t('Закрыть панель?'), t('Запущенный в ней процесс (например агент) будет оборван.'), t('Закрыть'));
+  if (ok) closePane(id);
+}
+
+function closeTab(i: number) {
+  const t = tabs[i];
+  if (!t) return;
+  for (const l of leaves(t.root)) destroyPane(l.id);
+  tabs.splice(i, 1);
+  if (!tabs.length) { void newTab(); return; }
+  activeTab = Math.min(activeTab, tabs.length - 1);
+  render(); save();
+}
+
+async function splitActive(dir: 'row' | 'col') {
+  const tab = tabs[activeTab];
+  if (!tab) return;
+  const cur = findLeaf(tab.root, tab.active)!;
+  const id = await createPane(panes.get(tab.active)?.cwd ?? '');
+  const sp: Split = { t: 'split', dir, a: cur, b: { t: 'leaf', id }, r: 0.5 };
+  tab.root = replaceNode(tab.root, cur, sp);
+  tab.active = id;
+  render(); save();
+}
+
+function closePane(id: number, fromExit = false) {
+  const ti = tabs.findIndex(t => findLeaf(t.root, id));
+  if (ti < 0) return;
+  const tab = tabs[ti];
+  const leaf = findLeaf(tab.root, id)!;
+  if (tab.root === leaf) { closeTab(ti); return; }
+  const parent = findParent(tab.root, leaf)!;
+  const sibling = parent.a === leaf ? parent.b : parent.a;
+  tab.root = replaceNode(tab.root, parent, sibling);
+  tabWraps.delete(tab);
+  if (tab.active === id) tab.active = leaves(sibling)[0].id;
+  destroyPane(id);
+  void fromExit;
+  render(); save();
+}
+
+function moveFocus(delta: number) {
+  const tab = tabs[activeTab];
+  if (!tab) return;
+  const ls = leaves(tab.root);
+  const i = ls.findIndex(l => l.id === tab.active);
+  focusPane(ls[(i + delta + ls.length) % ls.length].id);
+}
+
+// ---------- history search (Ctrl+R) ----------
+const $hist = document.getElementById('hist')!;
+const $histq = document.getElementById('histq') as HTMLInputElement;
+const $histlist = document.getElementById('histlist')!;
+interface HistItem { cmd: string; t: string | null; d: string | null }
+let histAll: HistItem[] = [];
+let histTab: 'hist' | 'fav' = 'hist';
+let histShown: { cmd: string; fav?: Fav }[] = [];
+let histSel = 0;
+let favForm: { cmd: string; id?: string } | null = null;
+let lastFolder = DEFAULT_FOLDER;
+const $favform = document.getElementById('favform')!;
+
+function fmtWhen(iso: string): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
+  if (!m) return iso;
+  return `${m[3]}.${m[2]}${m[1] === String(new Date().getFullYear()) ? '' : '.' + m[1]} ${m[4]}`;
+}
+function mkBtn(cls: string, icon: string, title: string, fn: () => void): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.className = cls; b.title = title; b.innerHTML = ic(icon, 14);
+  b.onclick = ev => { ev.stopPropagation(); fn(); };
+  return b;
+}
+function renderFavForm() {
+  $favform.replaceChildren();
+  $favform.hidden = !favForm;
+  if (!favForm) return;
+  const cur = favForm;
+  const ex = (cur.id ? favs.list.find(f => f.id === cur.id) : undefined) ?? findFav(cur.cmd);
+  const cmd = document.createElement('div'); cmd.className = 'fcmd'; cmd.textContent = cur.cmd;
+  const title = document.createElement('input'); title.className = 'field'; title.placeholder = t('Короткая подпись: что делает команда'); title.value = ex?.title ?? ''; title.spellcheck = false;
+  const folder = document.createElement('input'); folder.className = 'field'; folder.placeholder = t('Папка'); folder.value = ex?.folder ?? lastFolder; folder.spellcheck = false;
+  folder.setAttribute('list', 'favfolders');
+  const dl = document.createElement('datalist'); dl.id = 'favfolders';
+  for (const n of folderNames()) { const o = document.createElement('option'); o.value = n; dl.append(o); }
+  const save = async () => {
+    const f: Fav = { id: ex?.id ?? `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, cmd: cur.cmd, title: title.value.trim(), folder: folder.value.trim() || DEFAULT_FOLDER };
+    lastFolder = f.folder;
+    upsertFav(f); await saveFavs();
+    favForm = null; histRender(); $histq.focus();
+  };
+  const cancel = () => { favForm = null; histRender(); $histq.focus(); };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'Enter') { e.preventDefault(); void save(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); }
+  };
+  title.addEventListener('keydown', key); folder.addEventListener('keydown', key);
+  const row = document.createElement('div'); row.className = 'frow';
+  const ok = document.createElement('button'); ok.className = 'btn primary'; ok.textContent = t('Сохранить'); ok.onclick = () => void save();
+  const no = document.createElement('button'); no.className = 'btn'; no.textContent = t('Отмена'); no.onclick = cancel;
+  row.append(title, folder, dl, ok, no);
+  if (ex) {
+    const del = document.createElement('button'); del.className = 'btn'; del.textContent = t('Удалить');
+    del.onclick = async () => { removeFav(ex.id); await saveFavs(); favForm = null; histRender(); $histq.focus(); };
+    row.append(del);
+  }
+  $favform.append(cmd, row);
+  title.focus();
+}
+function histRender() {
+  const words = $histq.value.toLowerCase().split(/\s+/).filter(Boolean);
+  document.querySelectorAll<HTMLElement>('.htab').forEach(b => b.classList.toggle('on', b.dataset.v === histTab));
+  document.getElementById('favn')!.textContent = favs.list.length ? String(favs.list.length) : '';
+  renderFavForm();
+  const nodes: HTMLElement[] = [];
+  if (histTab === 'hist') {
+    const items = histAll.filter(h => { const l = (h.cmd + ' ' + (h.d ?? '') + ' ' + (findFav(h.cmd)?.title ?? '')).toLowerCase(); return words.every(w => l.includes(w)); }).slice(0, 60);
+    histShown = items.map(h => ({ cmd: h.cmd, fav: findFav(h.cmd) }));
+    histSel = Math.min(histSel, Math.max(0, histShown.length - 1));
+    items.forEach((h, i) => {
+      const fav = histShown[i].fav;
+      const d = document.createElement('div');
+      d.className = 'hi' + (i === histSel ? ' sel' : '');
+      const c = document.createElement('span'); c.className = 'hc'; c.textContent = h.cmd;
+      if (fav?.title) { const tg = document.createElement('span'); tg.className = 'htag'; tg.textContent = fav.title; d.append(tg); }
+      d.append(c);
+      if (h.t || h.d) {
+        const m = document.createElement('span'); m.className = 'hmeta';
+        const folder = (h.d ?? '').replace(/[\\/]+$/, '').split(/[\\/]/).slice(-2).join('\\');
+        m.textContent = [folder, h.t ? fmtWhen(h.t) : ''].filter(Boolean).join(' · ');
+        m.title = [h.d, h.t?.replace('T', ' ')].filter(Boolean).join('  ·  ');
+        d.append(m);
+      }
+      d.append(mkBtn('hstar' + (fav ? ' on' : ''), 'star', fav ? t('Изменить избранное') : t('В избранное'), () => { favForm = { cmd: h.cmd, id: fav?.id }; renderFavForm(); }));
+      d.onclick = () => histPick(i);
+      nodes.push(d);
+    });
+    if (!nodes.length) { const e = document.createElement('div'); e.className = 'hempty'; e.textContent = t('Совпадений в истории не найдено'); nodes.push(e); }
+    document.getElementById('histcount')!.textContent = t('{n} команд', { n: histShown.length });
+  } else {
+    const items = favs.list
+      .filter(f => { const l = (f.title + ' ' + f.cmd + ' ' + f.folder).toLowerCase(); return words.every(w => l.includes(w)); })
+      .sort((a, b) => a.folder.localeCompare(b.folder, 'ru') || (a.title || a.cmd).localeCompare(b.title || b.cmd, 'ru'));
+    histShown = items.map(f => ({ cmd: f.cmd, fav: f }));
+    histSel = Math.min(histSel, Math.max(0, histShown.length - 1));
+    let prev = '';
+    items.forEach((f, i) => {
+      if (f.folder !== prev) {
+        prev = f.folder;
+        const g = document.createElement('div'); g.className = 'hgrp';
+        g.innerHTML = ic('folder-open', 14); const gn = document.createElement('span'); gn.textContent = `${f.folder} (${items.filter(x => x.folder === f.folder).length})`; g.append(gn);
+        nodes.push(g);
+      }
+      const d = document.createElement('div');
+      d.className = 'hi fav' + (i === histSel ? ' sel' : '');
+      const col = document.createElement('div'); col.className = 'hcol';
+      if (f.title) { const t = document.createElement('div'); t.className = 'hft'; t.textContent = f.title; col.append(t); }
+      const c = document.createElement('div'); c.className = 'hfc'; c.textContent = f.cmd; col.append(c);
+      const act = document.createElement('span'); act.className = 'hact';
+      act.append(mkBtn('hstar', 'pencil', t('Изменить подпись и папку'), () => { favForm = { cmd: f.cmd, id: f.id }; renderFavForm(); }),
+        mkBtn('hstar', 'x', t('Убрать из избранного'), async () => { removeFav(f.id); await saveFavs(); histRender(); }));
+      d.append(col, act);
+      d.onclick = () => histPick(i);
+      nodes.push(d);
+    });
+    if (!items.length) { const e = document.createElement('div'); e.className = 'hempty'; e.textContent = favs.list.length ? t('Ничего не найдено') : t('Избранное пусто. Откройте «История» и нажмите звёздочку у команды.'); nodes.push(e); }
+    document.getElementById('histcount')!.textContent = t('{n} в избранном', { n: histShown.length });
+  }
+  $histlist.replaceChildren(...nodes);
+  $histlist.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
+}
+function setHistTab(t: 'hist' | 'fav') { histTab = t; histSel = 0; favForm = null; histRender(); $histq.focus(); }
+document.querySelectorAll<HTMLElement>('.htab').forEach(b => { b.onclick = () => setHistTab(b.dataset.v as 'hist' | 'fav'); });
+$hist.addEventListener('mousedown', ev => { if (ev.target === $hist) histClose(); });
+async function histOpen() {
+  const [h] = await Promise.all([invoke<HistItem[]>('read_history'), loadFavs()]);
+  histAll = h;
+  $histq.value = ''; histSel = 0; favForm = null;
+  $hist.hidden = false;
+  histRender();
+  $histq.focus();
+}
+function histClose() {
+  $hist.hidden = true; favForm = null;
+  const tab = tabs[activeTab];
+  if (tab) panes.get(tab.active)?.term.focus();
+}
+function histPick(i: number) {
+  const text = histShown[i]?.cmd;
+  histClose();
+  const tab = tabs[activeTab];
+  if (text && tab) void invoke('pty_write', { id: tab.active, data: text });
+}
+$histq.addEventListener('input', () => { histSel = 0; histRender(); });
+$histq.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); if (favForm) { favForm = null; histRender(); } else histClose(); }
+  else if (e.key === 'Tab') { e.preventDefault(); setHistTab(histTab === 'hist' ? 'fav' : 'hist'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); histSel = Math.min(histSel + 1, histShown.length - 1); histRender(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); histSel = Math.max(histSel - 1, 0); histRender(); }
+  else if (e.key === 'Enter') { e.preventDefault(); histPick(histSel); }
+  else if ((e.ctrlKey && e.key.toLowerCase() === 'd') && histShown[histSel]) { e.preventDefault(); const r = histShown[histSel]; favForm = { cmd: r.cmd, id: r.fav?.id }; renderFavForm(); }
+});
+// Esc works wherever the focus is inside the overlay (after a click on the list the input no longer has it)
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || $hist.hidden) return;
+  e.preventDefault(); e.stopPropagation();
+  if (favForm) { favForm = null; histRender(); $histq.focus(); } else histClose();
+}, true);
+
+// ---------- global shortcuts ----------
+window.addEventListener('keydown', e => {
+  if (!$hist.hidden) return; // overlay handles its own keys
+  const c = e.ctrlKey, s = e.shiftKey, a = e.altKey;
+  const stop = () => { e.preventDefault(); e.stopPropagation(); };
+  const tab = tabs[activeTab];
+
+  if (c && !s && !a && e.code === 'KeyC') {
+    const sel = tab && panes.get(tab.active)?.term.getSelection();
+    if (sel) { stop(); void copyText(sel); panes.get(tab!.active)!.term.clearSelection(); }
+    return; // no selection -> let ^C through
+  }
+  if (c && s && e.code === 'KeyC') {
+    const sel = tab && panes.get(tab.active)?.term.getSelection();
+    if (sel) { stop(); void copyText(sel); }
+    return;
+  }
+  if (c && !s && !a && e.code === 'KeyT') { stop(); void newTab(); }
+  else if (c && !s && !a && e.code === 'KeyW') { stop(); if (tab) void askClosePane(tab.active); }
+  else if (c && !a && e.code === 'Tab') { stop(); switchTab((activeTab + (s ? -1 : 1) + tabs.length) % tabs.length); }
+  else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(Number(e.code.slice(5)) - 1); }
+  else if (c && s && !a && e.code === 'End') { stop(); if (tab) { const t = panes.get(tab.active)?.term; t?.scrollToBottom(); t?.focus(); } }
+  else if (c && s && e.code === 'KeyD') { stop(); void splitActive('row'); }
+  else if (c && s && e.code === 'KeyE') { stop(); void splitActive('col'); }
+  else if (a && !c && (e.code === 'ArrowLeft' || e.code === 'ArrowUp')) { stop(); moveFocus(-1); }
+  else if (a && !c && (e.code === 'ArrowRight' || e.code === 'ArrowDown')) { stop(); moveFocus(1); }
+  else if (c && !s && !a && e.code === 'KeyR') { stop(); void histOpen(); }
+  else if (c && !s && !a && (e.code === 'Equal' || e.code === 'Minus' || e.code === 'Digit0')) {
+    stop();
+    for (const p of panes.values()) {
+      void p;
+    }
+    setFont(e.code === 'Digit0' ? 14 : ui.fontSize + (e.code === 'Equal' ? 1 : -1));
+  }
+  else if (c && !s && !a && e.code === 'KeyB') { stop(); toggleSide(); }
+  else if (c && s && !a && e.code === 'KeyB') { stop(); toggleFiles(); }
+  else if (c && s && !a && e.code === 'KeyJ') { stop(); toggleTools(); }
+}, true);
+
+document.getElementById('newbtn')!.onclick = () => void newTab();
+
+// ---------- layout: sidebar, explorer, settings, window controls ----------
+const MAIN_MIN = 440; // the terminal never gets narrower than this (~45 columns): ConPTY clips prompts when squeezed further
+const TOOLS_MIN = 300;
+let mainMin = MAIN_MIN;
+/** Width the active terminal needs so that nothing already on screen (long path, typed text) gets re-wrapped. */
+function measureMainMin(): number {
+  const tab = tabs[activeTab];
+  const p = tab && panes.get(tab.active);
+  const screen = p?.el.querySelector<HTMLElement>('.xterm-screen');
+  if (!p || !screen || !p.term.cols || $main.offsetWidth < 80) return mainMin;
+  const buf = p.term.buffer.active;
+  let longest = 0;
+  for (let y = buf.viewportY; y < buf.viewportY + p.term.rows; y++) {
+    const l = buf.getLine(y);
+    if (l) longest = Math.max(longest, l.translateToString(true).length);
+  }
+  const cell = screen.clientWidth / p.term.cols;
+  const need = Math.ceil((longest + 4) * cell) + 8 + 14; // pane padding + scrollbar
+  const used = (ui.side ? $side.offsetWidth : 0) + (ui.files ? $files.offsetWidth : 0);
+  const cap = Math.max(MAIN_MIN, window.innerWidth - used - TOOLS_MIN - 80); // always leave room for the tools panel
+  return Math.min(Math.max(MAIN_MIN, need), cap);
+}
+function applyMainMin() { mainMin = measureMainMin(); $main.style.minWidth = mainMin + 'px'; }
+const $side = document.getElementById('side')!;
+const $files = document.getElementById('files')!;
+const $settings = document.getElementById('settings')!;
+const $btnSide = document.getElementById('btnSide')!;
+const $sideMin = document.getElementById('sidemin')!;
+const $btnFiles = document.getElementById('btnFiles')!;
+const $fsVal = document.getElementById('fsVal')!;
+
+/** Table mode: the panel is resizable, but the terminal always keeps its minimum width. */
+function fitFilesWidth() {
+  if (!ui.xpMode || ui.xpDual) { $files.style.width = ''; return; } // two panels: the explorer takes the whole work area
+  const other = (ui.side ? $side.offsetWidth : 0) + (ui.tools && !ui.wide ? $tools.offsetWidth : 0);
+  const max = Math.max(300, window.innerWidth - other - mainMin);
+  $files.style.width = Math.max(300, Math.min(ui.xpW, max)) + 'px';
+}
+window.addEventListener('resize', fitFilesWidth);
+function applyLayout() {
+  $side.classList.toggle('min', ui.sideMin);
+  $sideMin.textContent = ui.sideMin ? '›' : '‹';
+  $sideMin.title = ui.sideMin ? t('Развернуть панель вкладок') : t('Свернуть панель вкладок');
+  applyMainMin();
+  $side.hidden = !ui.side;
+  $files.hidden = !ui.files;
+  $files.classList.toggle('xp', ui.xpMode);
+  $files.classList.toggle('dual', ui.xpMode && ui.files && ui.xpDual);
+  document.body.classList.toggle('xpdual', ui.xpMode && ui.files && ui.xpDual);
+  $xpA.style.flexBasis = ui.xpPct + '%';
+  fitFilesWidth();
+  xpA.layout(); xpB.layout();
+  $tools.hidden = !ui.tools;
+  const wide = ui.tools && ui.wide;
+  const $tw = document.getElementById('tWide')!;
+  $tw.innerHTML = ic(wide ? 'minimize' : 'maximize', 14);
+  $tw.title = wide ? t('Вернуть обычную ширину') : t('На всю рабочую область');
+  $tools.classList.toggle('wide', wide);
+  document.body.classList.toggle('toolswide', wide);
+  $tools.style.width = ui.toolsW + 'px';
+  $btnTools.classList.toggle('on', ui.tools);
+  $btnSide.classList.toggle('on', ui.side);
+  $btnFiles.classList.toggle('on', ui.files);
+  $fsVal.textContent = String(ui.fontSize);
+  saveUi();
+  requestAnimationFrame(fitAll);
+  window.setTimeout(fitAll, 250);
+}
+$sideMin.onclick = () => { ui.sideMin = !ui.sideMin; applyLayout(); };
+// collapsed: the search icon expands the panel and focuses the search; typing in the search always expands it
+document.getElementById('tabsearchico')!.onclick = () => { if (ui.sideMin) { ui.sideMin = false; applyLayout(); $tabq.focus(); } };
+$tabq.addEventListener('input', () => { if (ui.sideMin) { ui.sideMin = false; applyLayout(); } });
+function toggleSide() { ui.side = !ui.side; applyLayout(); }
+function toggleFiles() {
+  ui.files = !ui.files; applyLayout();
+  if (ui.files) { syncExplorer(true); void explRender(); }
+}
+function setTheme(id: ThemeId) {
+  ui.theme = id;
+  document.documentElement.dataset.theme = id;
+  for (const p of panes.values()) {
+    p.term.options.theme = xtermTheme(id);
+    try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
+    p.term.refresh(0, p.term.rows - 1);
+  }
+  saveUi();
+}
+const $themeCards = document.getElementById('themeCards')!;
+function drawThemeCards() {
+  $themeCards.replaceChildren(...THEME_LIST.map(t => {
+    const b = document.createElement('button');
+    b.className = 'themecard' + (t.id === ui.theme ? ' on' : '');
+    b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
+    (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(t.id).background);
+    (b.querySelector('.tn span') as HTMLElement).textContent = t.name;
+    (b.querySelector('.tb') as HTMLElement).textContent = t.badge;
+    b.onclick = () => { setTheme(t.id); drawThemeCards(); };
+    return b;
+  }));
+}
+function setFont(n: number) {
+  ui.fontSize = Math.min(32, Math.max(8, n));
+  for (const p of panes.values()) p.term.options.fontSize = ui.fontSize;
+  applyLayout(); fitAll();
+}
+$btnSide.onclick = toggleSide;
+$btnFiles.onclick = toggleFiles;
+document.getElementById('fClose')!.onclick = toggleFiles;
+void Promise.all([document.fonts.load('13px "JetBrains Mono Variable"'), document.fonts.load('13px "IBM Plex Mono"'), document.fonts.load('13px "Manrope Variable"')])
+  .then(() => { applyLook(); }).catch(() => { /* fonts are optional */ });
+// ---------- hotkey cheat sheet (F1 / keyboard button) ----------
+const KEYS: { sec: string; rows: [string, string][] }[] = [
+  { sec: t('Вкладки и панели'), rows: [
+    [t('Новая вкладка'), 'Ctrl+T'], [t('Закрыть панель / вкладку'), 'Ctrl+W'],
+    [t('Следующая / предыдущая вкладка'), 'Ctrl+Tab | Ctrl+Shift+Tab'], [t('Вкладка по номеру'), 'Ctrl+1 … 9'],
+    [t('Разделить вправо / вниз'), 'Ctrl+Shift+D | Ctrl+Shift+E'], [t('Перейти между панелями'), 'Alt+← → ↑ ↓'] ] },
+  { sec: t('Терминал и чат'), rows: [
+    [t('Перенос строки в чате (не отправлять)'), 'Shift+Enter'], [t('Прыжок в конец чата'), 'Ctrl+Shift+End'],
+    [t('Копировать (при выделении)'), 'Ctrl+C'], [t('Копировать всегда'), 'Ctrl+Shift+C'], [t('Вставить'), 'Ctrl+V | Shift+Insert'],
+    [t('Размер шрифта: больше / меньше / сброс'), 'Ctrl+= | Ctrl+- | Ctrl+0'] ] },
+  { sec: t('Панели и поиск'), rows: [
+    [t('Поиск по истории команд и избранное'), 'Ctrl+R'], [t('Боковая панель'), 'Ctrl+B'], [t('Проводник'), 'Ctrl+Shift+B'],
+    [t('Инструменты'), 'Ctrl+Shift+J'], [t('Это окно'), 'F1'] ] },
+];
+const $keys = document.getElementById('keys')!;
+(() => {
+  const body = document.getElementById('keysBody')!;
+  for (const g of KEYS) {
+    const sec = document.createElement('div');
+    const h = document.createElement('div'); h.className = 'ksec'; h.textContent = g.sec; sec.append(h);
+    for (const [label, combo] of g.rows) {
+      const row = document.createElement('div'); row.className = 'krow';
+      const l = document.createElement('span'); l.textContent = label;
+      const kk = document.createElement('span'); kk.className = 'kk';
+      combo.split(' | ').forEach((alt, i) => {
+        if (i) { const o = document.createElement('span'); o.className = 'dimtxt'; o.textContent = '/'; kk.append(o); }
+        for (const k of alt.split('+')) { const kb = document.createElement('kbd'); kb.textContent = k; kk.append(kb); }
+      });
+      row.append(l, kk); sec.append(row);
+    }
+    body.append(sec);
+  }
+})();
+function openKeys(v: boolean) { $keys.hidden = !v; if (!v) { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } }
+document.getElementById('btnKeys')!.onclick = () => openKeys($keys.hidden);
+document.getElementById('keysClose')!.onclick = () => openKeys(false);
+$keys.addEventListener('mousedown', ev => { if (ev.target === $keys) openKeys(false); });
+window.addEventListener('keydown', e => {
+  if (e.key === 'F1') { e.preventDefault(); e.stopPropagation(); openKeys($keys.hidden); }
+  else if (e.key === 'Escape' && !$keys.hidden) { e.preventDefault(); e.stopPropagation(); openKeys(false); }
+}, true);
+
+function openSettings(v: boolean) { $settings.hidden = !v; if (v) { drawThemeCards(); syncLookUi(); } }
+document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden);
+document.getElementById('setClose')!.onclick = () => openSettings(false);
+$settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.hidden) { e.preventDefault(); e.stopPropagation(); openSettings(false); } }, true);
+$settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
+  tb.onclick = () => {
+    $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
+    document.getElementById('tab-appearance')!.hidden = tb.dataset.tab !== 'appearance';
+    document.getElementById('tab-system')!.hidden = tb.dataset.tab !== 'system';
+  };
+});
+// terminal look: font, line height, cursor, density. Cell size changes -> re-fit (fitPane keeps the cursor line intact).
+const $lhSel = document.getElementById('lhSel') as HTMLSelectElement;
+const $blinkOn = document.getElementById('blinkOn') as HTMLInputElement;
+const $glOn = document.getElementById('glOn') as HTMLInputElement;
+const $csOn = document.getElementById('csOn') as HTMLInputElement;
+const $resumeSel = document.getElementById('resumeSel') as HTMLSelectElement;
+const $langSel = document.getElementById('langSel') as HTMLSelectElement;
+for (const l of LANGS) { const o = document.createElement('option'); o.value = l.id; o.textContent = l.name; $langSel.append(o); }
+$langSel.value = lang;
+$langSel.onchange = () => {
+  setLang($langSel.value as Lang); // saved; texts are built at start-up, so it takes effect on the next launch (no reload: it would cut running agents)
+  document.getElementById('langNote')!.hidden = false;
+};
+function syncLookUi() {
+  { const fs = document.getElementById('fontSel') as HTMLSelectElement | null; if (fs) fs.value = ui.fontFamily; }
+  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink; $glOn.checked = ui.webgl; $csOn.checked = ui.copyOnSelect; $resumeSel.value = ui.resumeMode;
+  document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.cursorStyle));
+  document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.density));
+  $fsVal.textContent = String(ui.fontSize);
+}
+function applyLook() {
+  document.documentElement.dataset.density = ui.density;
+  for (const p of panes.values()) {
+    const o = p.term.options;
+    o.fontFamily = ui.fontFamily; o.fontSize = ui.fontSize; o.lineHeight = ui.lineHeight; o.cursorStyle = ui.cursorStyle; o.cursorBlink = ui.cursorBlink;
+    try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
+  }
+  dlog('look', { font: ui.fontFamily, size: ui.fontSize, lh: ui.lineHeight, cursor: ui.cursorStyle, density: ui.density });
+  syncLookUi(); saveUi();
+  requestAnimationFrame(fitAll); window.setTimeout(fitAll, 250);
+}
+const FONTS = [
+  { name: 'JetBrains Mono', fam: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace" },
+  { name: 'IBM Plex Mono', fam: "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace" },
+  { name: 'Cascadia Mono', fam: "'Cascadia Mono', Consolas, monospace" },
+  { name: 'Consolas', fam: 'Consolas, monospace' },
+];
+if (!FONTS.some(f => f.fam === ui.fontFamily)) ui.fontFamily = FONTS[0].fam;
+async function setFontFamily(fam: string) {
+  ui.fontFamily = fam;
+  syncLookUi(); // highlight at once
+  const first = fam.split(',')[0].trim();
+  try { await Promise.all([document.fonts.load(`400 ${ui.fontSize}px ${first}`, 'Abc Абв 123'), document.fonts.load(`700 ${ui.fontSize}px ${first}`, 'Abc Абв 123')]); } catch { /* system font */ }
+  applyLook();
+}
+const $fontSel = document.getElementById('fontSel') as HTMLSelectElement;
+for (const f of FONTS) {
+  const o = document.createElement('option');
+  o.value = f.fam; o.textContent = f.name; o.style.fontFamily = f.fam;
+  $fontSel.append(o);
+}
+$fontSel.value = ui.fontFamily;
+$fontSel.onchange = () => { void setFontFamily($fontSel.value); };
+$lhSel.onchange = () => { ui.lineHeight = Number($lhSel.value) || 1.2; applyLook(); };
+$blinkOn.onchange = () => { ui.cursorBlink = $blinkOn.checked; applyLook(); };
+$glOn.onchange = () => { ui.webgl = $glOn.checked; applyLook(); };
+$csOn.onchange = () => { ui.copyOnSelect = $csOn.checked; saveUi(); };
+$resumeSel.onchange = () => { ui.resumeMode = $resumeSel.value as typeof ui.resumeMode; saveUi(); };
+document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.onclick = () => { ui.cursorStyle = b.dataset.v as typeof ui.cursorStyle; applyLook(); }; });
+document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => { b.onclick = () => { ui.density = b.dataset.v as typeof ui.density; applyLook(); }; });
+document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
+const $btnKey = document.getElementById('btnKey') as HTMLButtonElement;
+const $hkOn = document.getElementById('hkOn') as HTMLInputElement;
+const $hkKeys = document.getElementById('hkKeys') as HTMLInputElement;
+const $hkMode = document.getElementById('hkMode') as HTMLSelectElement;
+function refreshKeyBtn() {
+  $btnKey.hidden = !ui.hotkeyOn;
+  $btnKey.innerHTML = ic('mic', 14);
+  const kl = document.createElement('span'); kl.className = 'k'; kl.textContent = ui.hotkey; $btnKey.append(kl);
+  if (keyHeld) { const hs = document.createElement('span'); hs.style.fontSize = '10px'; hs.textContent = t('зажата'); $btnKey.append(hs); }
+  $btnKey.classList.toggle('on', keyHeld);
+  $btnKey.title = ui.hotkeyMode === 'tap' ? t('Нажать {k}', { k: ui.hotkey }) : keyHeld ? t('{k} зажата — клик отпустит', { k: ui.hotkey }) : t('Клик зажмёт {k}, второй клик отпустит', { k: ui.hotkey });
+}
+async function pressKey(action: 'down' | 'up' | 'tap') {
+  const keys = parseCombo(ui.hotkey);
+  if (!keys) return;
+  keySwallowUntil = Date.now() + 400;
+  await invoke('send_key', { keys, action });
+}
+$btnKey.onmousedown = ev => ev.preventDefault(); // keep the focus in the terminal line
+$btnKey.onclick = async () => {
+  try {
+    if (ui.hotkeyMode === 'tap') await pressKey('tap');
+    else { await pressKey(keyHeld ? 'up' : 'down'); keyHeld = !keyHeld; }
+  } catch (e) {
+    $btnKey.classList.add('err'); $btnKey.title = tErr(e);
+    window.setTimeout(() => $btnKey.classList.remove('err'), 2500);
+  }
+  refreshKeyBtn();
+  const t = tabs[activeTab]; if (t) panes.get(t.active)?.term.focus();
+};
+async function releaseKey() { if (keyHeld) { keyHeld = false; try { await pressKey('up'); } catch { /* ignore */ } refreshKeyBtn(); } }
+const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
+$dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; saveUi(); };
+$hkOn.checked = ui.hotkeyOn; $hkKeys.value = ui.hotkey; $hkMode.value = ui.hotkeyMode;
+$hkOn.onchange = () => { ui.hotkeyOn = $hkOn.checked; if (!ui.hotkeyOn) void releaseKey(); saveUi(); refreshKeyBtn(); };
+$hkMode.onchange = () => { void releaseKey(); ui.hotkeyMode = $hkMode.value; saveUi(); refreshKeyBtn(); };
+$hkKeys.oninput = () => {
+  const ok = !!parseCombo($hkKeys.value);
+  $hkKeys.classList.toggle('bad', !ok);
+  if (ok) { void releaseKey(); ui.hotkey = $hkKeys.value.trim(); saveUi(); refreshKeyBtn(); }
+};
+refreshKeyBtn();
+
+let appVersion = '';
+initHelp({ version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
+// build badge: dev / prod, version, build time
+void invoke<{ version: string; channel: string; built: number }>('app_info').then(i => {
+  appVersion = `${i.channel.toUpperCase()} v${i.version}`;
+  const b = document.getElementById('verBadge')!;
+  const d = i.built ? new Date(i.built * 1000) : null;
+  const when = d ? ` · ${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}` : '';
+  b.textContent = `${i.channel.toUpperCase()} v${i.version}${when}`;
+  b.classList.add(i.channel);
+  b.title = i.channel === 'dev' ? t('Сборка для разработки (отдельные данные)') : t('Рабочая сборка');
+  document.title = `MiniTerm ${i.channel === 'dev' ? '[DEV] ' : ''}v${i.version}`;
+  appChannel = i.channel;
+  if (i.channel === 'prod') window.setTimeout(() => void checkUpdate(false), 4000);
+}).catch(() => { /* not in tauri */ });
+
+// ---------- self-update from GitHub ----------
+type UpdInfo = { current: string; latest: string; newer: boolean; notes: string; asset_url: string; page: string };
+let appChannel = '';
+const $updBtn = document.getElementById('btnUpd') as HTMLButtonElement;
+const $updStatus = document.getElementById('updStatus')!;
+let pendingUpd: UpdInfo | null = null;
+async function offerUpdate(u: UpdInfo) {
+  if (!u.asset_url) { $updStatus.textContent = t('v{v}: в релизе нет exe-файла', { v: u.latest }); return; }
+  const notes = u.notes.trim().slice(0, 500);
+  const ok = await confirmDialog(t('Обновить до {v}?', { v: u.latest }),
+    t('Сейчас v{cur}. Приложение закроется, скачает обновление с GitHub и запустится само.', { cur: u.current }) + (notes ? '\n\n' + notes : ''), t('Обновить и перезапустить'));
+  if (!ok) return;
+  $updStatus.textContent = t('Скачиваю…');
+  try {
+    await invoke('apply_update', { assetUrl: u.asset_url });
+    await releaseKey(); saveNow(); await saveScreens();
+    await win.destroy();
+  } catch (e) { $updStatus.textContent = '✗ ' + tErr(e); }
+}
+async function checkUpdate(manual: boolean) {
+  if (manual) $updStatus.textContent = t('Проверяю…');
+  try {
+    const u = await invoke<UpdInfo>('check_update');
+    if (u.newer) {
+      pendingUpd = u;
+      $updBtn.hidden = false; $updBtn.textContent = `⬆ ${u.latest}`; $updBtn.title = t('Доступно обновление: {v}', { v: u.latest });
+      $updStatus.textContent = t('Доступна {v}', { v: u.latest });
+      if (manual) await offerUpdate(u);
+    } else if (manual) $updStatus.textContent = t('Установлена последняя версия (v{v})', { v: u.current });
+  } catch (e) { if (manual) $updStatus.textContent = '✗ ' + tErr(e); }
+}
+$updBtn.onclick = () => { if (pendingUpd) void offerUpdate(pendingUpd); };
+document.getElementById('updCheck')!.onclick = () => void checkUpdate(true);
+
+document.getElementById('fsPlus')!.onclick = () => setFont(ui.fontSize + 1);
+document.getElementById('resetLayout')!.onclick = () => {
+  try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
+  window.removeEventListener('beforeunload', saveNow);
+  location.reload();
+};
+document.getElementById('btnHist')!.onclick = () => void histOpen();
+const win = getCurrentWindow();
+document.getElementById('wMin')!.onclick = () => void win.minimize();
+document.getElementById('wMax')!.onclick = () => void win.toggleMaximize();
+document.getElementById('wClose')!.onclick = () => void win.close();
+// A frameless window that is maximized can reach past the work area (under the taskbar): pad the page by the overshoot
+// so the bottom line (agent status bar) stays visible.
+let fixMaxT = 0;
+async function fixMaxOvershoot() {
+  let pad = [0, 0, 0, 0]; // top right bottom left
+  try {
+    if (await win.isMaximized()) {
+      const sc = screen as Screen & { availLeft?: number; availTop?: number };
+      const aL = sc.availLeft ?? 0, aT = sc.availTop ?? 0;
+      const top = Math.max(0, aT - window.screenY), left = Math.max(0, aL - window.screenX);
+      const bottom = Math.max(0, window.screenY + window.outerHeight - (aT + sc.availHeight));
+      const right = Math.max(0, window.screenX + window.outerWidth - (aL + sc.availWidth));
+      pad = [top, right, bottom, left].map(v => (v > 0 && v < 40 ? Math.round(v) : 0));
+    }
+  } catch { /* ignore */ }
+  document.body.style.padding = pad.map(v => v + 'px').join(' ');
+  void invoke('js_beat', { note: `maximize pad ${pad.join(',')} (screenY ${window.screenY}, outerH ${window.outerHeight}, availH ${screen.availHeight})` }).catch(() => {});
+}
+window.addEventListener('resize', () => { window.clearTimeout(fixMaxT); fixMaxT = window.setTimeout(() => void fixMaxOvershoot(), 120); });
+
+void win.onCloseRequested(async ev => {
+  ev.preventDefault();
+  for (const m of mounted.values()) { const h = m.handle; if (h && h.beforeClose && !(await h.beforeClose())) return; }
+  const ok = await confirmDialog(t('Закрыть MiniTerm?'), t('Все вкладки закроются, запущенные процессы (в том числе агенты) будут оборваны.'), t('Закрыть приложение'));
+  if (ok) { await releaseKey(); saveNow(); await saveScreens(); await win.destroy(); }
+});
+
+// ---------- tools panel (plugins) ----------
+const $tools = document.getElementById('tools')!;
+const $ttabs = document.getElementById('ttabs')!;
+const $tbody = document.getElementById('tbody')!;
+const $btnTools = document.getElementById('btnTools')!;
+const $sideplug = document.getElementById('sideplug')!;
+const sideLayout = initSideLayout({
+  side: document.getElementById('side')!, head: document.querySelector('#side .shead')!,
+  tablist: document.getElementById('tablist')!, split: document.getElementById('sidesplit')!, plug: $sideplug,
+  getSplit: () => ui.sideSplit, setSplit: v => { ui.sideSplit = v; saveUi(); },
+});
+const sideSections = new Map<string, HTMLElement>();
+function updateSideSections() {
+  let any = false;
+  for (const [id, el] of sideSections) { const on = ui.tools && ui.tool === id; el.hidden = !on; any ||= on; }
+  $sideplug.hidden = !any;
+  if (any) sideLayout.setArea('req');
+  sideLayout.schedule();
+  requestAnimationFrame(fitAll);
+}
+const apiFor = (id: string): PluginApi => ({
+  ...pluginApi,
+  sidebar: () => {
+    let el = sideSections.get(id);
+    if (!el) { el = document.createElement('div'); el.className = 'sideplug-sec'; sideSections.set(id, el); $sideplug.appendChild(el); updateSideSections(); }
+    return el;
+  },
+});
+const pluginApi: PluginApi = {
+  getSelection: () => { const t = tabs[activeTab]; return (t && panes.get(t.active)?.term.getSelection()) || ''; },
+  copy: text => { void navigator.clipboard.writeText(text); },
+  invoke: <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args),
+  ui: { h: domH as PluginApi['ui']['h'], btn: domBtn },
+  t, tErr,
+};
+const mounted = new Map<string, { pane: HTMLElement; handle: PluginHandle | void }>();
+
+function selectTool(id: string) {
+  const pl = plugins.find(p => p.id === id) ?? plugins[0];
+  ui.tool = pl.id;
+  if (!mounted.has(pl.id)) {
+    const pane = document.createElement('div');
+    pane.className = 'tpane';
+    $tbody.appendChild(pane);
+    mounted.set(pl.id, { pane, handle: pl.mount(pane, apiFor(pl.id)) });
+  }
+  for (const [pid, m] of mounted) m.pane.hidden = pid !== pl.id;
+  $ttabs.querySelectorAll('.ttab').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === pl.id));
+  updateSideSections();
+  saveUi();
+}
+function addToolTab(pl: { id: string; icon: string; title: string }) {
+  const b = document.createElement('button');
+  b.className = 'ttab'; b.dataset.id = pl.id; b.innerHTML = ic(pl.icon, 14);
+  const bl = document.createElement('span'); bl.textContent = pl.title; b.append(bl);
+  b.onclick = () => selectTool(pl.id);
+  $ttabs.appendChild(b);
+}
+for (const pl of plugins) addToolTab(pl);
+// plugins from the plugins folder join after the start; the tool that was open last time is restored if it is one of them
+const wantTool = ui.tool;
+void loadExternalPlugins(plugins).then(ext => {
+  for (const pl of ext) { plugins.push(pl); addToolTab(pl); }
+  if (ext.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool);
+});
+function toggleTools(force?: boolean) {
+  ui.tools = force ?? !ui.tools;
+  applyLayout();
+  if (ui.tools) selectTool(ui.tool);
+  updateSideSections();
+}
+function openInTool(path: string): boolean {
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  const pl = plugins.find(p => p.exts?.includes(ext));
+  if (!pl) return false;
+  toggleTools(true);
+  selectTool(pl.id);
+  mounted.get(pl.id)?.handle?.open?.(path);
+  return true;
+}
+$btnTools.onclick = () => toggleTools();
+document.getElementById('tClose')!.onclick = () => toggleTools(false);
+document.getElementById('tWide')!.onclick = () => { ui.wide = !ui.wide; applyLayout(); };
+document.getElementById('tgrip')!.onmousedown = ev => {
+  ev.preventDefault();
+  applyMainMin();
+  if (ui.wide) { ui.wide = false; applyLayout(); }
+  const move = (m: MouseEvent) => {
+    const used = (ui.side ? $side.offsetWidth : 0) + (ui.files ? $files.offsetWidth : 0);
+    ui.toolsW = Math.min(window.innerWidth - used - mainMin, Math.max(TOOLS_MIN, window.innerWidth - m.clientX));
+    $tools.style.width = ui.toolsW + 'px';
+    fitAll();
+  };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); saveUi(); };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+};
+
+// ---------- mini explorer ----------
+const $xp = document.getElementById('xp')!;
+type Ent = { name: string; dir: boolean };
+type Found = { path: string; dir: boolean };
+const $ftree = document.getElementById('ftree')!;
+const $fq = document.getElementById('fq') as HTMLInputElement;
+const $fpath = document.getElementById('fpath') as HTMLInputElement;
+let explRoot = '';
+let lastSync = '';
+let explToken = 0;
+const expanded = new Set<string>();
+const dirCache = new Map<string, Ent[]>();
+let fqTimer: number | undefined;
+
+const joinPath = (a: string, b: string) => a.replace(/[\\/]+$/, '') + '\\' + b;
+const parentPath = (p: string) => {
+  const s = p.replace(/[\\/]+$/, '');
+  const i = Math.max(s.lastIndexOf('\\'), s.lastIndexOf('/'));
+  return i <= 2 ? s.slice(0, 3) : s.slice(0, i);
+};
+const psQuote = (p: string) => `'${p.replace(/'/g, "''")}'`;
+
+function sendToActive(text: string) {
+  const tab = tabs[activeTab];
+  if (tab) { void invoke('pty_write', { id: tab.active, data: text }); panes.get(tab.active)?.term.focus(); }
+}
+function cdTo(path: string) { sendToActive(`cd ${psQuote(path)}\r`); }
+
+function syncExplorer(force = false) {
+  const cwd = panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '';
+  if (cwd && (cwd !== lastSync || force)) {
+    lastSync = cwd; explRoot = cwd;
+    if (ui.files) void explRender();
+  }
+}
+
+function fileRow(kind: 'file' | 'dir' | 'dir-open', name: string, dir: boolean, indent: number, sub?: string): HTMLElement {
+  const r = document.createElement('div');
+  r.className = 'fr' + (dir ? ' dir' : '');
+  r.style.paddingLeft = `${8 + indent * 14}px`;
+  const icn = document.createElement('span'); icn.className = 'ic';
+  icn.innerHTML = kind === 'file' ? '<span style="width:12px"></span>' + fileIcon(name, 14) : ic(kind === 'dir-open' ? 'chevron-down' : 'chevron-right', 12) + ic('folder', 14);
+  const nm = document.createElement('span'); nm.textContent = name;
+  r.append(icn, nm);
+  if (sub) { const s = document.createElement('span'); s.className = 'sub'; s.textContent = sub; r.append(s); }
+  return r;
+}
+
+async function loadDir(p: string): Promise<Ent[]> {
+  const hit = dirCache.get(p);
+  if (hit) return hit;
+  try { const r = await invoke<Ent[]>('list_dir', { path: p }); dirCache.set(p, r); return r; } catch { return []; }
+}
+
+async function addDir(frag: DocumentFragment, p: string, depth: number, token: number) {
+  const ents = await loadDir(p);
+  for (const e of ents) {
+    if (token !== explToken) return;
+    const full = joinPath(p, e.name);
+    const open = e.dir && expanded.has(full);
+    const row = fileRow(e.dir ? (open ? 'dir-open' : 'dir') : 'file', e.name, e.dir, depth);
+    row.onclick = () => {
+      if (!e.dir) return;
+      if (open) expanded.delete(full); else expanded.add(full);
+      void explRender();
+    };
+    row.ondblclick = () => { if (e.dir) cdTo(full); else if (!openInTool(full)) sendToActive(psQuote(full) + ' '); };
+    frag.appendChild(row);
+    if (open) await addDir(frag, full, depth + 1, token);
+  }
+}
+
+async function explRender() {
+  const token = ++explToken;
+  if (explRoot) { pushRecent(explRoot); qbTree.refresh(); }
+  $files.classList.toggle('xp', ui.xpMode);
+  $xp.hidden = !ui.xpMode;
+  if (ui.xpMode) {
+    if (ui.xpDual && !rootB && explRoot) { rootB = explRoot; void xpB.load(); }
+    if (explRoot) await xpA.load();
+    return;
+  }
+  $fq.placeholder = t('Поиск папок и файлов…');
+  if (document.activeElement !== $fpath) $fpath.value = explRoot;
+  if (!explRoot) { $ftree.replaceChildren(); return; }
+  const frag = document.createDocumentFragment();
+  const q = $fq.value.trim();
+  if (q.length >= 2) {
+    const res = await invoke<Found[]>('search_paths', { root: explRoot, query: q }).catch(() => [] as Found[]);
+    if (token !== explToken) return;
+    for (const f of res) {
+      const rel = f.path.startsWith(explRoot) ? f.path.slice(explRoot.length).replace(/^[\\/]/, '') : f.path;
+      const row = fileRow(f.dir ? 'dir' : 'file', basename(f.path), f.dir, 0, parentPath(rel) === rel ? '' : rel);
+      row.title = f.path;
+      row.onclick = () => { if (f.dir) { explRoot = f.path; $fq.value = ''; void explRender(); } };
+      row.ondblclick = () => { if (f.dir) cdTo(f.path); else if (!openInTool(f.path)) sendToActive(psQuote(f.path) + ' '); };
+      frag.appendChild(row);
+    }
+  } else {
+    await addDir(frag, explRoot, 0, token);
+  }
+  if (token !== explToken) return;
+  $ftree.replaceChildren(frag);
+}
+
+const $xpA = document.getElementById('xpA')!;
+const $xpB = document.getElementById('xpB')!;
+let rootB = ''; // the second panel's folder: kept while the app runs, not saved
+const xpCommon = {
+  cd: (p: string) => cdTo(p),
+  insert: (p: string) => sendToActive(psQuote(p) + ' '),
+  open: (p: string) => openInTool(p),
+  sysOpen: (p: string) => { void invoke('open_default', { path: p }).catch(() => { /* shown nowhere: the OS reports it */ }); },
+  dual: () => ui.xpDual,
+  toggleDual: () => {
+    ui.xpDual = !ui.xpDual;
+    if (ui.xpDual && !rootB) rootB = explRoot;
+    applyLayout();
+    if (ui.xpDual) void xpB.load();
+    requestAnimationFrame(fitAll);
+  },
+  confirm: (a: string, b: string, c: string) => confirmDialog(a, b, c),
+  menu: (x: number, y: number, items: { label: string; hint?: string; off?: boolean; run: () => void }[]) => showCtxMenu(x, y, items),
+  copy: (s: string) => { void copyText(s); },
+};
+const xpA = createPanel($xpA, {
+  ...xpCommon,
+  root: () => explRoot,
+  setRoot: p => { explRoot = p; void explRender(); },
+  other: () => (ui.xpDual ? xpB : null),
+});
+const xpB = createPanel($xpB, {
+  ...xpCommon,
+  root: () => rootB,
+  setRoot: p => { rootB = p; void xpB.load(); },
+  other: () => (ui.xpDual ? xpA : null),
+});
+// quick links (pinned folders) above the tree
+const qbTree = createQuickBar({ cur: () => explRoot, go: p => { explRoot = p; $fq.value = ''; void explRender(); }, menu: (x, y, items) => showCtxMenu(x, y, items) });
+document.getElementById('qrow')!.append(qbTree.el);
+// the divider between the two panels: drag to change the percentage
+document.getElementById('xpDiv')!.onmousedown = ev => {
+  ev.preventDefault();
+  const r = $xp.getBoundingClientRect();
+  const move = (m: MouseEvent) => { ui.xpPct = Math.round(Math.max(15, Math.min(85, ((m.clientX - r.left) / r.width) * 100)) * 10) / 10; $xpA.style.flexBasis = ui.xpPct + '%'; };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); saveUi(); };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+};
+// address bar: type or paste a folder or file path; Enter (or a paste) goes there, a file path opens its folder and selects the file
+async function goPath(raw: string) {
+  const p = raw.trim().replace(/^["']+|["']+$/g, '').replace(/\//g, '\\').replace(/[\\]+$/, (m) => (/^[A-Za-z]:$/.test(raw.trim().slice(0, -m.length)) ? '\\' : ''));
+  if (!p) return;
+  const kind = await invoke<string>('fs_stat', { path: p }).catch(() => 'none');
+  if (kind === 'dir') { explRoot = p; $fq.value = ''; void explRender(); }
+  else if (kind === 'file') { explRoot = parentPath(p); $fq.value = ''; void explRender(); }
+  else { $fpath.classList.add('bad'); window.setTimeout(() => $fpath.classList.remove('bad'), 900); return; }
+  $fpath.blur();
+}
+$fpath.onfocus = () => $fpath.select();
+$fpath.onkeydown = ev => {
+  ev.stopPropagation();
+  if (ev.key === 'Enter') void goPath($fpath.value);
+  else if (ev.key === 'Escape') { $fpath.value = explRoot; $fpath.blur(); }
+};
+$fpath.onpaste = () => window.setTimeout(() => void goPath($fpath.value), 0);
+$fpath.onblur = () => { $fpath.value = explRoot; };
+document.getElementById('fMode')!.onclick = () => { ui.xpMode = !ui.xpMode; applyLayout(); void explRender(); };
+document.getElementById('fgrip')!.onmousedown = ev => {
+  ev.preventDefault();
+  applyMainMin();
+  const left = $files.getBoundingClientRect().left;
+  const move = (m: MouseEvent) => { ui.xpW = Math.max(300, m.clientX - left); fitFilesWidth(); fitAll(); };
+  const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); ui.xpW = $files.offsetWidth; saveUi(); fitAll(); };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+};
+document.getElementById('fUp')!.onclick = () => { if (explRoot) { explRoot = parentPath(explRoot); void explRender(); } };
+document.getElementById('fRef')!.onclick = () => { dirCache.clear(); void explRender(); };
+$fq.addEventListener('input', () => { clearTimeout(fqTimer); fqTimer = window.setTimeout(() => void explRender(), 250); });
+
+// ---------- boot ----------
+let savedScreens: Record<string, string> = {};
+async function restoreNode(s: SNode, ids: number[]): Promise<Node> {
+  if (s.t === 'leaf') {
+    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent });
+    ids.push(id);
+    return { t: 'leaf', id };
+  }
+  const a = await restoreNode(s.a, ids);
+  const b = await restoreNode(s.b, ids);
+  return { t: 'split', dir: s.dir, a, b, r: s.r };
+}
+
+/** After a restart: offer to bring the agents (claude, mlai, ...) that were running back to their conversations. */
+async function offerResume(only?: Tab[]) {
+  try { await offerResumeInner(only); }
+  // until the answer is known the restored record is protected from the idle-prompt watcher (a pane that spawned first sits at a prompt for seconds)
+  finally { for (const t of only ?? tabs) for (const l of leaves(t.root)) { const p = panes.get(l.id); if (p) p.hold = false; } }
+}
+async function offerResumeInner(only?: Tab[]) {
+  if (ui.resumeMode === 'off' && !only) return;
+  const seen = new Set<string>();
+  const items: { p: Pane; cmd: string }[] = [];
+  for (const t of only ?? tabs) for (const l of leaves(t.root)) {
+    const p = panes.get(l.id);
+    if (!p?.agent) continue;
+    const k = p.agent.key + '|' + p.agent.cwd.toLowerCase();
+    // free-pi allows one session at a time: only the first pane gets it back
+    if (p.agent.key === 'free-pi' && items.some(i => i.p.agent?.key === 'free-pi')) { p.agent = undefined; continue; }
+    items.push({ p, cmd: resumeCommand(p.agent, seen.has(k)) });
+    seen.add(k);
+  }
+  if (!items.length) return;
+  let ok = ui.resumeMode === 'auto' && !only;
+  if (!ok) ok = await confirmDialog(t('Вернуть разговоры ({n})?', { n: items.length }),
+    items.map(i => `${basename(i.p.agent!.cwd) || i.p.agent!.cwd}: ${i.cmd}`).join('\n'), t('Вернуть'));
+  if (!ok) { for (const i of items) i.p.agent = undefined; return; }
+  for (const i of items) { i.p.pendingResume = i.cmd; if (i.p.spawned) void runResume(i.p); else void spawnPane(i.p); }
+}
+
+// ---------- export / import of the tab list (to move between two copies of the exe) ----------
+const $xtMsg = document.getElementById('xtMsg')!;
+const $xtFile = document.getElementById('xtFile') as HTMLInputElement;
+const xtSay = (s: string, err = false) => { $xtMsg.textContent = s; $xtMsg.style.color = err ? 'var(--danger)' : ''; };
+document.getElementById('xtExport')!.onclick = async () => {
+  try {
+    const withAgents = (document.getElementById('xtAgents') as HTMLInputElement).checked;
+    const st = snapshot();
+    const strip = (n: SNode): SNode => n.t === 'leaf'
+      ? { t: 'leaf', cwd: n.agent?.cwd || n.cwd, ...(withAgents && n.agent ? { agent: n.agent } : {}) } // no sid: the screen history stays with the source copy
+      : { ...n, a: strip(n.a), b: strip(n.b) };
+    st.tabs = st.tabs.map(tb => ({ ...tb, root: strip(tb.root) }));
+    const text = JSON.stringify({ miniterm: 'tabs', v: 1, withAgents, state: st }, null, 2);
+    const path = await invoke<string>('write_downloads', { name: 'miniterm-tabs.json', text });
+    xtSay(t('Сохранено ({n}): {path}', { n: st.tabs.length, path }));
+  } catch (e) { xtSay(tErr(e), true); }
+};
+document.getElementById('xtImport')!.onclick = () => $xtFile.click();
+$xtFile.onchange = async () => {
+  const f = $xtFile.files?.[0]; $xtFile.value = '';
+  if (!f) return;
+  try {
+    const j = JSON.parse((await f.text()).replace(/^﻿/, '')) as { miniterm?: string; state?: SState };
+    if (j.miniterm !== 'tabs' || !Array.isArray(j.state?.tabs)) { xtSay(t('Это не файл списка вкладок MiniTerm'), true); return; }
+    const added: Tab[] = [];
+    for (const tb of j.state!.tabs) {
+      const ids: number[] = [];
+      const root = await restoreNode(tb.root, ids);
+      const nt = { root, active: ids[Math.min(tb.active, ids.length - 1)] ?? ids[0] };
+      tabs.push(nt); added.push(nt);
+    }
+    render(true); save();
+    xtSay(t('Добавлено вкладок: {n}', { n: added.length }));
+    void offerResume(added);
+  } catch (e) { xtSay(tErr(e), true); }
+};
+
+applyLayout();
+if (ui.tools) selectTool(ui.tool);
+(async () => {
+  const st = loadState();
+  try { savedScreens = JSON.parse(await invoke<string>('store_read', { name: 'screens.json' }) || '{}'); } catch { savedScreens = {}; }
+  if (st) {
+    for (const t of st.tabs) {
+      const ids: number[] = [];
+      const root = await restoreNode(t.root, ids);
+      tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0] });
+    }
+    activeTab = Math.min(st.activeTab, tabs.length - 1);
+    render();
+    void offerResume();
+  } else {
+    await newTab('');
+  }
+})();
