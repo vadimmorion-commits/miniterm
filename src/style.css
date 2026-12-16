@@ -209,7 +209,7 @@ body.xpdual #fgrip { display:none !important; }
 #fgrip { display:none; position:absolute; top:0; right:-3px; bottom:0; width:6px; cursor:col-resize; z-index:5; }
 #files.xp #fgrip { display:block; }
 #fgrip:hover { background:var(--accent-soft, rgba(80,140,255,.3)); }
-.xpBar { display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:4px 6px; border-bottom:1px solid var(--border-subtle); }
+.xpBar { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:4px 6px; border-bottom:1px solid var(--border-subtle); }
 .xpBar .grow { flex:1; }
 .xpBar button:disabled { opacity:.35; cursor:default; }
 .xsel { height:24px; max-width:130px; background:var(--bg-elevated); color:var(--text-primary); border:1px solid var(--border-subtle); border-radius:var(--r-md); font-size:var(--text-xs); margin:0 4px; }

@@ -68,6 +68,12 @@ const join = (a: string, b: string) => a.replace(/[\\/]+$/, '') + '\\' + b;
 let clip: { paths: string[]; cut: boolean } | null = null;
 const panels = new Set<PanelApi>();
 
+const RU = "йцукенгшщзхъфывапролджэячсмитьбю", EN = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+function swapLayout(v: string, toEn: boolean): string {
+  const from = toEn ? RU : EN, to = toEn ? EN : RU;
+  return Array.from(v).map(c => { const i = from.indexOf(c); return i >= 0 ? to[i] : c; }).join('');
+}
+
 export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   host.classList.add('xpanel');
   host.innerHTML = '<div class="xqrow"></div><div class="xpath"><input class="xpi" spellcheck="false" autocomplete="off" /></div><div class="xpfilter"><input class="xpq" spellcheck="false" /></div><div class="xpBar"></div><div class="xpHead"></div><div class="xpList"></div><div class="xpSplit"></div><div class="xpPrev"></div><div class="xpStat"></div>';
@@ -118,12 +124,12 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     const k = prefs.sort, s = prefs.asc ? 1 : -1;
     const cmpName = (a: Meta, b: Meta) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     list.sort((a, b) => {
-      if (a.dir !== b.dir) return a.dir ? -1 : 1; // folders first, always
+      if (a.dir !== b.dir && (k === 'name' || k === 'ext' || k === 'type')) return a.dir ? -1 : 1; // folders first when sorting by name/type; by date/size they mix in
       let r = 0;
       if (k === 'name') r = cmpName(a, b);
       else if (k === 'ext') r = extOf(a).localeCompare(extOf(b)) || cmpName(a, b);
       else if (k === 'type') r = typeOf(a).localeCompare(typeOf(b)) || cmpName(a, b);
-      else if (k === 'size') r = a.size - b.size || cmpName(a, b);
+      else if (k === 'size') r = (a.dir ? -1 : a.size) - (b.dir ? -1 : b.size) || cmpName(a, b);
       else r = (a[k] - b[k]) || cmpName(a, b);
       return r * s;
     });
@@ -135,11 +141,6 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       const b = document.createElement('button'); b.className = 'ib sm'; b.title = title; b.disabled = off; b.innerHTML = ic(icon, 14); b.onclick = on; return b;
     };
     const n = sel.size;
-    const grp = document.createElement('select'); grp.className = 'xsel'; grp.title = t('Группировка');
-    for (const [v, l] of [['none', 'Без группировки'], ['type', 'По типу'], ['ext', 'По расширению']] as [Group, string][]) {
-      const o = document.createElement('option'); o.value = v; o.textContent = t(l); o.selected = prefs.group === v; grp.append(o);
-    }
-    grp.onchange = () => { prefs.group = grp.value as Group; savePrefs(); draw(); };
     const sp = document.createElement('span'); sp.className = 'grow';
     $bar.replaceChildren(
       btn('arrow-left', t('Назад (Alt+←)'), () => nav(-1), hi <= 0),
@@ -156,7 +157,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
         btn('copy-to', t('Копировать в другую панель (F5)'), () => void xfer(false), !n),
         btn('move-to', t('Переместить в другую панель (F6)'), () => void xfer(true), !n),
       ] : []),
-      sp, grp,
+      sp,
       ...(ctx.dual() ? [] : [btn('eye', t('Просмотр файла'), () => { prefs.prev = !prefs.prev; savePrefs(); applyPrev(); drawBar(); }, false)]),
       btn('panel-left', ctx.dual() ? t('Один экран') : t('Два экрана'), () => ctx.toggleDual(), false),
       btn('columns', t('Колонки'), ev => colsMenu(ev), false),
@@ -165,7 +166,9 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
 
   function colsMenu(ev: MouseEvent) {
     const items: CtxItem[] = [{ label: '✓ ' + t('Название'), off: true, run: () => { /* mandatory */ } }];
+    const gl: [Group, string][] = [['none', 'Без группировки'], ['type', 'По типу'], ['ext', 'По расширению']];
     for (const c of COLS) items.push({ label: (prefs.cols[c.id] ? '✓ ' : '    ') + t(c.label), run: () => { prefs.cols[c.id] = !prefs.cols[c.id]; savePrefs(); draw(); } });
+    for (const [v, l] of gl) items.push({ label: (prefs.group === v ? '● ' : '    ') + t(l), run: () => { prefs.group = v; savePrefs(); draw(); } });
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     ctx.menu(r.left, r.bottom + 2, items);
   }
@@ -176,7 +179,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     const mk = (id: SortKey, label: string) => {
       const d = document.createElement('div'); d.className = 'xh' + (prefs.sort === id ? ' on' : '') + (id === 'size' ? ' r' : '');
       d.textContent = t(label) + (prefs.sort === id ? (prefs.asc ? ' ▲' : ' ▼') : '');
-      d.onclick = () => { if (prefs.sort === id) prefs.asc = !prefs.asc; else { prefs.sort = id; prefs.asc = true; } savePrefs(); draw(); };
+      d.onclick = () => { if (prefs.sort === id) prefs.asc = !prefs.asc; else { prefs.sort = id; prefs.asc = !(id === 'size' || id === 'created' || id === 'modified'); } savePrefs(); draw(); };
       return d;
     };
     $head.replaceChildren(mk('name', 'Название'), ...COLS.filter(c => prefs.cols[c.id]).map(c => mk(c.id, c.label)));
@@ -341,8 +344,8 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   }
 
   $list.tabIndex = 0;
-  $list.onkeydown = ev => {
-    if ((ev.target as HTMLElement).tagName === 'INPUT') return;
+  const onListKey = (ev: KeyboardEvent) => {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes((ev.target as HTMLElement).tagName)) return;
     const k = ev.key, c = ev.ctrlKey || ev.metaKey;
     const idx = Math.max(0, rows.findIndex(x => x.name === (cursor && cursorAnchor === anchor ? cursor : anchor)));
     const go = (i: number) => {
@@ -384,12 +387,33 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     else if (k.length === 1 && !c && !ev.altKey && k !== ' ') {
       // type the first letters of a name: jump to it
       const now = Date.now(); typed = now - typedT > 900 ? k.toLowerCase() : typed + k.toLowerCase(); typedT = now;
-      const i = rows.findIndex(m => m.name.toLowerCase().startsWith(typed));
+      // the same keys in the other layout (typed "ф" instead of "a" and vice versa)
+      // the same letter pressed again = next name with that letter (as in Windows)
+      if (typed.length > 1 && Array.from(typed).every(ch => ch === typed[0])) {
+        const ch = typed[0], chs = [ch, swapLayout(ch, true), swapLayout(ch, false)];
+        const hits = rows.map((m, j) => j).filter(j => chs.some(a => rows[j].name.toLowerCase().startsWith(a)));
+        if (hits.length) {
+          const cur = rows.findIndex(m => m.name === anchor);
+          const nx = hits.find(j => j > cur) ?? hits[0];
+          typed = ch;
+          sel.clear(); sel.add(rows[nx].name); anchor = rows[nx].name; cursor = anchor; cursorAnchor = anchor; refreshSel();
+          Array.from($list.querySelectorAll<HTMLElement>('.xr')).find(r => r.dataset.n === rows[nx].name)?.scrollIntoView({ block: 'nearest' });
+          say(t('Поиск') + ': ' + ch + ` (${hits.indexOf(nx) + 1}/${hits.length})`);
+          ev.preventDefault(); ev.stopPropagation(); return;
+        }
+      }
+      const alts = [typed, swapLayout(typed, true), swapLayout(typed, false)].filter((v, j, a) => a.indexOf(v) === j);
+      let i = rows.findIndex(m => alts.some(a => m.name.toLowerCase().startsWith(a)));
+      if (i < 0) i = rows.findIndex(m => alts.some(a => m.name.toLowerCase().includes(a)));
+      say(t('Поиск') + ': ' + typed, i < 0);
       if (i >= 0) { sel.clear(); sel.add(rows[i].name); anchor = rows[i].name; refreshSel(); Array.from($list.querySelectorAll<HTMLElement>('.xr')).find(r => r.dataset.n === rows[i].name)?.scrollIntoView({ block: 'nearest' }); }
     }
     else handled = false;
     if (handled) { ev.preventDefault(); ev.stopPropagation(); }
   };
+  $list.onkeydown = onListKey;
+  $head.onmousedown = () => setTimeout(() => $list.focus(), 0);
+  $bar.onmouseup = () => setTimeout(() => $list.focus(), 0);
   $list.onclick = ev => { if (ev.target === $list) { sel.clear(); refreshSel(); } };
   $list.oncontextmenu = ev => {
     if (ev.target !== $list && !(ev.target as HTMLElement).classList.contains('xempty')) return;
