@@ -59,6 +59,9 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.2', date: '17.12.2026', items: [
+      'Обновление: после подмены приложение само запускает новую версию (раньше это делал фоновый помощник, который не всегда срабатывал). Все шаги пишутся в update.log.',
+    ] },
     { v: '0.7.1', date: '17.12.2026', items: [
       'Журнал обновления update.log (в папке данных приложения): каждый шаг проверки, скачивания и подмены, а также работа фонового помощника — для разбора неудачных обновлений.',
       'Заметки об обновлении показываются на языке интерфейса.',
@@ -155,6 +158,9 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.2', date: '17.12.2026', items: [
+      'Оновлення: після підміни застосунок сам запускає нову версію (раніше це робив фоновий помічник, який не завжди спрацьовував). Усі кроки пишуться в update.log.',
+    ] },
     { v: '0.7.1', date: '17.12.2026', items: [
       'Журнал оновлення update.log (у папці даних застосунку): кожен крок перевірки, завантаження та підміни, а також робота фонового помічника — для розбору невдалих оновлень.',
       'Нотатки про оновлення показуються мовою інтерфейсу.',
@@ -251,6 +257,9 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.2', date: '2026-12-17', items: [
+      'Update: after the swap the app starts the new version itself (the background helper that used to do it did not always work). Every step is written to update.log.',
+    ] },
     { v: '0.7.1', date: '2026-12-17', items: [
       'Update log update.log (in the app data folder): every step of the check, download and swap plus the background helper, for diagnosing failed updates.',
       'Release notes in the update dialog are shown in the interface language.',

@@ -33,6 +33,7 @@ struct Ptys(Mutex<HashMap<u32, Pty>>);
 // ---------------- hang diagnostics (hang.log in the data folder) ----------------
 // A watchdog checks that the UI thread answers and that the page's JS beats; slow commands and
 // whatever was in flight during a stall are written down, so a freeze can be explained afterwards.
+static WAITED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static HANG_LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
 static JS_BEAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static INFLIGHT: Mutex<Vec<(u64, &'static str, std::time::Instant)>> = Mutex::new(Vec::new());
@@ -1492,32 +1493,24 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
         let _ = std::fs::rename(&old, &exe);
         return Err(format!("не удалось поставить новый exe: {e}"));
     }
-    ulog("swap done (exe renamed in place); starting helper");
-    let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
-    let lg = ulog_path().map(|p| q(&p)).unwrap_or_default();
-    let script = format!(
-        "$ErrorActionPreference='Continue'; function L($m){{ if('{lg}'){{ Add-Content -LiteralPath '{lg}' -Value (\"[helper] \"+$m) }} }}; \
-         L 'started, waiting for pid {pid}'; try {{ Wait-Process -Id {pid} -Timeout 60 }} catch {{ L ('wait: '+$_) }}; \
-         Start-Sleep -Milliseconds 500; L 'starting new exe'; try {{ Start-Process -FilePath '{exe}'; L 'started' }} catch {{ L ('start failed: '+$_) }}",
-        pid = std::process::id(), exe = q(&exe), lg = lg
-    );
+    ulog("swap done (exe renamed in place); launching the new exe directly");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        // the new exe waits for this pid to exit (MINITERM_WAIT_PID) before it opens its window
         let mk = |flags: u32| {
-            std::process::Command::new("powershell.exe")
-                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
-                .creation_flags(flags)
-                .spawn()
+            let mut c = std::process::Command::new(&exe);
+            if let Some(d) = exe.parent() { c.current_dir(d); }
+            c.env("MINITERM_WAIT_PID", std::process::id().to_string()).creation_flags(flags).spawn()
         };
-        // CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB; fall back if the job forbids breakaway
-        match mk(0x0800_0008 | 0x0100_0000) {
-            Ok(c) => ulog(&format!("helper spawned (breakaway) pid {}", c.id())),
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB; fall back if the job forbids breakaway
+        match mk(0x0000_0008 | 0x0000_0200 | 0x0100_0000) {
+            Ok(c) => ulog(&format!("new exe started (breakaway) pid {}", c.id())),
             Err(e) => {
-                ulog(&format!("helper spawn with breakaway failed: {e}; retrying without"));
-                match mk(0x0800_0008) {
-                    Ok(c) => ulog(&format!("helper spawned pid {}", c.id())),
-                    Err(e) => ulog(&format!("helper spawn FAILED: {e}")),
+                ulog(&format!("start with breakaway failed: {e}; retrying without"));
+                match mk(0x0000_0008 | 0x0000_0200) {
+                    Ok(c) => ulog(&format!("new exe started pid {}", c.id())),
+                    Err(e) => ulog(&format!("start new exe FAILED: {e}")),
                 }
             }
         }
@@ -1561,7 +1554,30 @@ fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
 }
 
+/// After a self-update the old process spawns the new exe right away; the new one waits here until the old pid is gone.
+#[cfg(windows)]
+fn wait_for_parent_exit() {
+    let Some(pid) = std::env::var("MINITERM_WAIT_PID").ok().and_then(|v| v.parse::<u32>().ok()) else { return };
+    std::env::remove_var("MINITERM_WAIT_PID");
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn WaitForSingleObject(h: isize, ms: u32) -> u32;
+        fn CloseHandle(h: isize) -> i32;
+    }
+    unsafe {
+        let h = OpenProcess(0x0010_0000 /* SYNCHRONIZE */, 0, pid);
+        if h != 0 {
+            let r = WaitForSingleObject(h, 30_000);
+            CloseHandle(h);
+            WAITED.store(r as u64 + 1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+#[cfg(not(windows))]
+fn wait_for_parent_exit() {}
+
 fn main() {
+    wait_for_parent_exit();
     std::panic::set_hook(Box::new(|info| hlog(&format!("PANIC: {info}"))));
     tauri::Builder::default()
         .manage(Ptys::default())
@@ -1569,6 +1585,8 @@ fn main() {
         .setup(|app| {
             if let Ok(p) = store_path(app.handle(), "hang.log") { let _ = HANG_LOG.set(p); }
             ulog(&format!("startup: v{} exe {}", app.package_info().version, std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+            let w = WAITED.load(std::sync::atomic::Ordering::Relaxed);
+            if w > 0 { ulog(&format!("  started by self-update, waited for the old process (wait result {})", w - 1)); }
             if let Ok(e) = std::env::current_exe() {
                 for n in ["miniterm.update.exe", "miniterm.exe.old"] {
                     let f = e.with_file_name(n);
