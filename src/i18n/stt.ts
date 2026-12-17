@@ -1,6 +1,16 @@
 import type { Dict } from '../i18n';
 
 export const D: Dict = {
+  'Открываю микрофон — говорите, когда кнопка загорится': { uk: 'Відкриваю мікрофон — говоріть, коли кнопка засвітиться', en: 'Opening the microphone — speak when the button lights up' },
+  'Другая модель…': { uk: 'Інша модель…', en: 'Other model…' },
+  'точнее': { uk: 'точніше', en: 'more accurate' },
+  'быстрее, но чаще теряет слова': { uk: 'швидше, але частіше губить слова', en: 'faster, but drops words more often' },
+  'точнее, платная': { uk: 'точніше, платна', en: 'more accurate, paid' },
+  'дешевле, платная': { uk: 'дешевше, платна', en: 'cheaper, paid' },
+  'классика': { uk: 'класика', en: 'classic' },
+  'основная': { uk: 'основна', en: 'main' },
+  'лёгкая, запасная': { uk: 'легка, запасна', en: 'light, backup' },
+  'всегда последняя, но часто перегружена': { uk: 'завжди остання, але часто перевантажена', en: 'always the latest, but often overloaded' },
   'Микрофон': { uk: 'Мікрофон', en: 'Microphone' },
   'Проверить микрофон': { uk: 'Перевірити мікрофон', en: 'Test microphone' },
   'Устройство по умолчанию': { uk: 'Пристрій за замовчуванням', en: 'Default device' },

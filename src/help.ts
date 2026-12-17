@@ -50,7 +50,8 @@ const RU: Pack = {
       'Можно пользоваться и внешней программой распознавания речи (у неё своя горячая клавиша — MiniTerm ей не мешает) или локальной моделью, подключив её как «Свой сервер».',
     ] },
     { h: 'Настройки (⚙)', items: [
-      'Тема, язык (по умолчанию как в Windows; меняется после перезапуска), шрифт, размер, межстрочный интервал, курсор, плотность.',
+      '18 тем в пяти группах (базовые, пастельные тёмные и светлые, ретро NC / DOS, футуризм и киберпанк): цвета интерфейса и 16 цветов терминала. Кнопка «Копировать цвета PSReadLine» даёт строки для профиля PowerShell, чтобы цвет набираемой команды совпал с темой.',
+      'Язык (по умолчанию как в Windows; меняется после перезапуска), 14 шрифтов терминала (им же набраны пути, имена файлов в проводнике, SQL-запросы и результаты, поиск по истории команд; всё остальное — шрифтом интерфейса; у части нет кириллицы — эти буквы берутся из JetBrains Mono), отдельный шрифт интерфейса из списка шрифтов с кириллицей и близкими размерами (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), размер, межстрочный интервал, курсор, плотность.',
       'Копирование: `Ctrl+C` при выделении, `Ctrl+Shift+C` всегда; можно включить копирование при выделении. Правая кнопка — своё меню.',
       '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` — размер шрифта. «Сбросить раскладку» возвращает вкладки и панели по умолчанию.',
     ] },
@@ -59,6 +60,13 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.4', date: '18.12.2026', items: [
+      'Дизайн из AI Studio: 18 тем (пастельные, Norton Commander, DOS, киберпанк) и 14 встроенных шрифтов терминала; кнопка «Копировать цвета PSReadLine».',
+      'Проводник: режимы вида — «Подробно», «Список», «Значки» и «Крупные значки» (кнопка «Вид» на панели; у каждой из двух панелей свой режим); стрелки двигают по сетке, сортировка — в том же меню.',
+      'Запуск: агенты на скрытых вкладках восстанавливаются по очереди, а не все сразу (окно больше не зависает); в углу панели видно «Запуск агента… N с», через 20 секунд без ответа — предупреждение с кнопками «Ждать» и «Перезапустить»; текст, вставленный во время запуска, учитывается в плашке. Отладочный лог по умолчанию выключен.',
+      'Диктовка: модель аккаунта выбирается из списка (по умолчанию у Groq теперь точная whisper-large-v3, прежние аккаунты с turbo переключены один раз; «Другая модель…» — любое имя); кнопка сразу показывает «…», пока открывается микрофон; Gemini при перегрузке (503) или исчерпанной квоте сам пробует соседние модели; шрифт терминала применяется и в проводнике, SQL, JSON, HTTP; отдельный шрифт интерфейса.',
+      'Инструмент «БД»: вместо цветных эмодзи (сохранить, запросы, ключ, замок, папка) — тонкие значки из общего набора.',
+    ] },
     { v: '0.7.3', date: '17.12.2026', items: [
       'Проводник: панель инструментов в узкой панели больше не переносится на вторую строку и не налезает на заголовок таблицы.',
     ] },
@@ -152,7 +160,8 @@ const UK: Pack = {
       'Можна користуватися і зовнішньою програмою розпізнавання мовлення (вона має власну гарячу клавішу — MiniTerm їй не заважає) або локальною моделлю, підключивши її як «Власний сервер».',
     ] },
     { h: 'Налаштування (⚙)', items: [
-      'Тема, мова (за замовчуванням як у Windows; змінюється після перезапуску), шрифт, розмір, міжрядковий інтервал, курсор, щільність.',
+      '18 тем у п\'яти групах (базові, пастельні темні й світлі, ретро NC / DOS, футуризм і кіберпанк): кольори інтерфейсу та 16 кольорів терміналу. Кнопка «Копіювати кольори PSReadLine» дає рядки для профілю PowerShell, щоб колір команди збігся з темою.',
+      'Мова (за замовчуванням як у Windows; змінюється після перезапуску), 14 шрифтів терміналу (ним же набрані шляхи, імена файлів у провіднику, SQL-запити й результати, пошук по історії команд; усе інше — шрифтом інтерфейсу; у частини немає кирилиці — ці літери беруться з JetBrains Mono), окремий шрифт інтерфейсу зі списку шрифтів з кирилицею та близькими розмірами (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), розмір, міжрядковий інтервал, курсор, щільність.',
       'Копіювання: `Ctrl+C` при виділенні, `Ctrl+Shift+C` завжди; можна ввімкнути копіювання при виділенні. Права кнопка — власне меню.',
       '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` — розмір шрифту. «Скинути розкладку» повертає вкладки й панелі за замовчуванням.',
     ] },
@@ -161,6 +170,13 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.4', date: '18.12.2026', items: [
+      'Дизайн з AI Studio: 18 тем (пастельні, Norton Commander, DOS, кіберпанк) і 14 вбудованих шрифтів терміналу; кнопка «Копіювати кольори PSReadLine».',
+      'Провідник: режими вигляду — «Докладно», «Список», «Значки» та «Великі значки» (кнопка «Вигляд» на панелі; у кожної з двох панелей свій режим); стрілки рухаються по сітці, сортування — у тому ж меню.',
+      'Запуск: агенти на прихованих вкладках відновлюються по черзі, а не всі разом (вікно більше не зависає); у куті панелі видно «Запуск агента… N с», через 20 секунд без відповіді — попередження з кнопками «Чекати» і «Перезапустити»; текст, вставлений під час запуску, враховується в плашці. Журнал налагодження за замовчуванням вимкнено.',
+      'Диктування: модель акаунта обирається зі списку (за замовчуванням у Groq тепер точна whisper-large-v3, колишні акаунти з turbo переключено один раз; «Інша модель…» — будь-яка назва); кнопка одразу показує «…», поки відкривається мікрофон; Gemini при перевантаженні (503) або вичерпаній квоті сам пробує сусідні моделі; шрифт терміналу застосовується й у провіднику, SQL, JSON, HTTP; окремий шрифт інтерфейсу.',
+      'Інструмент «БД»: замість кольорових емодзі (зберегти, запити, ключ, замок, тека) — тонкі значки зі спільного набору.',
+    ] },
     { v: '0.7.3', date: '17.12.2026', items: [
       'Провідник: панель інструментів у вузькій панелі більше не переноситься на другий рядок і не налазить на заголовок таблиці.',
     ] },
@@ -254,7 +270,8 @@ const EN: Pack = {
       'You can also use an external speech-recognition program (it has its own hotkey, MiniTerm does not interfere) or a local model connected as "Own server".',
     ] },
     { h: 'Settings (⚙)', items: [
-      'Theme, language (follows Windows by default; applies after a restart), font, size, line height, cursor, density.',
+      '18 themes in five groups (core, pastel dark and light, retro NC / DOS, futurism and cyberpunk): interface colours and the 16 terminal colours. The "Copy PSReadLine colours" button gives lines for your PowerShell profile so the command colours match the theme.',
+      'Language (follows Windows by default; applies after a restart), 14 terminal fonts (also used for paths, file names in the explorer, SQL queries and results and the command history search; everything else uses the interface font; some have no Cyrillic — those letters come from JetBrains Mono), a separate interface font from a list of fonts with Cyrillic and similar metrics (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), size, line height, cursor, density.',
       'Copy: `Ctrl+C` with a selection, `Ctrl+Shift+C` always; copy-on-select is optional. Right click opens its own menu.',
       '`Ctrl+=` / `Ctrl+-` / `Ctrl+0` change the font size. "Reset layout" restores the default tabs and panes.',
     ] },
@@ -263,6 +280,13 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.4', date: '2026-12-18', items: [
+      'AI Studio design: 18 themes (pastel, Norton Commander, DOS, cyberpunk) and 14 bundled terminal fonts; a "Copy PSReadLine colours" button.',
+      'Explorer: view modes — Details, List, Icons and Large icons (the "View" button on the panel; each of the two panels has its own mode); arrow keys move across the grid, sorting is in the same menu.',
+      'Startup: agents on hidden tabs are restored one after another instead of all at once (the window no longer freezes); a corner badge shows "Starting agent… N s", and after 20 s without a response it warns with Wait / Restart buttons; text pasted while it starts is counted in the badge. The debug log is off by default.',
+      'Dictation: the account model is picked from a list (Groq now defaults to the more accurate whisper-large-v3; older accounts on turbo were switched once; "Other model…" accepts any name); the button shows "…" at once while the microphone opens; Gemini tries neighbouring models on overload (503) or exhausted quota; the terminal font is also used in the explorer, SQL, JSON, HTTP; a separate interface font.',
+      'DB tool: thin icons from the shared set instead of colour emoji (save, queries, key, lock, folder).',
+    ] },
     { v: '0.7.3', date: '2026-12-17', items: [
       'Explorer: in a narrow panel the toolbar no longer wraps onto a second row over the table header.',
     ] },

@@ -9,7 +9,8 @@ type Meta = { name: string; dir: boolean; size: number; created: number; modifie
 type ColId = 'ext' | 'type' | 'size' | 'created' | 'modified';
 type SortKey = 'name' | ColId;
 type Group = 'none' | 'type' | 'ext';
-type Prefs = { cols: Record<ColId, boolean>; sort: SortKey; asc: boolean; group: Group; prev: boolean; prevH: number; hidden: boolean; dirSize: boolean };
+type View = 'details' | 'list' | 'icons' | 'large';
+type Prefs = { views: Record<string, View>; cols: Record<ColId, boolean>; sort: SortKey; asc: boolean; group: Group; prev: boolean; prevH: number; hidden: boolean; dirSize: boolean };
 type Prev = { kind: 'text' | 'table' | 'image' | 'bin'; data: string; text: string; rows: string[][]; note: string };
 type CtxItem = { label: string; hint?: string; off?: boolean; run: () => void };
 
@@ -37,9 +38,9 @@ const COLS: { id: ColId; label: string; w: string }[] = [
   { id: 'created', label: 'Создан', w: '118px' },
   { id: 'modified', label: 'Изменён', w: '118px' },
 ];
-const prefs: Prefs = { cols: { ext: false, type: false, size: true, created: false, modified: true }, sort: 'name', asc: true, group: 'none', prev: true, prevH: 200, hidden: true, dirSize: false };
+const prefs: Prefs = { views: {}, cols: { ext: false, type: false, size: true, created: false, modified: true }, sort: 'name', asc: true, group: 'none', prev: true, prevH: 200, hidden: true, dirSize: false };
 const dirSizes = new Map<string, { v: number; t: number }>(); // folder size cache (60 s)
-try { const j = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Prefs>; Object.assign(prefs, j, { cols: { ...prefs.cols, ...(j.cols ?? {}) } }); } catch { /* ignore */ }
+try { const j = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Prefs>; Object.assign(prefs, j, { cols: { ...prefs.cols, ...(j.cols ?? {}) }, views: { ...(j.views ?? {}) } }); } catch { /* ignore */ }
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
 const TYPES: [string, string[]][] = [
@@ -93,6 +94,10 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   $q.placeholder = t('Фильтр по имени…');
   $split.title = t('Потяните, чтобы изменить высоту просмотра');
   const visible = () => host.offsetParent !== null;
+  // each panel has its own view mode (details / list / icons / large icons), keyed by the panel's host id
+  const VIEWS: View[] = ['details', 'list', 'icons', 'large'];
+  const view = (): View => { const v = prefs.views[host.id || 'x']; return VIEWS.includes(v) ? v : 'details'; };
+  const setView = (v: View) => { prefs.views[host.id || 'x'] = v; savePrefs(); draw(); };
 
   let dir = '';
   let all: Meta[] = [];
@@ -162,6 +167,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       sp,
       ...(ctx.dual() ? [] : [btn('eye', t('Просмотр файла'), () => { prefs.prev = !prefs.prev; savePrefs(); applyPrev(); drawBar(); }, false)]),
       btn('panel-left', ctx.dual() ? t('Один экран') : t('Два экрана'), () => ctx.toggleDual(), false),
+      btn('layout-grid', t('Вид'), ev => viewMenu(ev), false),
       btn('columns', t('Колонки'), ev => colsMenu(ev), false),
     );
   }
@@ -196,10 +202,12 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     const r = document.createElement('div');
     r.className = 'xr' + (sel.has(m.name) ? ' sel' : '') + (clip?.cut && clip.paths.includes(full(m)) ? ' cut' : '');
     r.dataset.n = m.name;
+    const vw = view();
+    const isz = vw === 'large' ? 48 : vw === 'icons' ? 32 : 14;
     const nm = document.createElement('div'); nm.className = 'xc xn' + (m.dir ? ' dir' : '');
-    nm.innerHTML = m.dir ? ic('folder', 14) : fileIcon(m.name, 14);
-    const lab = document.createElement('span'); lab.textContent = prefs.cols.ext ? stemOf(m) : m.name; nm.append(lab);
-    nm.title = m.name;
+    nm.innerHTML = m.dir ? ic('folder', isz) : fileIcon(m.name, isz);
+    const lab = document.createElement('span'); lab.textContent = vw === 'details' && prefs.cols.ext ? stemOf(m) : m.name; nm.append(lab);
+    nm.title = vw === 'details' ? m.name : m.name + (m.dir ? '' : '\n' + fmtSize(m.size)) + (m.modified ? '\n' + fmtDate(m.modified) : '');
     r.append(nm);
     if (prefs.cols.ext) r.append(cell(extOf(m)));
     if (prefs.cols.type) r.append(cell(t(typeOf(m))));
@@ -214,7 +222,25 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     return r;
   }
 
+  function applyView() {
+    const v = view();
+    for (const x of VIEWS) $list.classList.toggle('xv-' + x, x === v);
+    host.dataset.view = v;
+  }
+
+  function viewMenu(ev: MouseEvent) {
+    const v = view();
+    const items: CtxItem[] = [];
+    const vl: [View, string][] = [['details', 'Подробно'], ['list', 'Список'], ['icons', 'Значки'], ['large', 'Крупные значки']];
+    for (const [k, l] of vl) items.push({ label: (v === k ? '● ' : '    ') + t(l), run: () => setView(k) });
+    const sl: [SortKey, string][] = [['name', 'Название'], ['ext', 'Расширение'], ['type', 'Тип'], ['size', 'Размер'], ['modified', 'Изменён'], ['created', 'Создан']];
+    for (const [k, l] of sl) items.push({ label: (prefs.sort === k ? (prefs.asc ? '▲ ' : '▼ ') : '    ') + t('Сортировка') + ': ' + t(l), run: () => { if (prefs.sort === k) prefs.asc = !prefs.asc; else { prefs.sort = k; prefs.asc = !(k === 'size' || k === 'created' || k === 'modified'); } savePrefs(); draw(); } });
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    ctx.menu(r.left, r.bottom + 2, items);
+  }
+
   function draw() {
+    applyView();
     drawBar(); drawHead();
     rows = sorted();
     const frag = document.createDocumentFragment();
@@ -363,7 +389,29 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     };
     let handled = true;
     const kl = k.toLowerCase();
-    if (k === 'ArrowDown') go(anchor ? idx + 1 : 0);
+    const vw = view();
+    // in the grid views Up/Down move a whole row, in the list view Left/Right move a whole column: nearest item in that direction
+    const geo = (dx: number, dy: number): number => {
+      const els = Array.from($list.querySelectorAll<HTMLElement>('.xr'));
+      const cur = els[idx]; if (!cur) return idx;
+      const c = cur.getBoundingClientRect(), cx = c.left + c.width / 2, cy = c.top + c.height / 2;
+      let best = -1, bs = Infinity;
+      for (let j = 0; j < els.length; j++) {
+        if (j === idx) continue;
+        const r = els[j].getBoundingClientRect(), x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy;
+        const prim = dx ? x * dx : y * dy;
+        if (prim < 8) continue;
+        const s = prim + 4 * (dx ? Math.abs(y) : Math.abs(x));
+        if (s < bs) { bs = s; best = j; }
+      }
+      return best < 0 ? idx : best;
+    };
+    if (vw !== 'details' && !ev.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+      const d = k === 'ArrowLeft' ? -1 : 1;
+      go(!anchor ? 0 : vw === 'list' ? geo(d, 0) : idx + d);
+    }
+    else if ((vw === 'icons' || vw === 'large') && !ev.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) go(!anchor ? 0 : geo(0, k === 'ArrowUp' ? -1 : 1));
+    else if (k === 'ArrowDown') go(anchor ? idx + 1 : 0);
     else if (k === 'ArrowUp' && !ev.altKey) go(anchor ? idx - 1 : 0);
     else if (k === 'PageDown') go(idx + 10);
     else if (k === 'PageUp') go(idx - 10);

@@ -3,6 +3,9 @@ import { h } from './dom';
 import { ic } from '../icons';
 import { t as _t, tErr } from '../i18n';
 
+/** A small stroke icon from the shared icon set (replaces colour emoji). */
+const ico = (n: string, sz = 13, cls = 'pico') => h('span', { class: cls, innerHTML: ic(n, sz) });
+
 type Kind = 'sqlite' | 'postgres';
 interface Conn {
   id: string; name: string; kind: Kind; readonly: boolean;
@@ -195,8 +198,8 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
   connSel.addEventListener('change', () => { st.cur = connSel.value; if (active.kind === 'sql') active.conn = st.cur; save(); renderBar(); renderTree(); });
   const roBtn = h('button', { class: 'pbtn', onclick: () => void toggleReadonly() });
   const runBtn = h('button', { class: 'pbtn on', title: _t('Ctrl+Enter — выполнить (если выделен фрагмент — только он). Ctrl+Shift+Enter — запрос, на котором стоит курсор (между «;»)'), onclick: () => void runEditor() }, _t('▶ Выполнить'));
-  const saveBtn = h('button', { class: 'pbtn', title: _t('Сохранить запрос (Ctrl+S)'), onclick: () => void saveTab(active) }, _t('💾 Сохранить'));
-  const savedBtn = h('button', { class: 'pbtn', title: _t('Сохранённые запросы'), onclick: () => openScripts() }, _t('📂 Запросы'));
+  const saveBtn = h('button', { class: 'pbtn', title: _t('Сохранить запрос (Ctrl+S)'), onclick: () => void saveTab(active) }, ico('save'), _t('Сохранить'));
+  const savedBtn = h('button', { class: 'pbtn', title: _t('Сохранённые запросы'), onclick: () => openScripts() }, ico('folder-open'), _t('Запросы'));
   const bar = h('div', { class: 'prow dbbar' }, connSel, roBtn, runBtn, saveBtn, savedBtn);
   const tabBar = h('div', { class: 'dbtabs' });
   const editor = h('textarea', { class: 'pta dbsql', spellcheck: false, placeholder: _t('SELECT * FROM …   (Ctrl+Enter — выполнить)') });
@@ -309,7 +312,7 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
     const draw = () => {
       list.replaceChildren();
       const sc = st.scripts ?? [];
-      if (!sc.length) list.append(h('div', { class: 'sempty' }, _t('Сохранённых запросов пока нет. Напишите запрос и нажмите «💾 Сохранить».')));
+      if (!sc.length) list.append(h('div', { class: 'sempty' }, _t('Сохранённых запросов пока нет. Напишите запрос и нажмите «Сохранить».')));
       for (const x of sc) list.append(h('div', { class: 'dbscript', onclick: (ev: Event) => {
         if ((ev.target as HTMLElement).closest('button')) return;
         close();
@@ -629,7 +632,7 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
             if (topen) for (const col of t.columns) {
               tree.append(dep(h('div', { class: 'dbn col' + (query && col.name.toLowerCase().includes(query) ? ' hit' : ''), title: _t('{col} — клик: вставить имя в редактор', { col: `${col.name}: ${col.ty}${col.nullable ? '' : ' NOT NULL'}` }),
                 onclick: () => insertAtCursor(qi(col.name)) },
-                h('span', { class: 'dbname' }, col.name), col.pk ? h('span', { class: 'dbpk', title: _t('Первичный ключ') }, '🔑') : null, h('span', { class: 'dbty' }, col.ty)), id0 + 1));
+                h('span', { class: 'dbname' }, col.name), col.pk ? h('span', { class: 'dbpk', title: _t('Первичный ключ'), innerHTML: ic('key', 11) }) : null, h('span', { class: 'dbty' }, col.ty)), id0 + 1));
             }
           }
         }
@@ -640,7 +643,7 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
       if (fname) {
         const nl = gconns.filter(x => isLive(x.id)).length;
         tree.append(dep(h('div', { class: 'dbn folder', title: fname, onclick: () => { if (closedF.has(fkey)) closedF.delete(fkey); else closedF.add(fkey); renderTree(); } },
-          h('span', { class: 'dbarr' }, fopen ? '▾' : '▸'), h('span', { class: 'dbico' }, '📁'), h('span', { class: 'dbname' }, fname), h('span', { class: 'dbcnt' }, nl ? `${nl}/${gconns.length}` : String(gconns.length))), 0));
+          h('span', { class: 'dbarr' }, fopen ? '▾' : '▸'), ico('folder', 14, 'dbico'), h('span', { class: 'dbname' }, fname), h('span', { class: 'dbcnt' }, nl ? `${nl}/${gconns.length}` : String(gconns.length))), 0));
       }
       if (!fopen) continue;
       const base = fname ? 1 : 0;
@@ -721,7 +724,7 @@ ${c.host}:${c.port}`),
     if (c && isLive(c.id)) connSel.value = c.id;
     roBtn.hidden = !c || !isLive(c.id);
     if (c) {
-      roBtn.textContent = c.readonly ? _t('🔒 только чтение') : _t('✎ запись разрешена');
+      roBtn.replaceChildren(ico(c.readonly ? 'lock' : 'pencil'), c.readonly ? _t('только чтение') : _t('запись разрешена'));
       roBtn.title = c.readonly ? _t('Нажмите, чтобы разрешить изменения') : _t('Нажмите, чтобы вернуть режим «только чтение»');
       roBtn.classList.toggle('danger', !c.readonly);
     }
@@ -863,7 +866,7 @@ ${c.host}:${c.port}`),
       if (nf) toolbar.append(h('button', { class: 'pbtn', title: _t('Сбросить все фильтры по колонкам'), onclick: async () => { if (await discardPending()) { colf = {}; page = 0; await loadPreview(); } } }, _t('✕ Сброс')));
       if (editable()) toolbar.append(h('button', { class: 'pbtn', title: _t('Добавить новую строку'), onclick: () => { inserts.push({}); renderResult(); } }, _t('+ Строка')));
       else if (meta.kind === 'table' && !conn(meta.conn)?.readonly && !meta.pk.length) toolbar.append(h('span', { class: 'dbhint' }, _t('Нет первичного ключа — редактирование недоступно')));
-      else if (conn(meta.conn)?.readonly) toolbar.append(h('span', { class: 'dbhint' }, _t('Чтение. Для правки: «🔒 только чтение» → разрешить')));
+      else if (conn(meta.conn)?.readonly) toolbar.append(h('span', { class: 'dbhint' }, _t('Чтение. Для правки: «только чтение» → разрешить')));
     } else {
       const mr = h('select', { class: 'pin small', title: _t('Максимум строк в результате') }, ...[1000, 5000, 20000, 100000].map(n => h('option', { value: String(n) }, String(n))));
       mr.value = String(maxRows);
@@ -948,7 +951,7 @@ ${c.host}:${c.port}`),
         if (!(await discardPending())) return;
         order = order && order.col === col ? { col, dir: order.dir === 'ASC' ? 'DESC' : 'ASC' } : { col, dir: 'ASC' };
         page = 0; await loadPreview();
-      } }, (isPk ? '🔑 ' : '') + col + (order?.col === col ? (order.dir === 'ASC' ? ' ▲' : ' ▼') : ''));
+      } }, isPk ? ico('key', 11, 'dbpk') : null, col + (order?.col === col ? (order.dir === 'ASC' ? ' ▲' : ' ▼') : ''));
       thead.append(th);
     }
     const thead2 = (showF || Object.values(colf).some(v => v.trim())) ? h('tr', { class: 'dbfilt' }, h('th', { class: 'idx' }, '⚲')) : null;

@@ -5,7 +5,60 @@ import '@fontsource-variable/jetbrains-mono';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/cyrillic-400.css';
 import '@fontsource/ibm-plex-mono/latin-700.css';
+// more terminal fonts (see fonts.ts); the browser loads a file only when its font is used
+import '@fontsource/fira-code/latin-400.css';
+import '@fontsource/fira-code/cyrillic-400.css';
+import '@fontsource/fira-code/latin-700.css';
+import '@fontsource/fira-code/cyrillic-700.css';
+import '@fontsource/source-code-pro/latin-400.css';
+import '@fontsource/source-code-pro/cyrillic-400.css';
+import '@fontsource/source-code-pro/latin-700.css';
+import '@fontsource/source-code-pro/cyrillic-700.css';
+import '@fontsource/victor-mono/latin-400.css';
+import '@fontsource/victor-mono/cyrillic-400.css';
+import '@fontsource/victor-mono/latin-700.css';
+import '@fontsource/victor-mono/cyrillic-700.css';
+import '@fontsource/inconsolata/latin-400.css';
+import '@fontsource/inconsolata/latin-700.css';
+import '@fontsource/space-mono/latin-400.css';
+import '@fontsource/space-mono/latin-700.css';
+import '@fontsource/vt323/latin-400.css';
+import '@fontsource/silkscreen/latin-400.css';
+import '@fontsource/silkscreen/latin-700.css';
+import '@fontsource/courier-prime/latin-400.css';
+import '@fontsource/courier-prime/latin-700.css';
+import '@fontsource/share-tech-mono/latin-400.css';
+import '@fontsource/syne-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/cyrillic-700.css';
+import './fonts-ui.css'; // Inter, Source Sans 3, Open Sans, Noto Sans, Rubik, Golos Text, Onest, Nunito Sans (latin + cyrillic only)
+import '@fontsource/roboto/latin-400.css';
+import '@fontsource/roboto/cyrillic-400.css';
+import '@fontsource/roboto/latin-500.css';
+import '@fontsource/roboto/cyrillic-500.css';
+import '@fontsource/roboto/latin-600.css';
+import '@fontsource/roboto/cyrillic-600.css';
+import '@fontsource/roboto/latin-700.css';
+import '@fontsource/roboto/cyrillic-700.css';
+import '@fontsource/pt-sans/latin-400.css';
+import '@fontsource/pt-sans/cyrillic-400.css';
+import '@fontsource/pt-sans/latin-700.css';
+import '@fontsource/pt-sans/cyrillic-700.css';
+import '@fontsource/fira-sans/latin-400.css';
+import '@fontsource/fira-sans/cyrillic-400.css';
+import '@fontsource/fira-sans/latin-500.css';
+import '@fontsource/fira-sans/cyrillic-500.css';
+import '@fontsource/fira-sans/latin-600.css';
+import '@fontsource/fira-sans/cyrillic-600.css';
+import '@fontsource/fira-sans/latin-700.css';
+import '@fontsource/fira-sans/cyrillic-700.css';
+import '@fontsource/ibm-plex-sans/latin-400.css';
+import '@fontsource/ibm-plex-sans/cyrillic-400.css';
+import '@fontsource/ibm-plex-sans/latin-500.css';
+import '@fontsource/ibm-plex-sans/cyrillic-500.css';
+import '@fontsource/ibm-plex-sans/latin-600.css';
+import '@fontsource/ibm-plex-sans/cyrillic-600.css';
+import '@fontsource/ibm-plex-sans/latin-700.css';
+import '@fontsource/ibm-plex-sans/cyrillic-700.css';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -15,7 +68,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
-import { THEME_LIST, isThemeId, xtermTheme, type ThemeId } from './themes';
+import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, psReadLineScript, type ThemeId } from './themes';
+import { FONTS, FONT_CATS, UI_FONTS } from './fonts';
 import { ic, fileIcon, hydrateIcons } from './icons';
 import { createPanel } from './xplorer';
 import { createQuickBar, pushRecent } from './quick';
@@ -27,13 +81,16 @@ import { initStt, mountSttSettings } from './stt';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: true, theme: 'dark' as ThemeId,
-  fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId,
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
 ui.fontFamily = ui.fontFamily.replace(/'JetBrains Mono'(?! Variable)/, "'JetBrains Mono Variable'");
 document.documentElement.dataset.theme = ui.theme;
 if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'compact';
+if (!UI_FONTS.some(f => f.id === ui.uiFont)) ui.uiFont = UI_FONTS[0].id;
+function applyUiFont() { document.documentElement.style.setProperty('--font-ui', (UI_FONTS.find(f => f.id === ui.uiFont) ?? UI_FONTS[0]).fam); }
+applyUiFont();
 document.documentElement.dataset.density = ui.density;
 hydrateIcons();
 translateDom(document.body);
@@ -48,6 +105,7 @@ type Pane = {
   id: number; term: Terminal; fit: FitAddon; el: HTMLElement; cwd: string;
   unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
   sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; lastData: number;
+  boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
 };
 
@@ -264,6 +322,7 @@ function noteCommand(p: Pane) {
   const def = AGENTS.find(a => cands.some(t => a.bins.includes(exeName(t))));
   if (!def) return;
   p.agent = { key: def.key, cmd: cmd.replace(/^&\s*/, ''), cwd };
+  startBoot(p, 'agent');
 }
 const AGENT_GLYPH: Record<string, string> = { claude: '✻', mlai: 'M', codebuddy: 'CB', qodercli: 'Q', codex: 'Cx', gemini: '✦', opencode: 'OC', 'free-pi': 'π' };
 const resumeStarting = (p: Pane) => !!p.pendingResume || !!p.hold || (p.resumedAt !== undefined && Date.now() - p.resumedAt < 45_000);
@@ -286,6 +345,56 @@ window.setInterval(() => {
   const sig = tabs.map(t => tabAgent(panes.get(t.active))).join(',');
   if (sig !== tabSig) { tabSig = sig; renderTabs(); }
 }, 2000);
+// ---------- boot indicator: shows that a shell / agent is still starting, and warns when it takes too long ----------
+const BOOT_WARN_MS = 20_000, BOOT_CAP_MS = 120_000, BOOT_AGENT_BYTES = 400;
+function startBoot(p: Pane, kind: 'shell' | 'agent') {
+  if (p.boot && !(kind === 'agent' && p.boot.kind === 'shell')) return;
+  p.boot?.badge?.remove();
+  p.boot = { since: Date.now(), kind, label: kind === 'agent' ? (p.agent?.key ?? '') : '', typed: 0, bytes: 0, calm: 0 };
+  drawBoot(p);
+}
+function endBoot(p: Pane) { p.boot?.badge?.remove(); p.boot = undefined; }
+function drawBoot(p: Pane) {
+  const b = p.boot;
+  if (!b) return;
+  if (b.dismissed) { b.badge?.remove(); b.badge = undefined; return; }
+  if (!b.badge) {
+    const el = document.createElement('div'); el.className = 'bootbadge';
+    el.append(document.createElement('span'));
+    p.el.appendChild(el); b.badge = el;
+  }
+  const s = Math.floor((Date.now() - b.since) / 1000);
+  const warn = !!b.warned;
+  b.badge.classList.toggle('warn', warn);
+  const txt = b.badge.firstChild as HTMLElement;
+  const what = b.kind === 'agent' ? t('Запуск агента') + (b.label ? ' ' + b.label : '') : t('Запуск оболочки');
+  txt.textContent = warn
+    ? '⚠ ' + t('{what} затянулся ({s} с): нет ответа. Вставленный текст может не отобразиться', { what, s })
+    : what + '… ' + s + ' ' + t('с') + (b.typed ? ' · ' + t('ввод ждёт загрузки: {n} симв.', { n: b.typed }) : '');
+  if (warn && b.badge.childElementCount < 3) {
+    const mk = (label: string, run: () => void) => { const x = document.createElement('button'); x.textContent = label; x.onclick = ev => { ev.stopPropagation(); run(); }; b.badge!.append(x); };
+    mk(t('Ждать'), () => { b.dismissed = true; drawBoot(p); });
+    mk(t('Перезапустить'), () => { endBoot(p); p.exitTyped = false; p.respawnedAt = undefined; void onShellExit(p); });
+  }
+}
+window.setInterval(() => {
+  const now = Date.now();
+  for (const p of panes.values()) {
+    const b = p.boot;
+    if (!b) continue;
+    const quiet = p.lastData > b.since ? now - p.lastData : 0;
+    if (b.kind === 'shell') { if (p.lastData > b.since && quiet > 600) { endBoot(p); continue; } }
+    else {
+      if (b.bytes >= BOOT_AGENT_BYTES && quiet > 2500) { endBoot(p); continue; } // the agent drew its screen and settled
+      // a short command (claude --version) ended: back at the shell prompt for 3 checks in a row
+      b.calm = now - b.since > 1500 && atShellPrompt(p.term) ? b.calm + 1 : 0;
+      if (b.calm >= 3) { endBoot(p); continue; }
+    }
+    if (now - b.since > BOOT_CAP_MS) { endBoot(p); continue; }
+    if (!b.warned && b.bytes < (b.kind === 'agent' ? BOOT_AGENT_BYTES : 1) && now - b.since > BOOT_WARN_MS) b.warned = true;
+    drawBoot(p);
+  }
+}, 500);
 function resumeCommand(a: AgentRec, picker: boolean): string {
   const def = AGENTS.find(x => x.key === a.key);
   return def ? def.resume(a.cmd, picker) : a.cmd;
@@ -301,6 +410,7 @@ async function runResume(p: Pane) {
   }
   void invoke('js_beat', { note: `resume pane ${p.id}: ${cmd}` }).catch(() => {});
   p.resumedAt = Date.now();
+  startBoot(p, 'agent');
   await invoke('pty_write', { id: p.id, data: cmd + '\r' });
 }
 
@@ -417,6 +527,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   });
   term.onData(d => {
     if (d === '\r') noteCommand(pane);
+    if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
     if (ui.debug) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
   });
@@ -460,7 +571,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     return true;
   });
 
-  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); term.write(e.payload); }));
+  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); if (pane.boot) pane.boot.bytes += e.payload.length; term.write(e.payload); }));
   pane.unlisten.push(await listen(`pty-exit-${id}`, () => { void onShellExit(pane); }));
   return id;
 }
@@ -486,6 +597,7 @@ async function spawnPane(pane: Pane) {
     pane.term.write('\x1b[2m' + pane.restore + '\x1b[0m\r\n\x1b[2m── ' + t('предыдущая сессия') + ' ──\x1b[0m' + '\r\n'.repeat(pane.term.rows + 1) + '\x1b[H');
     pane.restore = undefined;
   }
+  startBoot(pane, 'shell');
   await invoke('pty_spawn', {
     id: pane.id, cwd: pane.cwd || null,
     cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5),
@@ -1191,16 +1303,26 @@ function setTheme(id: ThemeId) {
 }
 const $themeCards = document.getElementById('themeCards')!;
 function drawThemeCards() {
-  $themeCards.replaceChildren(...THEME_LIST.map(t => {
-    const b = document.createElement('button');
-    b.className = 'themecard' + (t.id === ui.theme ? ' on' : '');
-    b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
-    (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(t.id).background);
-    (b.querySelector('.tn span') as HTMLElement).textContent = t.name;
-    (b.querySelector('.tb') as HTMLElement).textContent = t.badge;
-    b.onclick = () => { setTheme(t.id); drawThemeCards(); };
-    return b;
-  }));
+  const out: HTMLElement[] = [];
+  for (const c of THEME_CATS) {
+    const h = document.createElement('div'); h.className = 'themecat'; h.textContent = c.label; out.push(h);
+    const grid = document.createElement('div'); grid.className = 'grid3';
+    for (const th of THEME_LIST.filter(x => x.cat === c.id)) {
+      const b = document.createElement('button');
+      b.className = 'themecard' + (th.id === ui.theme ? ' on' : '');
+      b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
+      (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(th.id).background);
+      (b.querySelector('.tn span') as HTMLElement).textContent = th.name;
+      (b.querySelector('.tb') as HTMLElement).textContent = th.badge;
+      b.onclick = () => { setTheme(th.id); drawThemeCards(); };
+      grid.append(b);
+    }
+    out.push(grid);
+  }
+  const cp = document.createElement('button'); cp.className = 'field'; cp.textContent = t('Копировать цвета PSReadLine');
+  cp.onclick = () => { void navigator.clipboard.writeText(psReadLineScript(ui.theme)).then(() => { cp.textContent = '✓ ' + t('Копировать цвета PSReadLine'); cp.title = t('Скопировано. Вставьте в профиль PowerShell ($PROFILE), чтобы цвета набираемой команды совпали с темой.'); setTimeout(() => { cp.textContent = t('Копировать цвета PSReadLine'); }, 2500); }); };
+  out.push(cp);
+  $themeCards.replaceChildren(...out);
 }
 function setFont(n: number) {
   ui.fontSize = Math.min(32, Math.max(8, n));
@@ -1286,8 +1408,12 @@ function syncLookUi() {
   document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.density));
   $fsVal.textContent = String(ui.fontSize);
 }
+/** The terminal font also sets paths, explorer names, the SQL editor and results, command search (--font-term); everything else uses the interface font or the fixed code font. */
+function applyMonoFont() { document.documentElement.style.setProperty('--font-term', ui.fontFamily); }
+applyMonoFont();
 function applyLook() {
   document.documentElement.dataset.density = ui.density;
+  applyMonoFont();
   for (const p of panes.values()) {
     const o = p.term.options;
     o.fontFamily = ui.fontFamily; o.fontSize = ui.fontSize; o.lineHeight = ui.lineHeight; o.cursorStyle = ui.cursorStyle; o.cursorBlink = ui.cursorBlink;
@@ -1297,12 +1423,6 @@ function applyLook() {
   syncLookUi(); saveUi();
   requestAnimationFrame(fitAll); window.setTimeout(fitAll, 250);
 }
-const FONTS = [
-  { name: 'JetBrains Mono', fam: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace" },
-  { name: 'IBM Plex Mono', fam: "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace" },
-  { name: 'Cascadia Mono', fam: "'Cascadia Mono', Consolas, monospace" },
-  { name: 'Consolas', fam: 'Consolas, monospace' },
-];
 if (!FONTS.some(f => f.fam === ui.fontFamily)) ui.fontFamily = FONTS[0].fam;
 async function setFontFamily(fam: string) {
   ui.fontFamily = fam;
@@ -1312,13 +1432,24 @@ async function setFontFamily(fam: string) {
   applyLook();
 }
 const $fontSel = document.getElementById('fontSel') as HTMLSelectElement;
-for (const f of FONTS) {
-  const o = document.createElement('option');
-  o.value = f.fam; o.textContent = f.name; o.style.fontFamily = f.fam;
-  $fontSel.append(o);
+for (const c of FONT_CATS) {
+  const g = document.createElement('optgroup'); g.label = c.label;
+  for (const f of FONTS.filter(x => x.cat === c.id)) {
+    const o = document.createElement('option');
+    o.value = f.fam; o.textContent = f.name + ' · ' + f.tag + (f.cyr ? '' : ' *'); o.style.fontFamily = f.fam;
+    g.append(o);
+  }
+  $fontSel.append(g);
 }
 $fontSel.value = ui.fontFamily;
-$fontSel.onchange = () => { void setFontFamily($fontSel.value); };
+const $fontNote = document.getElementById('fontNote')!;
+function updFontNote() { const f = FONTS.find(x => x.fam === ui.fontFamily); $fontNote.textContent = f && !f.cyr ? '* ' + t('без кириллицы — буквы берутся из JetBrains Mono') : ''; }
+$fontSel.onchange = () => { void setFontFamily($fontSel.value).then(updFontNote); };
+updFontNote();
+const $uiFontSel = document.getElementById('uiFontSel') as HTMLSelectElement;
+for (const f of UI_FONTS) { const o = document.createElement('option'); o.value = f.id; o.textContent = f.name; o.style.fontFamily = f.fam; $uiFontSel.append(o); }
+$uiFontSel.value = ui.uiFont;
+$uiFontSel.onchange = () => { ui.uiFont = $uiFontSel.value; applyUiFont(); saveUi(); };
 $lhSel.onchange = () => { ui.lineHeight = Number($lhSel.value) || 1.2; applyLook(); };
 $blinkOn.onchange = () => { ui.cursorBlink = $blinkOn.checked; applyLook(); };
 $glOn.onchange = () => { ui.webgl = $glOn.checked; applyLook(); };
@@ -1748,7 +1879,25 @@ async function offerResumeInner(only?: Tab[]) {
   if (!ok) ok = await confirmDialog(t('Вернуть разговоры ({n})?', { n: items.length }),
     items.map(i => `${basename(i.p.agent!.cwd) || i.p.agent!.cwd}: ${i.cmd}`).join('\n'), t('Вернуть'));
   if (!ok) { for (const i of items) i.p.agent = undefined; return; }
-  for (const i of items) { i.p.pendingResume = i.cmd; if (i.p.spawned) void runResume(i.p); else void spawnPane(i.p); }
+  for (const i of items) i.p.pendingResume = i.cmd;
+  // the visible tab first, the others one after another (six agents started at once froze the window for 12 s)
+  const vis = new Set(tabs[activeTab] ? leaves(tabs[activeTab].root).map(l => l.id) : []);
+  for (const i of items) if (vis.has(i.p.id)) { if (i.p.spawned) void runResume(i.p); else void spawnPane(i.p); }
+  void drainResume(items.filter(i => !vis.has(i.p.id)).map(i => i.p));
+}
+async function drainResume(list: Pane[]) {
+  for (const p of list) {
+    if (!panes.has(p.id) || !p.pendingResume) continue;
+    if (p.spawned) { void runResume(p); continue; }   // already opened (the user switched to that tab): it resumes by itself
+    const t0 = Date.now();
+    await spawnPane(p);
+    // the next one starts when this agent has drawn its screen and settled (or after 12 s)
+    while (Date.now() - t0 < 12_000 && panes.has(p.id)) {
+      await new Promise(r => setTimeout(r, 250));
+      if (p.resumedAt && p.resumedAt >= t0 && !p.boot) break;
+    }
+    await new Promise(r => setTimeout(r, 300));
+  }
 }
 
 // ---------- export / import of the tab list (to move between two copies of the exe) ----------

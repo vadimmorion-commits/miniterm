@@ -1593,6 +1593,14 @@ fn main() {
                     if f.exists() { ulog(&format!("  leftover: {n} {} bytes", std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0))); }
                 }
             }
+            // set the taskbar / title-bar icon explicitly: after an automatic start (e.g. right after a self-update) Windows sometimes
+            // had not read the icon from the exe yet and showed a blank one
+            if let (Some(w), Some(ic)) = (app.get_webview_window("main"), app.default_window_icon()) {
+                let ic = tauri::image::Image::new_owned(ic.rgba().to_vec(), ic.width(), ic.height());
+                let _ = w.set_icon(ic.clone());
+                let w2 = w.clone();
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = w2.set_icon(ic); });
+            }
             start_watchdog(app.handle().clone());
             Ok(())
         })

@@ -16,11 +16,16 @@ type Cfg = {
 
 const KEY = 'miniterm.stt.v1';
 const PROVS: Record<Prov, { name: string; base: string; model: string; models: string[]; hint: string }> = {
-  groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3-turbo', models: ['whisper-large-v3-turbo', 'whisper-large-v3'], hint: 'console.groq.com → API Keys' },
+  groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3', models: ['whisper-large-v3', 'whisper-large-v3-turbo'], hint: 'console.groq.com → API Keys' },
   openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'whisper-1', models: ['whisper-1', 'gpt-4o-mini-transcribe', 'gpt-4o-transcribe'], hint: 'platform.openai.com → API keys' },
   mistral: { name: 'Mistral (Voxtral)', base: 'https://api.mistral.ai/v1', model: 'voxtral-mini-latest', models: ['voxtral-mini-latest'], hint: 'console.mistral.ai → API keys' },
-  gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'], hint: 'aistudio.google.com → Get API key' },
+  gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'], hint: 'aistudio.google.com → Get API key' },
   custom: { name: 'Свой сервер (OpenAI-совместимый)', base: 'http://127.0.0.1:8080/v1', model: 'whisper-1', models: [], hint: 'whisper.cpp server, faster-whisper-server, LocalAI…' },
+};
+const MNOTE: Record<string, string> = {
+  'whisper-large-v3': 'точнее', 'whisper-large-v3-turbo': 'быстрее, но чаще теряет слова',
+  'gpt-4o-transcribe': 'точнее, платная', 'gpt-4o-mini-transcribe': 'дешевле, платная', 'whisper-1': 'классика',
+  'gemini-3.8-flash': 'основная', 'gemini-3.5-flash-lite': 'лёгкая, запасная', 'gemini-flash-latest': 'всегда последняя, но часто перегружена',
 };
 const LNAME: Record<string, string> = { ukrainian: 'uk', russian: 'ru', english: 'en', belarusian: 'be', polish: 'pl', bulgarian: 'bg', german: 'de' };
 const LTXT: Record<string, string> = { uk: 'Ukrainian', ru: 'Russian', en: 'English' };
@@ -28,6 +33,10 @@ const LCYCLE: Lng[] = ['auto', 'uk', 'ru', 'en'];
 
 const cfg: Cfg = { accs: [], strategy: 'fallback', lang: 'uk', primary: 'uk', vocab: '', repl: '', fillers: true, trail: true, dev: '', hk: 'Ctrl+Alt+D', hkLang: 'Ctrl+Alt+L', hkMode: 'toggle', focusStart: false };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
+if (!(cfg as unknown as { m1?: boolean }).m1) { // one-time: the default Groq model became the more accurate whisper-large-v3
+  for (const a of cfg.accs) if (a.prov === 'groq' && a.model === 'whisper-large-v3-turbo') a.model = 'whisper-large-v3';
+  (cfg as unknown as { m1?: boolean }).m1 = true;
+}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* ignore */ } };
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -35,12 +44,12 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 let stream: MediaStream | null = null, actx: AudioContext | null = null, node: ScriptProcessorNode | null = null;
 let chunks: Float32Array[] = [];
 let rate = 16000, startedAt = 0, tick = 0;
-let state: 'idle' | 'rec' | 'busy' = 'idle';
+let state: 'idle' | 'start' | 'rec' | 'busy' = 'idle'; // start = the microphone is being opened
 let holdReleased = false; // the key came up before the recording had started
 
 async function openMic(): Promise<MediaStream> {
   if (cfg.dev) { try { return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: cfg.dev }, channelCount: 1 } }); } catch { /* the device is gone -> default */ } }
-  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+  return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false } }); // no playback to cancel: opens faster
 }
 
 async function startRec() {
@@ -119,7 +128,7 @@ async function callOpenAi(a: Acc, key: string, b64: string, lang: string): Promi
   if (lang) fields.push(['language', lang]);
   const p = vocabPrompt(); if (p) fields.push(['prompt', p]);
   const headers: [string, string][] = key ? [['Authorization', 'Bearer ' + key]] : [];
-  const [status, body] = await invoke<[number, string]>('stt_post', { req: { url: base + '/audio/transcriptions', headers, fields, audio_b64: b64, file_name: 'speech.wav', timeout_s: 60 } });
+  const [status, body] = await invoke<[number, string]>('stt_post', { req: { url: base + '/audio/transcriptions', headers, fields, audio_b64: b64, file_name: 'speech.wav', timeout_s: 30 } });
   if (status < 200 || status >= 300) throw new Error(`HTTP ${status}: ${body.slice(0, 200)}`);
   let j: { text?: string; language?: string };
   try { j = JSON.parse(body); } catch { return { text: body, lang: '' }; }
@@ -128,7 +137,8 @@ async function callOpenAi(a: Acc, key: string, b64: string, lang: string): Promi
 }
 
 /** The best current Gemini "flash" model that can generateContent (older names get retired, so we ask the API). */
-async function pickGeminiModel(a: Acc, key: string): Promise<string> {
+const gemCache = new Map<string, { at: number; list: string[] }>();
+async function geminiModels(a: Acc, key: string): Promise<string[]> {
   const base = (a.base || PROVS.gemini.base).replace(/\/+$/, '');
   const r = await invoke<{ status: number; body: string }>('http_request', { req: { method: 'GET', url: base + '/models?pageSize=200', headers: [['x-goog-api-key', key]], body: null, insecure: false, follow: false, timeout_s: 30 } });
   if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}: ${r.body.slice(0, 160)}`);
@@ -139,7 +149,15 @@ async function pickGeminiModel(a: Acc, key: string): Promise<string> {
     .map(n => ({ n, v: parseFloat(/gemini-(\d+(?:\.\d+)?)/.exec(n)![1]), lite: n.includes('-lite') ? 1 : 0, pre: n.includes('preview') ? 1 : 0 }))
     .sort((x, y) => y.v - x.v || x.lite - y.lite || x.pre - y.pre);
   if (!c.length) throw new Error(t('Подходящая модель Gemini не найдена'));
-  return c[0].n;
+  return c.map(x => x.n);
+}
+async function pickGeminiModel(a: Acc, key: string): Promise<string> { return (await geminiModels(a, key))[0]; }
+/** Models to try when the chosen one is overloaded (503) or out of quota (429): the others of the same family, newest first. */
+async function geminiFallbacks(a: Acc, key: string, not: string): Promise<string[]> {
+  const hit = gemCache.get(a.id);
+  let list = hit && Date.now() - hit.at < 600000 ? hit.list : null;
+  if (!list) { try { list = await geminiModels(a, key); gemCache.set(a.id, { at: Date.now(), list }); } catch { list = []; } }
+  return list.filter(n => n !== not).slice(0, 3);
 }
 
 async function callGemini(a: Acc, key: string, b64: string, lang: string): Promise<{ text: string; lang: string }> {
@@ -148,11 +166,15 @@ async function callGemini(a: Acc, key: string, b64: string, lang: string): Promi
   const voc = vocabPrompt();
   const prompt = `Transcribe this audio exactly as spoken, keeping the original language and without translating.${hint}${voc ? ' Spell these words correctly: ' + voc + '.' : ''} Output only the transcript text, nothing else. If there is no speech, output nothing.`;
   const body = JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'audio/wav', data: b64 } }] }], generationConfig: { temperature: 0 } });
-  const post = () => invoke<{ status: number; body: string }>('http_request', {
-    req: { method: 'POST', url: `${base}/models/${a.model || PROVS.gemini.model}:generateContent`, headers: [['Content-Type', 'application/json'], ['x-goog-api-key', key]], body, insecure: false, follow: false, timeout_s: 60 },
+  const post = (model: string) => invoke<{ status: number; body: string }>('http_request', {
+    req: { method: 'POST', url: `${base}/models/${model}:generateContent`, headers: [['Content-Type', 'application/json'], ['x-goog-api-key', key]], body, insecure: false, follow: false, timeout_s: 30 },
   });
-  let r = await post();
-  if (r.status === 404) { a.model = await pickGeminiModel(a, key); save(); r = await post(); } // the model was retired -> take the current one and remember it
+  const own = a.model || PROVS.gemini.model;
+  let r = await post(own);
+  if (r.status === 404) { a.model = await pickGeminiModel(a, key); save(); r = await post(a.model); } // the model was retired -> take the current one and remember it
+  else if (r.status === 503 || r.status === 500 || r.status === 429) { // overloaded / out of quota: another model of the family usually answers (not remembered)
+    for (const m of await geminiFallbacks(a, key, own)) { const r2 = await post(m); if (r2.status >= 200 && r2.status < 300) { r = r2; break; } }
+  }
   if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}: ${r.body.slice(0, 200)}`);
   const j = JSON.parse(r.body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   return { text: (j.candidates?.[0]?.content?.parts ?? []).map(x => x.text ?? '').join(''), lang: '' };
@@ -214,23 +236,24 @@ function draw() {
   k.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); };
   $btn.append(k);
   if (state === 'rec') { const s = Math.floor((Date.now() - startedAt) / 1000); const x = document.createElement('span'); x.className = 'm'; x.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $btn.append(x); }
-  if (state === 'busy') { const x = document.createElement('span'); x.className = 'm'; x.textContent = '…'; $btn.append(x); }
+  if (state === 'busy' || state === 'start') { const x = document.createElement('span'); x.className = 'm'; x.textContent = '…'; $btn.append(x); }
   if (flash) { const x = document.createElement('span'); x.className = 'm'; x.textContent = flash; $btn.append(x); }
   $btn.classList.toggle('on', state === 'rec');
-  $btn.classList.toggle('busy', state === 'busy');
+  $btn.classList.toggle('busy', state === 'busy' || state === 'start');
   $btn.classList.toggle('err', !!flash && flash.startsWith('⚠'));
   const hk = cfg.hk ? ` (${cfg.hk})` : '';
-  $btn.title = state === 'rec' ? t('Идёт запись — клик остановит и распознает (Esc — отмена)') : state === 'busy' ? t('Распознаю…') : t('Голосовой ввод') + hk + ': ' + t('клик — запись, второй клик — вставить текст');
+  $btn.title = state === 'rec' ? t('Идёт запись — клик остановит и распознает (Esc — отмена)') : state === 'busy' ? t('Распознаю…') : state === 'start' ? t('Открываю микрофон — говорите, когда кнопка загорится') : t('Голосовой ввод') + hk + ': ' + t('клик — запись, второй клик — вставить текст');
   if (flash) $btn.title = flash;
 }
 function say(msg: string, ms = 4000) { flash = msg; draw(); window.setTimeout(() => { if (flash === msg) { flash = ''; draw(); } }, ms); }
 function cycleLang() { cfg.lang = LCYCLE[(LCYCLE.indexOf(cfg.lang) + 1) % LCYCLE.length]; save(); draw(); }
 
 async function toggle() {
-  if (state === 'busy') return;
+  if (state === 'busy' || state === 'start') return;
   if (state === 'idle') {
     if (!cfg.accs.some(x => x.on)) { say('⚠ ' + t('Не добавлен ни один аккаунт (⚙ → Диктовка)'), 8000); return; }
     if (cfg.focusStart) deps.focus();
+    state = 'start'; draw(); // instant feedback: opening the microphone takes a moment
     try { await startRec(); state = 'rec'; flash = ''; tick = window.setInterval(draw, 500); draw(); if (holdReleased && cfg.hkMode === 'hold') { holdReleased = false; void toggle(); } }
     catch (e) { state = 'idle'; say('⚠ ' + t('нет доступа к микрофону') + ': ' + String((e as Error)?.message ?? e), 6000); }
     return;
@@ -307,15 +330,23 @@ export function mountSttSettings(host: HTMLElement) {
       const del = el('button', 'btn', '✕'); del.title = t('Удалить аккаунт'); del.onclick = () => { void invoke('db_cred_del', { id: 'stt-' + a.id }); cfg.accs = cfg.accs.filter(x => x !== a); save(); draw2(); };
       top.append(on, el('b', '', PROVS[a.prov].name), name, del);
       const g = el('div', 'grid2');
-      const dl = el('datalist'); dl.id = 'sttm-' + a.id; for (const m of PROVS[a.prov].models) { const o = el('option'); o.value = m; dl.append(o); }
-      const model = el('input', 'field mono'); model.value = a.model; model.setAttribute('list', dl.id); model.oninput = () => { a.model = model.value.trim(); save(); };
+      const presets = PROVS[a.prov].models;
+      const model = el('input', 'field mono'); model.value = a.model; model.oninput = () => { a.model = model.value.trim(); save(); };
+      const sel = el('select', 'field mono');
+      for (const m of presets) { const o = el('option'); o.value = m; o.textContent = m + (MNOTE[m] ? ' — ' + t(MNOTE[m]) : ''); sel.append(o); }
+      { const o = el('option'); o.value = '__other'; o.textContent = t('Другая модель…'); sel.append(o); }
+      const mbox = el('div'); mbox.style.cssText = 'display:flex;flex-direction:column;gap:4px;min-width:0';
+      const syncModel = () => { const inList = presets.includes(a.model); sel.value = inList ? a.model : '__other'; model.hidden = inList && presets.length > 0; model.value = a.model; };
+      sel.onchange = () => { if (sel.value === '__other') { model.hidden = false; model.focus(); } else { a.model = sel.value; save(); syncModel(); } };
+      if (presets.length) mbox.append(sel);
+      mbox.append(model); syncModel();
       const key = el('input', 'field mono'); key.type = 'password'; key.autocomplete = 'off'; key.placeholder = a.prov === 'custom' ? t('ключ (если нужен)') : t('API-ключ');
       void invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }).then(h => { if (h) key.placeholder = '•••••••• ' + t('сохранён'); });
       key.onchange = () => { void invoke('db_cred_set', { id: 'stt-' + a.id, secret: key.value.trim() }).then(() => { key.value = ''; key.placeholder = '•••••••• ' + t('сохранён'); cool.delete(a.id); }).catch(e => { key.placeholder = tErr(e); }); };
-      g.append(lab(t('Модель'), model), lab(t('Ключ'), key), dl);
+      g.append(lab(t('Модель'), mbox), lab(t('Ключ'), key));
       if (a.prov === 'gemini') {
         const fb = el('button', 'btn', t('Подобрать актуальную модель')); fb.style.alignSelf = 'flex-start';
-        fb.onclick = async () => { fb.disabled = true; try { a.model = await pickGeminiModel(a, await keyOf(a)); save(); model.value = a.model; setMsg(a, '✓ ' + t('модель') + ': ' + a.model); } catch (e) { setMsg(a, '✗ ' + String((e as Error)?.message ?? e).slice(0, 120)); } fb.disabled = false; };
+        fb.onclick = async () => { fb.disabled = true; try { a.model = await pickGeminiModel(a, await keyOf(a)); save(); syncModel(); setMsg(a, '✓ ' + t('модель') + ': ' + a.model); } catch (e) { setMsg(a, '✗ ' + String((e as Error)?.message ?? e).slice(0, 120)); } fb.disabled = false; };
         card.append(fb);
       }
       card.prepend(top, g);

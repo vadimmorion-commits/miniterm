@@ -99,10 +99,11 @@
       <div class="mbody" id="tab-appearance">
         <div>
           <span class="lbl2">Тема оформления (UI и терминал)</span>
-          <div class="grid3" id="themeCards"></div>
+          <div id="themeCards"></div>
         </div>
         <label title="Русский / Українська / English — по умолчанию язык Windows"><span class="lbl2">Язык интерфейса</span><select id="langSel" class="field"></select><span class="dimtxt" id="langNote" hidden>Язык изменится после перезапуска MiniTerm.</span></label>
-        <label><span class="lbl2">Шрифт терминала</span><select id="fontSel" class="field"></select></label>
+        <label><span class="lbl2">Шрифт терминала</span><select id="fontSel" class="field"></select><span class="dimtxt" id="fontNote"></span></label>
+        <label title="Шрифт кнопок, списков и меню. У всех есть кириллица и похожие размеры, поэтому вёрстка не ломается"><span class="lbl2">Шрифт интерфейса</span><select id="uiFontSel" class="field"></select></label>
         <label><span class="lbl2">После перезапуска вернуть разговоры агентов (claude, mlai, …)</span><select id="resumeSel" class="field"><option value="ask">Спрашивать</option><option value="auto">Возвращать сами</option><option value="off">Не возвращать</option></select></label>
         <label class="icb" title="Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите"><input type="checkbox" id="glOn"><span>Ускоренная отрисовка (WebGL)</span></label>
         <label class="icb" title="Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется)."><input type="checkbox" id="csOn"><span>Копировать при выделении</span></label>
