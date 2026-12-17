@@ -1356,9 +1356,20 @@ let appChannel = '';
 const $updBtn = document.getElementById('btnUpd') as HTMLButtonElement;
 const $updStatus = document.getElementById('updStatus')!;
 let pendingUpd: UpdInfo | null = null;
+/** Release notes may carry several languages: `<!--lang:ru--> … <!--lang:uk--> … <!--lang:en--> …`; show the UI language. */
+function notesForLang(body: string): string {
+  const parts = body.split(/<!--\s*lang:(\w+)\s*-->/);
+  let txt = body;
+  if (parts.length > 2) {
+    const m: Record<string, string> = {};
+    for (let i = 1; i + 1 < parts.length; i += 2) m[parts[i]] = parts[i + 1];
+    txt = m[lang] ?? m.en ?? m.ru ?? parts[0];
+  }
+  return txt.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').trim();
+}
 async function offerUpdate(u: UpdInfo) {
   if (!u.asset_url) { $updStatus.textContent = t('v{v}: в релизе нет exe-файла', { v: u.latest }); return; }
-  const notes = u.notes.trim().slice(0, 500);
+  const notes = notesForLang(u.notes).slice(0, 700);
   const ok = await confirmDialog(t('Обновить до {v}?', { v: u.latest }),
     t('Сейчас v{cur}. Приложение закроется, скачает обновление с GitHub и запустится само.', { cur: u.current }) + (notes ? '\n\n' + notes : ''), t('Обновить и перезапустить'));
   if (!ok) return;

@@ -59,6 +59,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.1', date: '17.12.2026', items: [
+      'Журнал обновления update.log (в папке данных приложения): каждый шаг проверки, скачивания и подмены, а также работа фонового помощника — для разбора неудачных обновлений.',
+      'Заметки об обновлении показываются на языке интерфейса.',
+    ] },
     { v: '0.7.0', date: '16–17.12.2026', items: [
       'Обновление: подмена exe теперь делается сразу при нажатии «Обновить», так что новая версия запускается, даже если фоновый помощник не сработал.',
       'Диктовка: кнопка микрофона, провайдеры Groq / OpenAI / Mistral / Gemini / свой сервер, несколько аккаунтов с ротацией, словарь и замены, выбор и проверка микрофона, настраиваемые клавиши.',
@@ -151,6 +155,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.1', date: '17.12.2026', items: [
+      'Журнал оновлення update.log (у папці даних застосунку): кожен крок перевірки, завантаження та підміни, а також робота фонового помічника — для розбору невдалих оновлень.',
+      'Нотатки про оновлення показуються мовою інтерфейсу.',
+    ] },
     { v: '0.7.0', date: '16–17.12.2026', items: [
       'Оновлення: підміна exe тепер робиться одразу після натискання «Оновити», тож нова версія запускається, навіть якщо фоновий помічник не спрацював.',
       'Диктування: кнопка мікрофона, провайдери Groq / OpenAI / Mistral / Gemini / власний сервер, кілька акаунтів з ротацією, словник і заміни, вибір і перевірка мікрофона, клавіші, що налаштовуються.',
@@ -243,6 +251,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.1', date: '2026-12-17', items: [
+      'Update log update.log (in the app data folder): every step of the check, download and swap plus the background helper, for diagnosing failed updates.',
+      'Release notes in the update dialog are shown in the interface language.',
+    ] },
     { v: '0.7.0', date: '2026-12-16 – 12-17', items: [
       'Update: the exe swap now happens immediately when you click Update, so the new version starts even if the background helper fails.',
       'Dictation: a microphone button, Groq / OpenAI / Mistral / Gemini / own-server providers, several accounts with rotation, vocabulary and replacements, microphone choice and test, configurable keys.',

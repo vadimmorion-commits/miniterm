@@ -42,6 +42,24 @@ fn epoch_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
+/// Update log (`update.log` next to hang.log): every step of check/download/swap/helper, for diagnosing failed updates.
+fn ulog_path() -> Option<std::path::PathBuf> {
+    HANG_LOG.get().map(|p| p.with_file_name("update.log"))
+}
+fn ulog(msg: &str) {
+    use std::io::Write;
+    let Some(p) = ulog_path() else { return };
+    if std::fs::metadata(&p).map(|m| m.len() > 500_000).unwrap_or(false) {
+        let _ = std::fs::rename(&p, p.with_file_name("update.old.log"));
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (d, s) = (secs / 86400, secs % 86400);
+    let line = format!("[day {} {:02}:{:02}:{:02} UTC] pid {} {}\n", d, s / 3600, s / 60 % 60, s % 60, std::process::id(), msg);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 fn hlog(msg: &str) {
     use std::io::Write;
     let Some(p) = HANG_LOG.get() else { return };
@@ -1426,7 +1444,12 @@ fn do_check_update(current: String) -> Result<UpdInfo, String> {
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<UpdInfo, String> {
     let cur = app.package_info().version.to_string();
-    tauri::async_runtime::spawn_blocking(move || do_check_update(cur)).await.map_err(|e| e.to_string())?
+    let r = tauri::async_runtime::spawn_blocking(move || do_check_update(cur)).await.map_err(|e| e.to_string())?;
+    match &r {
+        Ok(i) => ulog(&format!("check: current {} latest {} newer {} asset {}", i.current, i.latest, i.newer, !i.asset_url.is_empty())),
+        Err(e) => ulog(&format!("check failed: {e}")),
+    }
+    r
 }
 
 /// Downloads the new exe next to the current one and starts a detached helper that waits for this
@@ -1437,6 +1460,7 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let new = exe.with_file_name("miniterm.update.exe");
     let old = exe.with_file_name("miniterm.exe.old");
+    ulog(&format!("apply: exe {} url {}", exe.display(), asset_url));
     {
         let mut resp = ureq::get(&asset_url)
             .header("User-Agent", "MiniTerm-updater")
@@ -1450,26 +1474,32 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
         std::io::copy(&mut rd, &mut f).map_err(|e| format!("ошибка загрузки: {e}"))?;
     }
     let ok = std::fs::read(&new).map(|b| b.len() > 1_000_000 && b.starts_with(b"MZ")).unwrap_or(false);
+    ulog(&format!("downloaded: {} bytes, valid exe {}", std::fs::metadata(&new).map(|m| m.len()).unwrap_or(0), ok));
     if !ok {
         let _ = std::fs::remove_file(&new);
         return Err("скачанный файл не похож на exe".into());
     }
     // Windows lets a running exe be renamed, so the swap is done right here, synchronously: even if the
     // helper below never runs, the next manual start already launches the new version.
-    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::remove_file(&old) { ulog(&format!("remove old: {e}")); }
     if let Err(e) = std::fs::rename(&exe, &old) {
+        ulog(&format!("rename exe->old FAILED: {e}"));
         let _ = std::fs::remove_file(&new);
         return Err(format!("не удалось переименовать текущий exe: {e}"));
     }
     if let Err(e) = std::fs::rename(&new, &exe) {
+        ulog(&format!("rename new->exe FAILED: {e}; rolling back"));
         let _ = std::fs::rename(&old, &exe);
         return Err(format!("не удалось поставить новый exe: {e}"));
     }
+    ulog("swap done (exe renamed in place); starting helper");
     let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
+    let lg = ulog_path().map(|p| q(&p)).unwrap_or_default();
     let script = format!(
-        "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 60; Start-Sleep -Milliseconds 500; \
-         Start-Process -FilePath '{exe}'",
-        pid = std::process::id(), exe = q(&exe)
+        "$ErrorActionPreference='Continue'; function L($m){{ if('{lg}'){{ Add-Content -LiteralPath '{lg}' -Value (\"[helper] \"+$m) }} }}; \
+         L 'started, waiting for pid {pid}'; try {{ Wait-Process -Id {pid} -Timeout 60 }} catch {{ L ('wait: '+$_) }}; \
+         Start-Sleep -Milliseconds 500; L 'starting new exe'; try {{ Start-Process -FilePath '{exe}'; L 'started' }} catch {{ L ('start failed: '+$_) }}",
+        pid = std::process::id(), exe = q(&exe), lg = lg
     );
     #[cfg(windows)]
     {
@@ -1481,8 +1511,15 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
                 .spawn()
         };
         // CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB; fall back if the job forbids breakaway
-        if mk(0x0800_0008 | 0x0100_0000).is_err() {
-            let _ = mk(0x0800_0008);
+        match mk(0x0800_0008 | 0x0100_0000) {
+            Ok(c) => ulog(&format!("helper spawned (breakaway) pid {}", c.id())),
+            Err(e) => {
+                ulog(&format!("helper spawn with breakaway failed: {e}; retrying without"));
+                match mk(0x0800_0008) {
+                    Ok(c) => ulog(&format!("helper spawned pid {}", c.id())),
+                    Err(e) => ulog(&format!("helper spawn FAILED: {e}")),
+                }
+            }
         }
     }
     Ok(())
@@ -1531,6 +1568,13 @@ fn main() {
         .manage(db::Dbs::default())
         .setup(|app| {
             if let Ok(p) = store_path(app.handle(), "hang.log") { let _ = HANG_LOG.set(p); }
+            ulog(&format!("startup: v{} exe {}", app.package_info().version, std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+            if let Ok(e) = std::env::current_exe() {
+                for n in ["miniterm.update.exe", "miniterm.exe.old"] {
+                    let f = e.with_file_name(n);
+                    if f.exists() { ulog(&format!("  leftover: {n} {} bytes", std::fs::metadata(&f).map(|m| m.len()).unwrap_or(0))); }
+                }
+            }
             start_watchdog(app.handle().clone());
             Ok(())
         })
