@@ -7,6 +7,8 @@ export const D: Dict = {
   'Поиск': { uk: 'Пошук', en: 'Find' },
   'Поиск папок и файлов…': { uk: 'Пошук папок і файлів…', en: 'Search folders and files…' },
   'Группировка': { uk: 'Групування', en: 'Grouping' },
+  'Скрытые файлы и папки': { uk: 'Приховані файли та папки', en: 'Hidden files and folders' },
+  'Размеры папок': { uk: 'Розміри папок', en: 'Folder sizes' },
   'Без группировки': { uk: 'Без групування', en: 'No grouping' },
   'По типу': { uk: 'За типом', en: 'By type' },
   'По расширению': { uk: 'За розширенням', en: 'By extension' },

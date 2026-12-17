@@ -6,6 +6,7 @@ import { D as dTools } from './i18n/tools';
 import { D as dStatic } from './i18n/static';
 import { D as dBackend } from './i18n/backend';
 import { D as dExplorer } from './i18n/explorer';
+import { D as dStt } from './i18n/stt';
 
 export type Lang = 'ru' | 'uk' | 'en';
 export type Dict = Record<string, { uk: string; en: string }>;
@@ -27,7 +28,7 @@ export const isExplicit = (): boolean => { try { return isLang(localStorage.getI
 export function setLang(l: Lang) { lang = l; try { localStorage.setItem(KEY, l); } catch { /* ignore */ } document.documentElement.lang = l; }
 document.documentElement.lang = lang;
 
-const DICT: Dict = { ...dMain, ...dDb, ...dHttp, ...dTools, ...dStatic, ...dBackend, ...dExplorer };
+const DICT: Dict = { ...dMain, ...dDb, ...dHttp, ...dTools, ...dStatic, ...dBackend, ...dExplorer, ...dStt };
 
 /** A plugin brings its own translations (key = the Russian text). */
 export function addStrings(d: Dict) { Object.assign(DICT, d); }

@@ -392,6 +392,7 @@ struct EntryMeta {
     size: u64,
     created: i64,
     modified: i64,
+    hidden: bool,
 }
 
 fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
@@ -412,10 +413,41 @@ fn list_dir_meta(path: String) -> Result<Vec<EntryMeta>, String> {
                 size: m.as_ref().map(|m| m.len()).unwrap_or(0),
                 created: m.as_ref().map(|m| ms(m.created())).unwrap_or(0),
                 modified: m.as_ref().map(|m| ms(m.modified())).unwrap_or(0),
+                hidden: {
+                    use std::os::windows::fs::MetadataExt;
+                    // FILE_ATTRIBUTE_HIDDEN (0x2) or a dotfile
+                    m.as_ref().map(|m| m.file_attributes() & 0x2 != 0).unwrap_or(false) || e.file_name().to_string_lossy().starts_with('.')
+                },
             }
         })
         .collect();
     Ok(out)
+}
+
+/// Total size of a folder (recursive; symlinks / junctions are not followed).
+#[tauri::command]
+async fn dir_size(path: String) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut total = 0u64;
+        let mut stack = vec![PathBuf::from(path)];
+        while let Some(d) = stack.pop() {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_symlink() {
+                    continue;
+                }
+                if ft.is_dir() {
+                    stack.push(e.path());
+                } else if let Ok(m) = e.metadata() {
+                    total += m.len();
+                }
+            }
+        }
+        total
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// A free name in `dir`: "a.txt" -> "a (2).txt" -> "a (3).txt" (nothing is ever overwritten).
@@ -872,6 +904,73 @@ async fn http_request(req: HttpReq) -> Result<HttpResp, String> {
     tauri::async_runtime::spawn_blocking(move || do_request(req))
         .await
         .map_err(|e| e.to_string())?
+}
+
+// ---------------- speech recognition: multipart upload of a recorded WAV (OpenAI-compatible /audio/transcriptions) ----------------
+fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' => continue,
+            _ => return Err("bad base64".into()),
+        } as u32;
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+            acc &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
+}
+
+#[derive(serde::Deserialize)]
+struct SttReq {
+    url: String,
+    headers: Vec<(String, String)>,
+    fields: Vec<(String, String)>,
+    audio_b64: String,
+    file_name: String,
+    timeout_s: u64,
+}
+
+#[tauri::command]
+async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<(u16, String), String> {
+        use ureq::{http, Agent};
+        let audio = b64_decode(&req.audio_b64)?;
+        let boundary = format!("----miniterm{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        let mut body: Vec<u8> = Vec::with_capacity(audio.len() + 1024);
+        for (k, v) in &req.fields {
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
+        }
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", req.file_name).as_bytes());
+        body.extend_from_slice(&audio);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+        let agent: Agent = Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(std::time::Duration::from_secs(req.timeout_s.max(1))))
+            .build()
+            .into();
+        let mut b = http::Request::builder().method("POST").uri(req.url.as_str()).header("Content-Type", format!("multipart/form-data; boundary={boundary}"));
+        for (k, v) in &req.headers {
+            b = b.header(k.as_str(), v.as_str());
+        }
+        let request = b.body(body).map_err(|e| e.to_string())?;
+        let mut resp = agent.run(request).map_err(|e| e.to_string())?;
+        let status = resp.status().as_u16();
+        let text = resp.body_mut().with_config().limit(5 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
+        Ok((status, text))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn store_path(app: &AppHandle, name: &str) -> Result<std::path::PathBuf, String> {
@@ -1355,21 +1454,36 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
         let _ = std::fs::remove_file(&new);
         return Err("скачанный файл не похож на exe".into());
     }
+    // Windows lets a running exe be renamed, so the swap is done right here, synchronously: even if the
+    // helper below never runs, the next manual start already launches the new version.
+    let _ = std::fs::remove_file(&old);
+    if let Err(e) = std::fs::rename(&exe, &old) {
+        let _ = std::fs::remove_file(&new);
+        return Err(format!("не удалось переименовать текущий exe: {e}"));
+    }
+    if let Err(e) = std::fs::rename(&new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        return Err(format!("не удалось поставить новый exe: {e}"));
+    }
     let q = |p: &Path| p.to_string_lossy().replace('\'', "''");
     let script = format!(
-        "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 60; Start-Sleep -Milliseconds 400; \
-         Remove-Item -LiteralPath '{old}' -Force; Move-Item -LiteralPath '{exe}' -Destination '{old}' -Force; \
-         Move-Item -LiteralPath '{new}' -Destination '{exe}' -Force; Start-Process -FilePath '{exe}'",
-        pid = std::process::id(), old = q(&old), exe = q(&exe), new = q(&new)
+        "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id {pid} -Timeout 60; Start-Sleep -Milliseconds 500; \
+         Start-Process -FilePath '{exe}'",
+        pid = std::process::id(), exe = q(&exe)
     );
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
-            .creation_flags(0x0800_0008) // CREATE_NO_WINDOW | DETACHED_PROCESS
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let mk = |flags: u32| {
+            std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
+                .creation_flags(flags)
+                .spawn()
+        };
+        // CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB; fall back if the job forbids breakaway
+        if mk(0x0800_0008 | 0x0100_0000).is_err() {
+            let _ = mk(0x0800_0008);
+        }
     }
     Ok(())
 }
@@ -1420,7 +1534,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

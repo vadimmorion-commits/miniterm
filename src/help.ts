@@ -30,6 +30,8 @@ const RU: Pack = {
       'В дереве проводника: клик — открыть, двойной клик — `cd` в папку или вставка пути.',
     ] },
     { h: 'Проводник', items: [
+      'Сортировка как в Windows: по названию, типу и расширению папки идут первыми; по дате и размеру папки смешиваются с файлами. Первый клик по «Размер», «Создан», «Изменён» сортирует от большего и нового к меньшему — так последний скачанный файл сразу наверху.',
+      'Поиск набором: просто печатайте начало названия в списке (работает и при неправильной раскладке); повтор той же буквы переходит к следующему названию на неё. Группировка, «Скрытые файлы и папки» (по умолчанию показаны) и «Размеры папок» (по умолчанию выключены, считаются в фоне) — в меню «Колонки».',
       'Два режима: дерево и таблица (кнопка в шапке панели). В таблице — колонки «Название» (всегда), «Расширение», «Тип», «Размер», «Создан», «Изменён»: правый клик по заголовку включает и убирает колонки; клик по заголовку — сортировка, список «Группировка» — по типу или расширению.',
       'Выделение: клик, `Ctrl`+клик, `Shift`+клик и `Shift`+стрелки, `Ctrl+A`. Операции над группой: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` — переименовать, `F7` или `Ctrl+Shift+N` — новая папка, `Del` — в корзину, `Shift+Del` — удалить насовсем (с подтверждением).',
       'Переходы: `Enter` — открыть, `Backspace` или `Alt+↑` — на уровень вверх, `Alt+←` / `Alt+→` — назад и вперёд; `F4`, `Ctrl+L` или `Alt+D` — строка пути, в неё можно вставить путь к папке или файлу и нажать `Enter`. `F3` или `Ctrl+F` — фильтр по названию.',
@@ -42,8 +44,10 @@ const RU: Pack = {
       'JSON, сравнение JSON, Parquet, Unix-время, HTTP-клиент, просмотр баз данных (SQLite и PostgreSQL), внешние плагины из папки `plugins`.',
       'Ширину панели можно тянуть за левый край; кнопка «на всю рабочую область» разворачивает её поверх терминала.',
     ] },
-    { h: 'Кнопка клавиши в шапке', items: [
-      'Нажимает за вас клавишу (например `F8` для программы распознавания речи). Включение, клавиши и режим (зажать/отпустить или одно нажатие) — в ⚙.',
+    { h: 'Диктовка (голосовой ввод)', items: [
+      'Кнопка микрофона в шапке (`Ctrl+Alt+D`, клавишу можно поменять): клик — запись, второй клик — текст вставится в терминал. Метка языка на кнопке (`Ctrl+Alt+L`) переключает UK / RU / EN / AUTO. Esc отменяет запись.',
+      'Аккаунты Groq, OpenAI, Mistral, Google Gemini или свой сервер добавляются в ⚙ → «Диктовка»; можно несколько аккаунтов одного провайдера, они чередуются или подменяют друг друга при лимите. Ключи хранятся в диспетчере учётных данных Windows. Там же словарь, замены и проверка микрофона.',
+      'Можно пользоваться и внешней программой распознавания речи (у неё своя горячая клавиша — MiniTerm ей не мешает) или локальной моделью, подключив её как «Свой сервер».',
     ] },
     { h: 'Настройки (⚙)', items: [
       'Тема, язык (по умолчанию как в Windows; меняется после перезапуска), шрифт, размер, межстрочный интервал, курсор, плотность.',
@@ -55,6 +59,13 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.0', date: '16–17.12.2026', items: [
+      'Обновление: подмена exe теперь делается сразу при нажатии «Обновить», так что новая версия запускается, даже если фоновый помощник не сработал.',
+      'Диктовка: кнопка микрофона, провайдеры Groq / OpenAI / Mistral / Gemini / свой сервер, несколько аккаунтов с ротацией, словарь и замены, выбор и проверка микрофона, настраиваемые клавиши.',
+      'Проводник: сортировка как в Windows, поиск набором с переключением по повторной букве, скрытые файлы и размеры папок (настройки в меню «Колонки»), исправлено наезжание панели инструментов на заголовки.',
+      'Убрана кнопка клавиши в шапке (F8): вместо неё встроенная диктовка; внешнюю программу распознавания можно использовать как раньше, у неё своя клавиша.',
+      'Справка: разделы сворачиваются, вверху мини-навигатор по разделам.',
+    ] },
     { v: '0.6.0', date: '15–16.12.2026', items: [
       'Проводник: режим таблицы с колонками, сортировкой и группировкой; копирование, перенос, переименование, удаление в корзину, групповые операции, горячие клавиши как в Windows.',
       'Одна или две панели с регулируемой границей; просмотр текста, csv, Excel и изображений; перетаскивание файлов мышью; строка пути, куда можно вставить путь.',
@@ -111,6 +122,8 @@ const UK: Pack = {
       'У дереві провідника: клік — відкрити, подвійний клік — `cd` у теку або вставлення шляху.',
     ] },
     { h: 'Провідник', items: [
+      'Сортування як у Windows: за назвою, типом і розширенням папки йдуть першими; за датою і розміром папки змішуються з файлами. Перший клік по «Розмір», «Створено», «Змінено» сортує від більшого й новішого до меншого — так останній завантажений файл одразу вгорі.',
+      'Пошук набором: просто друкуйте початок назви в списку (працює і при неправильній розкладці); повтор тієї ж літери переходить до наступної назви на неї. Групування, «Приховані файли та папки» (за замовчуванням показані) і «Розміри папок» (за замовчуванням вимкнені, рахуються у фоні) — в меню «Колонки».',
       'Два режими: дерево і таблиця (кнопка в шапці панелі). У таблиці — колонки «Назва» (завжди), «Розширення», «Тип», «Розмір», «Створено», «Змінено»: правий клік по заголовку вмикає й вимикає колонки; клік по заголовку — сортування, список «Групування» — за типом або розширенням.',
       'Виділення: клік, `Ctrl`+клік, `Shift`+клік і `Shift`+стрілки, `Ctrl+A`. Операції над групою: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` — перейменувати, `F7` або `Ctrl+Shift+N` — нова тека, `Del` — у кошик, `Shift+Del` — видалити назавжди (з підтвердженням).',
       'Переходи: `Enter` — відкрити, `Backspace` або `Alt+↑` — на рівень вгору, `Alt+←` / `Alt+→` — назад і вперед; `F4`, `Ctrl+L` або `Alt+D` — рядок шляху, у нього можна вставити шлях до теки чи файлу й натиснути `Enter`. `F3` або `Ctrl+F` — фільтр за назвою.',
@@ -123,8 +136,10 @@ const UK: Pack = {
       'JSON, порівняння JSON, Parquet, Unix-час, HTTP-клієнт, перегляд баз даних (SQLite і PostgreSQL), зовнішні плагіни з теки `plugins`.',
       'Ширину панелі можна тягнути за лівий край; кнопка «на всю робочу область» розгортає її поверх терміналу.',
     ] },
-    { h: 'Кнопка клавіші в шапці', items: [
-      'Натискає за вас клавішу (наприклад `F8` для програми розпізнавання мовлення). Увімкнення, клавіші та режим (затиснути/відпустити або одне натискання) — у ⚙.',
+    { h: 'Диктування (голосовий ввід)', items: [
+      'Кнопка мікрофона в шапці (`Ctrl+Alt+D`, клавішу можна змінити): клік — запис, другий клік — текст вставиться в термінал. Мітка мови на кнопці (`Ctrl+Alt+L`) перемикає UK / RU / EN / AUTO. Esc скасовує запис.',
+      'Акаунти Groq, OpenAI, Mistral, Google Gemini або власний сервер додаються в ⚙ → «Диктування»; можна кілька акаунтів одного провайдера, вони чергуються або підміняють один одного при ліміті. Ключі зберігаються в диспетчері облікових даних Windows. Там само словник, заміни та перевірка мікрофона.',
+      'Можна користуватися і зовнішньою програмою розпізнавання мовлення (вона має власну гарячу клавішу — MiniTerm їй не заважає) або локальною моделлю, підключивши її як «Власний сервер».',
     ] },
     { h: 'Налаштування (⚙)', items: [
       'Тема, мова (за замовчуванням як у Windows; змінюється після перезапуску), шрифт, розмір, міжрядковий інтервал, курсор, щільність.',
@@ -136,6 +151,13 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.0', date: '16–17.12.2026', items: [
+      'Оновлення: підміна exe тепер робиться одразу після натискання «Оновити», тож нова версія запускається, навіть якщо фоновий помічник не спрацював.',
+      'Диктування: кнопка мікрофона, провайдери Groq / OpenAI / Mistral / Gemini / власний сервер, кілька акаунтів з ротацією, словник і заміни, вибір і перевірка мікрофона, клавіші, що налаштовуються.',
+      'Провідник: сортування як у Windows, пошук набором з перемиканням по повторній літері, приховані файли та розміри папок (налаштування в меню «Колонки»), виправлено накладання панелі інструментів на заголовки.',
+      'Прибрано кнопку клавіші в шапці (F8): замість неї вбудоване диктування; зовнішню програму розпізнавання можна використовувати як раніше, вона має власну клавішу.',
+      'Довідка: розділи згортаються, угорі міні-навігатор по розділах.',
+    ] },
     { v: '0.6.0', date: '15–16.12.2026', items: [
       'Провідник: режим таблиці з колонками, сортуванням і групуванням; копіювання, перенесення, перейменування, видалення в кошик, групові операції, гарячі клавіші як у Windows.',
       'Одна або дві панелі з регульованою межею; перегляд тексту, csv, Excel і зображень; перетягування файлів мишею; рядок шляху, куди можна вставити шлях.',
@@ -192,6 +214,8 @@ const EN: Pack = {
       'Explorer tree: click to open, double-click to `cd` into a folder or insert a path.',
     ] },
     { h: 'Explorer', items: [
+      'Windows-style sorting: by name, type and extension the folders come first; by date and size folders mix in with files. The first click on "Size", "Created", "Modified" sorts from largest / newest, so the latest download is at the top.',
+      'Type-ahead: just type the start of a name in the list (works with the wrong keyboard layout too); repeating the same letter jumps to the next name with it. Grouping, "Hidden files and folders" (shown by default) and "Folder sizes" (off by default, computed in the background) are in the "Columns" menu.',
       'Two modes: tree and table (button in the panel header). The table has "Name" (always), "Extension", "Type", "Size", "Created" and "Modified" columns: right-click the header to show or hide columns; click a header to sort; the "Grouping" list groups by type or extension.',
       'Selection: click, `Ctrl`+click, `Shift`+click and `Shift`+arrows, `Ctrl+A`. Group operations: `Ctrl+C` / `Ctrl+X` / `Ctrl+V`, `F2` rename, `F7` or `Ctrl+Shift+N` new folder, `Del` to the Recycle Bin, `Shift+Del` delete permanently (asks first).',
       'Navigation: `Enter` open, `Backspace` or `Alt+↑` up one level, `Alt+←` / `Alt+→` back and forward; `F4`, `Ctrl+L` or `Alt+D` focus the path field, where you can paste a folder or file path and press `Enter`. `F3` or `Ctrl+F` filters by name.',
@@ -204,8 +228,10 @@ const EN: Pack = {
       'JSON, JSON diff, Parquet, Unix time, HTTP client, database viewer (SQLite and PostgreSQL), external plugins from the `plugins` folder.',
       'Drag the left edge to resize the panel; the "full work area" button expands it over the terminal.',
     ] },
-    { h: 'Key button in the header', items: [
-      'Presses a key for you (e.g. `F8` for a speech-recognition program). Enabling, keys and mode (hold/release or single press) are in ⚙.',
+    { h: 'Dictation (voice input)', items: [
+      'Microphone button in the header (`Ctrl+Alt+D`, the key can be changed): click to record, click again to insert the text into the terminal. The language tag on the button (`Ctrl+Alt+L`) switches UK / RU / EN / AUTO. Esc cancels the recording.',
+      'Add Groq, OpenAI, Mistral, Google Gemini or your own server accounts in ⚙ → "Dictation"; several accounts of one provider rotate or cover for each other on a limit. Keys are kept in the Windows Credential Manager. Vocabulary, replacements and a microphone test are there too.',
+      'You can also use an external speech-recognition program (it has its own hotkey, MiniTerm does not interfere) or a local model connected as "Own server".',
     ] },
     { h: 'Settings (⚙)', items: [
       'Theme, language (follows Windows by default; applies after a restart), font, size, line height, cursor, density.',
@@ -217,6 +243,13 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.0', date: '2026-12-16 – 12-17', items: [
+      'Update: the exe swap now happens immediately when you click Update, so the new version starts even if the background helper fails.',
+      'Dictation: a microphone button, Groq / OpenAI / Mistral / Gemini / own-server providers, several accounts with rotation, vocabulary and replacements, microphone choice and test, configurable keys.',
+      'Explorer: Windows-style sorting, type-ahead that cycles on a repeated letter, hidden files and folder sizes (settings in the "Columns" menu), the toolbar no longer overlaps the column headers.',
+      'The header key button (F8) is gone: built-in dictation replaces it; an external speech-recognition program can still be used as before, with its own hotkey.',
+      'Help: sections collapse, with a mini navigator at the top.',
+    ] },
     { v: '0.6.0', date: '2026-12-15 – 12-16', items: [
       'Explorer: table mode with columns, sorting and grouping; copy, move, rename, delete to the Recycle Bin, group operations, Windows-style hotkeys.',
       'One or two panels with an adjustable border; preview of text, csv, Excel and images; mouse drag and drop; a path field where a path can be pasted.',
@@ -268,11 +301,22 @@ export function initHelp(opts: { version: () => string; onClose: () => void }) {
   const pack = PACKS[lang] ?? RU;
   const guide = document.getElementById('help-guide')!;
   const rel = document.getElementById('help-rel')!;
-  for (const s of pack.guide) {
-    const sec = document.createElement('div');
-    const h = document.createElement('div'); h.className = 'ksec'; h.textContent = s.h;
-    sec.append(h, list(s.items)); guide.append(sec);
-  }
+  const nav = document.createElement('div'); nav.className = 'hnav';
+  const secs: HTMLDetailsElement[] = [];
+  const body = document.createElement('div'); body.className = 'hbody';
+  pack.guide.forEach((s, i) => {
+    const sec = document.createElement('details'); sec.className = 'hsec'; sec.open = i === 0;
+    const h = document.createElement('summary'); h.className = 'ksec'; h.textContent = s.h;
+    sec.append(h, list(s.items)); body.append(sec); secs.push(sec);
+    const chip = document.createElement('button'); chip.className = 'hchip'; chip.textContent = s.h.replace(/\s*\(.*\)$/, '');
+    chip.title = s.h;
+    chip.onclick = () => { secs.forEach(x => { x.open = x === sec; }); sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    nav.append(chip);
+  });
+  const all = document.createElement('button'); all.className = 'hchip all'; all.textContent = t('Развернуть всё');
+  all.onclick = () => { const open = secs.some(x => !x.open); secs.forEach(x => { x.open = open; }); all.textContent = open ? t('Свернуть всё') : t('Развернуть всё'); };
+  nav.append(all);
+  guide.append(nav, body);
   const ver = document.createElement('div'); ver.className = 'dimtxt'; ver.id = 'help-ver';
   rel.append(ver);
   for (const r of pack.rel) {

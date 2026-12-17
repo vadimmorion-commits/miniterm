@@ -23,10 +23,11 @@ import { favs, loadFavs, saveFavs, findFav, folderNames, upsertFav, removeFav, D
 import { plugins, type PluginApi, type PluginHandle } from './plugins';
 import { loadExternalPlugins } from './plugins/external';
 import { h as domH, btn as domBtn } from './plugins/dom';
+import { initStt, mountSttSettings } from './stt';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, hotkeyOn: true, hotkey: 'F8', hotkeyMode: 'hold', debug: true, theme: 'dark' as ThemeId,
+const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: true, theme: 'dark' as ThemeId,
   fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
@@ -36,19 +37,6 @@ if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'comp
 document.documentElement.dataset.density = ui.density;
 hydrateIcons();
 translateDom(document.body);
-// ---------- hotkey button (presses a real key for external tools, e.g. a speech-recognition hotkey) ----------
-let keyHeld = false;
-let keySwallowUntil = 0;
-const parseCombo = (s: string): string[] | null => {
-  const k = s.split('+').map(x => x.trim()).filter(Boolean);
-  return k.length >= 1 && k.length <= 4 ? k : null;
-};
-/** Our own synthetic key must not reach the shell (F8 would start history search there). */
-function isOwnKey(e: KeyboardEvent): boolean {
-  if (!keyHeld && Date.now() > keySwallowUntil) return false;
-  const norm = (x: string) => { const l = x.toLowerCase(); return l === 'ctrl' ? 'control' : l === 'esc' ? 'escape' : l === 'win' ? 'meta' : l; };
-  return (parseCombo(ui.hotkey) ?? []).some(k => norm(k) === norm(e.key));
-}
 function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
 
 // ---------- model ----------
@@ -460,7 +448,6 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   }, true);
 
   term.attachCustomKeyEventHandler(e => {
-    if (isOwnKey(e)) return false;
     // Shift+Enter = newline in chat TUIs (Claude Code expects ESC+CR); plain xterm would send a bare CR (= submit)
     if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey) {
       if (e.type === 'keydown') { e.preventDefault(); void invoke('pty_write', { id, data: '\x1b\r' }); }
@@ -1275,8 +1262,8 @@ window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.h
 $settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
   tb.onclick = () => {
     $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
-    document.getElementById('tab-appearance')!.hidden = tb.dataset.tab !== 'appearance';
-    document.getElementById('tab-system')!.hidden = tb.dataset.tab !== 'system';
+    for (const id of ['appearance', 'system', 'stt']) document.getElementById('tab-' + id)!.hidden = tb.dataset.tab !== id;
+    if (tb.dataset.tab === 'stt') mountSttSettings(document.getElementById('tab-stt')!);
   };
 });
 // terminal look: font, line height, cursor, density. Cell size changes -> re-fit (fitPane keeps the cursor line intact).
@@ -1340,48 +1327,12 @@ $resumeSel.onchange = () => { ui.resumeMode = $resumeSel.value as typeof ui.resu
 document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.onclick = () => { ui.cursorStyle = b.dataset.v as typeof ui.cursorStyle; applyLook(); }; });
 document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => { b.onclick = () => { ui.density = b.dataset.v as typeof ui.density; applyLook(); }; });
 document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
-const $btnKey = document.getElementById('btnKey') as HTMLButtonElement;
-const $hkOn = document.getElementById('hkOn') as HTMLInputElement;
-const $hkKeys = document.getElementById('hkKeys') as HTMLInputElement;
-const $hkMode = document.getElementById('hkMode') as HTMLSelectElement;
-function refreshKeyBtn() {
-  $btnKey.hidden = !ui.hotkeyOn;
-  $btnKey.innerHTML = ic('mic', 14);
-  const kl = document.createElement('span'); kl.className = 'k'; kl.textContent = ui.hotkey; $btnKey.append(kl);
-  if (keyHeld) { const hs = document.createElement('span'); hs.style.fontSize = '10px'; hs.textContent = t('зажата'); $btnKey.append(hs); }
-  $btnKey.classList.toggle('on', keyHeld);
-  $btnKey.title = ui.hotkeyMode === 'tap' ? t('Нажать {k}', { k: ui.hotkey }) : keyHeld ? t('{k} зажата — клик отпустит', { k: ui.hotkey }) : t('Клик зажмёт {k}, второй клик отпустит', { k: ui.hotkey });
-}
-async function pressKey(action: 'down' | 'up' | 'tap') {
-  const keys = parseCombo(ui.hotkey);
-  if (!keys) return;
-  keySwallowUntil = Date.now() + 400;
-  await invoke('send_key', { keys, action });
-}
-$btnKey.onmousedown = ev => ev.preventDefault(); // keep the focus in the terminal line
-$btnKey.onclick = async () => {
-  try {
-    if (ui.hotkeyMode === 'tap') await pressKey('tap');
-    else { await pressKey(keyHeld ? 'up' : 'down'); keyHeld = !keyHeld; }
-  } catch (e) {
-    $btnKey.classList.add('err'); $btnKey.title = tErr(e);
-    window.setTimeout(() => $btnKey.classList.remove('err'), 2500);
-  }
-  refreshKeyBtn();
-  const t = tabs[activeTab]; if (t) panes.get(t.active)?.term.focus();
-};
-async function releaseKey() { if (keyHeld) { keyHeld = false; try { await pressKey('up'); } catch { /* ignore */ } refreshKeyBtn(); } }
 const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
 $dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; saveUi(); };
-$hkOn.checked = ui.hotkeyOn; $hkKeys.value = ui.hotkey; $hkMode.value = ui.hotkeyMode;
-$hkOn.onchange = () => { ui.hotkeyOn = $hkOn.checked; if (!ui.hotkeyOn) void releaseKey(); saveUi(); refreshKeyBtn(); };
-$hkMode.onchange = () => { void releaseKey(); ui.hotkeyMode = $hkMode.value; saveUi(); refreshKeyBtn(); };
-$hkKeys.oninput = () => {
-  const ok = !!parseCombo($hkKeys.value);
-  $hkKeys.classList.toggle('bad', !ok);
-  if (ok) { void releaseKey(); ui.hotkey = $hkKeys.value.trim(); saveUi(); refreshKeyBtn(); }
-};
-refreshKeyBtn();
+initStt({
+  insert: text => { const tb = tabs[activeTab]; if (tb) void invoke('pty_write', { id: tb.active, data: text }); },
+  focus: () => { const tb = tabs[activeTab]; if (tb) panes.get(tb.active)?.term.focus(); },
+});
 
 let appVersion = '';
 initHelp({ version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
@@ -1414,7 +1365,7 @@ async function offerUpdate(u: UpdInfo) {
   $updStatus.textContent = t('Скачиваю…');
   try {
     await invoke('apply_update', { assetUrl: u.asset_url });
-    await releaseKey(); saveNow(); await saveScreens();
+    saveNow(); await saveScreens();
     await win.destroy();
   } catch (e) { $updStatus.textContent = '✗ ' + tErr(e); }
 }
@@ -1468,7 +1419,7 @@ void win.onCloseRequested(async ev => {
   ev.preventDefault();
   for (const m of mounted.values()) { const h = m.handle; if (h && h.beforeClose && !(await h.beforeClose())) return; }
   const ok = await confirmDialog(t('Закрыть MiniTerm?'), t('Все вкладки закроются, запущенные процессы (в том числе агенты) будут оборваны.'), t('Закрыть приложение'));
-  if (ok) { await releaseKey(); saveNow(); await saveScreens(); await win.destroy(); }
+  if (ok) { saveNow(); await saveScreens(); await win.destroy(); }
 });
 
 // ---------- tools panel (plugins) ----------

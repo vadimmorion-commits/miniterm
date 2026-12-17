@@ -17,8 +17,8 @@
     <div class="grow" data-tauri-drag-region></div>
     <button id="btnHist" title="Поиск по истории (Ctrl+R)"><span data-ic="search" data-sz="14"></span><span class="lbl">Поиск по истории команд…</span><kbd>Ctrl+R</kbd></button>
     <div class="grow" data-tauri-drag-region></div>
-    <button id="btnKey" class="keybtn" title="Нажать клавишу (настраивается в настройках)" hidden></button>
-    <button id="btnHelp" class="ib" title="Справка и версии" data-ic="info" data-sz="16"></button>
+    <button id="btnStt" class="keybtn" title="Голосовой ввод (Ctrl+Alt+D)"></button>
+        <button id="btnHelp" class="ib" title="Справка и версии" data-ic="info" data-sz="16"></button>
     <span class="vsep"></span>
     <button id="wMin" class="wc" title="Свернуть" data-ic="minus" data-sz="14"></button>
     <button id="wMax" class="wc" title="Развернуть" data-ic="square" data-sz="12"></button>
@@ -94,6 +94,7 @@
       <div class="mtabs">
         <button class="mtab on" data-tab="appearance">Внешний вид и терминал</button>
         <button class="mtab" data-tab="system">Клавиша и система</button>
+        <button class="mtab" data-tab="stt">Диктовка</button>
       </div>
       <div class="mbody" id="tab-appearance">
         <div>
@@ -128,14 +129,8 @@
           </div>
         </div>
       </div>
+      <div class="mbody" id="tab-stt" hidden></div>
       <div class="mbody" id="tab-system" hidden>
-        <div class="card"><div><b>Кнопка клавиши в шапке</b><div class="dimtxt">Нажимает указанную клавишу за вас</div></div><input type="checkbox" id="hkOn"></div>
-        <div class="grid2">
-          <label><span class="lbl2">Клавиши (до 4)</span><input id="hkKeys" class="field mono" placeholder="F8 или Ctrl+Alt+B" spellcheck="false"></label>
-          <label><span class="lbl2">Режим нажатия</span>
-            <select id="hkMode" class="field"><option value="hold">Зажать / отпустить</option><option value="tap">Одно нажатие</option></select>
-          </label>
-        </div>
         <div class="card"><div><b>Отладочный лог (курсор, ресайз)</b><div class="sub" id="dbgPath">&lt;папка данных&gt;\debug.log</div></div><input type="checkbox" id="dbgOn"></div>
         <div class="row2">
           <div><button class="btn" id="updCheck">Проверить обновления</button></div>

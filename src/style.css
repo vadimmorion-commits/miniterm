@@ -96,6 +96,10 @@ kbd { font-family:var(--font-mono); font-size:10px; padding:1px 6px; border-radi
 .keybtn:hover { border-color:var(--accent); }
 .keybtn.on { background:var(--accent); border-color:var(--accent); color:var(--accent-fg); }
 .keybtn.err { border-color:var(--danger); }
+#btnStt { width:140px; justify-content:flex-start; overflow:hidden; }
+#btnStt .m { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; font-variant-numeric:tabular-nums; text-align:left; }
+#btnStt.on { background:var(--danger); border-color:var(--danger); color:#fff; }
+#btnStt.busy { opacity:.7; }
 .keybtn[hidden] { display:none; }
 .updbtn { display:inline-flex; align-items:center; gap:6px; margin-left:6px; height:24px; padding:0 10px; border-radius:var(--r-md); border:1px solid var(--success); background:var(--success-soft); color:var(--success); cursor:pointer; font-size:var(--text-sm); white-space:nowrap; }
 .updbtn:hover { background:color-mix(in srgb, var(--success) 22%, transparent); }
@@ -620,6 +624,16 @@ body.toolswide #main { display:none; }
 /* help window */
 #help .modal { max-width:600px; max-height:calc(100vh - 40px); display:flex; flex-direction:column; }
 #help .mbody { gap:14px; }
+.hnav { position:sticky; top:-16px; z-index:2; display:flex; flex-wrap:wrap; gap:4px; margin:-16px -16px 0; padding:10px 16px; background:var(--bg-elevated); border-bottom:1px solid var(--border-subtle); }
+.hchip { height:22px; padding:0 8px; border-radius:11px; border:1px solid var(--border-default); background:var(--bg-surface); color:var(--text-secondary); font-size:var(--text-xs); cursor:pointer; white-space:nowrap; }
+.hchip:hover { border-color:var(--accent); color:var(--text-primary); }
+.hchip.all { margin-left:auto; color:var(--accent); }
+.hbody { display:flex; flex-direction:column; gap:10px; }
+.hsec > summary { cursor:pointer; list-style:none; display:flex; align-items:center; gap:6px; }
+.hsec > summary::-webkit-details-marker { display:none; }
+.hsec > summary::before { content:'▸'; color:var(--text-muted); width:10px; transition:transform .12s; }
+.hsec[open] > summary::before { transform:rotate(90deg); }
+.hsec > .hlist { margin-top:6px; }
 .hlist { margin:0; padding:0 0 0 18px; display:flex; flex-direction:column; gap:4px; line-height:1.45; color:var(--text-secondary); }
 .hlist li::marker { color:var(--text-muted); }
 .hlist kbd { font-size:11px; }

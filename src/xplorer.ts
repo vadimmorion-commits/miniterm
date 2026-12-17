@@ -5,11 +5,11 @@ import { t, tErr } from './i18n';
 import { ic, fileIcon } from './icons';
 import { createQuickBar, pushRecent } from './quick';
 
-type Meta = { name: string; dir: boolean; size: number; created: number; modified: number };
+type Meta = { name: string; dir: boolean; size: number; created: number; modified: number; hidden?: boolean };
 type ColId = 'ext' | 'type' | 'size' | 'created' | 'modified';
 type SortKey = 'name' | ColId;
 type Group = 'none' | 'type' | 'ext';
-type Prefs = { cols: Record<ColId, boolean>; sort: SortKey; asc: boolean; group: Group; prev: boolean; prevH: number };
+type Prefs = { cols: Record<ColId, boolean>; sort: SortKey; asc: boolean; group: Group; prev: boolean; prevH: number; hidden: boolean; dirSize: boolean };
 type Prev = { kind: 'text' | 'table' | 'image' | 'bin'; data: string; text: string; rows: string[][]; note: string };
 type CtxItem = { label: string; hint?: string; off?: boolean; run: () => void };
 
@@ -37,7 +37,8 @@ const COLS: { id: ColId; label: string; w: string }[] = [
   { id: 'created', label: 'Создан', w: '118px' },
   { id: 'modified', label: 'Изменён', w: '118px' },
 ];
-const prefs: Prefs = { cols: { ext: false, type: false, size: true, created: false, modified: true }, sort: 'name', asc: true, group: 'none', prev: true, prevH: 200 };
+const prefs: Prefs = { cols: { ext: false, type: false, size: true, created: false, modified: true }, sort: 'name', asc: true, group: 'none', prev: true, prevH: 200, hidden: true, dirSize: false };
+const dirSizes = new Map<string, { v: number; t: number }>(); // folder size cache (60 s)
 try { const j = JSON.parse(localStorage.getItem(KEY) || '{}') as Partial<Prefs>; Object.assign(prefs, j, { cols: { ...prefs.cols, ...(j.cols ?? {}) } }); } catch { /* ignore */ }
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
@@ -120,7 +121,8 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
 
   function sorted(): Meta[] {
     const f = $q.value.trim().toLowerCase();
-    const list = f ? all.filter(m => m.name.toLowerCase().includes(f)) : all.slice();
+    const vis = prefs.hidden ? all : all.filter(m => !m.hidden);
+    const list = f ? vis.filter(m => m.name.toLowerCase().includes(f)) : vis.slice();
     const k = prefs.sort, s = prefs.asc ? 1 : -1;
     const cmpName = (a: Meta, b: Meta) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
     list.sort((a, b) => {
@@ -129,7 +131,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       if (k === 'name') r = cmpName(a, b);
       else if (k === 'ext') r = extOf(a).localeCompare(extOf(b)) || cmpName(a, b);
       else if (k === 'type') r = typeOf(a).localeCompare(typeOf(b)) || cmpName(a, b);
-      else if (k === 'size') r = (a.dir ? -1 : a.size) - (b.dir ? -1 : b.size) || cmpName(a, b);
+      else if (k === 'size') r = (a.dir && !prefs.dirSize ? -1 : a.size) - (b.dir && !prefs.dirSize ? -1 : b.size) || cmpName(a, b);
       else r = (a[k] - b[k]) || cmpName(a, b);
       return r * s;
     });
@@ -168,6 +170,8 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     const items: CtxItem[] = [{ label: '✓ ' + t('Название'), off: true, run: () => { /* mandatory */ } }];
     const gl: [Group, string][] = [['none', 'Без группировки'], ['type', 'По типу'], ['ext', 'По расширению']];
     for (const c of COLS) items.push({ label: (prefs.cols[c.id] ? '✓ ' : '    ') + t(c.label), run: () => { prefs.cols[c.id] = !prefs.cols[c.id]; savePrefs(); draw(); } });
+    items.push({ label: (prefs.hidden ? '✓ ' : '    ') + t('Скрытые файлы и папки'), run: () => { prefs.hidden = !prefs.hidden; savePrefs(); draw(); } });
+    items.push({ label: (prefs.dirSize ? '✓ ' : '    ') + t('Размеры папок'), run: () => { prefs.dirSize = !prefs.dirSize; savePrefs(); if (prefs.dirSize) prefs.cols.size = true; draw(); void calcDirs(); } });
     for (const [v, l] of gl) items.push({ label: (prefs.group === v ? '● ' : '    ') + t(l), run: () => { prefs.group = v; savePrefs(); draw(); } });
     const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
     ctx.menu(r.left, r.bottom + 2, items);
@@ -199,7 +203,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     r.append(nm);
     if (prefs.cols.ext) r.append(cell(extOf(m)));
     if (prefs.cols.type) r.append(cell(t(typeOf(m))));
-    if (prefs.cols.size) r.append(cell(m.dir ? '' : fmtSize(m.size), 'r'));
+    if (prefs.cols.size) r.append(cell(m.dir ? (prefs.dirSize ? (dirSizes.has(full(m)) ? fmtSize(m.size) : '…') : '') : fmtSize(m.size), 'r xs'));
     if (prefs.cols.created) r.append(cell(fmtDate(m.created)));
     if (prefs.cols.modified) r.append(cell(fmtDate(m.modified)));
     r.dataset.d = m.dir ? '1' : '0';
@@ -237,7 +241,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
 
   function updStat() {
     const ps = picked();
-    const total = ps.filter(m => !m.dir).reduce((a, m) => a + m.size, 0);
+    const total = ps.filter(m => !m.dir || prefs.dirSize).reduce((a, m) => a + m.size, 0);
     say(ps.length ? t('Выбрано: {n} из {all}', { n: ps.length, all: rows.length }) + (total ? ' · ' + fmtSize(total) : '') : t('Элементов: {n}', { n: rows.length }) + (clip ? ' · ' + (clip.cut ? t('вырезано') : t('скопировано')) + ': ' + clip.paths.length : ''));
   }
 
@@ -447,6 +451,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       const r = await invoke<Meta[]>('list_dir_meta', { path: d });
       if (my !== token) return;
       all = r; err = '';
+      for (const m of all) if (m.dir) { const c = dirSizes.get(full(m)); if (c) m.size = c.v; }
     } catch (e) { if (my !== token) return; all = []; err = tErr(e); }
     for (const n of Array.from(sel)) if (!all.some(m => m.name === n)) sel.delete(n);
     if (pendingSel) {
@@ -454,8 +459,30 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       pendingSel = '';
       if (hit) { sel.clear(); sel.add(hit.name); anchor = hit.name; }
     }
-    draw();
+    draw(); void calcDirs();
     if (sel.size) Array.from($list.querySelectorAll<HTMLElement>('.xr.sel'))[0]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // folder sizes (optional): computed one by one in the background, cells filled in place, one redraw at the end
+  async function calcDirs() {
+    if (!prefs.dirSize) return;
+    const my = token, now = Date.now();
+    const todo: Meta[] = [];
+    for (const m of all) {
+      if (!m.dir) continue;
+      const c = dirSizes.get(full(m));
+      if (c && now - c.t < 60000) m.size = c.v; else todo.push(m);
+    }
+    for (const m of todo) {
+      if (my !== token || !prefs.dirSize) return;
+      try { m.size = await invoke<number>('dir_size', { path: full(m) }); } catch { m.size = 0; }
+      dirSizes.set(full(m), { v: m.size, t: Date.now() });
+      if (my !== token) return;
+      const row = Array.from($list.querySelectorAll<HTMLElement>('.xr')).find(x => x.dataset.n === m.name);
+      const c = row?.querySelector<HTMLElement>('.xs'); if (c) c.textContent = fmtSize(m.size);
+    }
+    if (my === token && todo.length && prefs.sort === 'size') draw();
+    else if (my === token) updStat();
   }
 
   // address bar: type or paste a folder or file path; Enter (or a paste) goes there; a file path opens its folder and selects the file
