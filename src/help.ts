@@ -59,6 +59,9 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.3', date: '17.12.2026', items: [
+      'Проводник: панель инструментов в узкой панели больше не переносится на вторую строку и не налезает на заголовок таблицы.',
+    ] },
     { v: '0.7.2', date: '17.12.2026', items: [
       'Обновление: после подмены приложение само запускает новую версию (раньше это делал фоновый помощник, который не всегда срабатывал). Все шаги пишутся в update.log.',
     ] },
@@ -158,6 +161,9 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.3', date: '17.12.2026', items: [
+      'Провідник: панель інструментів у вузькій панелі більше не переноситься на другий рядок і не налазить на заголовок таблиці.',
+    ] },
     { v: '0.7.2', date: '17.12.2026', items: [
       'Оновлення: після підміни застосунок сам запускає нову версію (раніше це робив фоновий помічник, який не завжди спрацьовував). Усі кроки пишуться в update.log.',
     ] },
@@ -257,6 +263,9 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.3', date: '2026-12-17', items: [
+      'Explorer: in a narrow panel the toolbar no longer wraps onto a second row over the table header.',
+    ] },
     { v: '0.7.2', date: '2026-12-17', items: [
       'Update: after the swap the app starts the new version itself (the background helper that used to do it did not always work). Every step is written to update.log.',
     ] },
