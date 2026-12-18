@@ -1,11 +1,11 @@
 // Voice input: record from the microphone (WAV 16 kHz mono), send to a speech-recognition provider, insert the text into the terminal.
-// Providers: OpenAI-compatible /audio/transcriptions (Groq, OpenAI, Mistral, any local server), Gemini. Several accounts per provider,
+// Providers: OpenAI-compatible /audio/transcriptions (Groq, OpenAI, Mistral, any local server). Several accounts per provider,
 // rotation / fallback on limits. API keys live in the Windows Credential Manager (never in localStorage).
 import { invoke } from '@tauri-apps/api/core';
 import { t, tErr } from './i18n';
 import { ic } from './icons';
 
-export type Prov = 'groq' | 'openai' | 'mistral' | 'gemini' | 'custom';
+export type Prov = 'groq' | 'openai' | 'mistral' | 'cloudflare' | 'azure' | 'custom';
 type Acc = { id: string; prov: Prov; label: string; model: string; base: string; on: boolean };
 type Lng = 'auto' | 'uk' | 'ru' | 'en';
 type Cfg = {
@@ -19,16 +19,17 @@ const PROVS: Record<Prov, { name: string; base: string; model: string; models: s
   groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3', models: ['whisper-large-v3', 'whisper-large-v3-turbo'], hint: 'console.groq.com → API Keys' },
   openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'whisper-1', models: ['whisper-1', 'gpt-4o-mini-transcribe', 'gpt-4o-transcribe'], hint: 'platform.openai.com → API keys' },
   mistral: { name: 'Mistral (Voxtral)', base: 'https://api.mistral.ai/v1', model: 'voxtral-mini-latest', models: ['voxtral-mini-latest'], hint: 'console.mistral.ai → API keys' },
-  gemini: { name: 'Google Gemini', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.8-flash', models: ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest'], hint: 'aistudio.google.com → Get API key' },
+  cloudflare: { name: 'Cloudflare Workers AI', base: '', model: '@cf/openai/whisper-large-v3-turbo', models: ['@cf/openai/whisper-large-v3-turbo', '@cf/openai/whisper'], hint: 'dash.cloudflare.com → Workers AI: Account ID + API Token (10 000 Neurons/день бесплатно)' },
+  azure: { name: 'Azure AI Speech', base: '', model: 'fast-transcription', models: ['fast-transcription'], hint: 'portal.azure.com → Speech: имя ресурса (или регион) + ключ (F0: 5 ч/мес)' },
   custom: { name: 'Свой сервер (OpenAI-совместимый)', base: 'http://127.0.0.1:8080/v1', model: 'whisper-1', models: [], hint: 'whisper.cpp server, faster-whisper-server, LocalAI…' },
 };
 const MNOTE: Record<string, string> = {
   'whisper-large-v3': 'точнее', 'whisper-large-v3-turbo': 'быстрее, но чаще теряет слова',
   'gpt-4o-transcribe': 'точнее, платная', 'gpt-4o-mini-transcribe': 'дешевле, платная', 'whisper-1': 'классика',
-  'gemini-3.8-flash': 'основная', 'gemini-3.5-flash-lite': 'лёгкая, запасная', 'gemini-flash-latest': 'всегда последняя, но часто перегружена',
 };
 const LNAME: Record<string, string> = { ukrainian: 'uk', russian: 'ru', english: 'en', belarusian: 'be', polish: 'pl', bulgarian: 'bg', german: 'de' };
-const LTXT: Record<string, string> = { uk: 'Ukrainian', ru: 'Russian', en: 'English' };
+const LCF: Record<string, string> = { uk: 'ukrainian', ru: 'russian', en: 'english' };
+const LAZ: Record<string, string> = { uk: 'uk-UA', ru: 'ru-RU', en: 'en-US' };
 const LCYCLE: Lng[] = ['auto', 'uk', 'ru', 'en'];
 
 const cfg: Cfg = { accs: [], strategy: 'fallback', lang: 'uk', primary: 'uk', vocab: '', repl: '', fillers: true, trail: true, dev: '', hk: 'Ctrl+Alt+D', hkLang: 'Ctrl+Alt+L', hkMode: 'toggle', focusStart: false };
@@ -36,6 +37,10 @@ try { Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch
 if (!(cfg as unknown as { m1?: boolean }).m1) { // one-time: the default Groq model became the more accurate whisper-large-v3
   for (const a of cfg.accs) if (a.prov === 'groq' && a.model === 'whisper-large-v3-turbo') a.model = 'whisper-large-v3';
   (cfg as unknown as { m1?: boolean }).m1 = true;
+}
+if (cfg.accs.some(a => (a.prov as string) === 'gemini')) { // Google Gemini was removed: drop its accounts and keys
+  for (const a of cfg.accs) if ((a.prov as string) === 'gemini') void invoke('db_cred_del', { id: 'stt-' + a.id }).catch(() => { /* ignore */ });
+  cfg.accs = cfg.accs.filter(a => (a.prov as string) !== 'gemini');
 }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* ignore */ } };
 const uid = () => Math.random().toString(36).slice(2, 10);
@@ -136,54 +141,38 @@ async function callOpenAi(a: Acc, key: string, b64: string, lang: string): Promi
   return { text: j.text ?? '', lang: LNAME[l] ?? l.slice(0, 2) };
 }
 
-/** The best current Gemini "flash" model that can generateContent (older names get retired, so we ask the API). */
-const gemCache = new Map<string, { at: number; list: string[] }>();
-async function geminiModels(a: Acc, key: string): Promise<string[]> {
-  const base = (a.base || PROVS.gemini.base).replace(/\/+$/, '');
-  const r = await invoke<{ status: number; body: string }>('http_request', { req: { method: 'GET', url: base + '/models?pageSize=200', headers: [['x-goog-api-key', key]], body: null, insecure: false, follow: false, timeout_s: 30 } });
-  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}: ${r.body.slice(0, 160)}`);
-  const j = JSON.parse(r.body) as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
-  const c = (j.models ?? []).filter(m => (m.supportedGenerationMethods ?? []).includes('generateContent'))
-    .map(m => m.name.replace(/^models\//, ''))
-    .filter(n => /^gemini-\d+(\.\d+)?-flash(-lite)?(-preview[\w.-]*)?$/.test(n))
-    .map(n => ({ n, v: parseFloat(/gemini-(\d+(?:\.\d+)?)/.exec(n)![1]), lite: n.includes('-lite') ? 1 : 0, pre: n.includes('preview') ? 1 : 0 }))
-    .sort((x, y) => y.v - x.v || x.lite - y.lite || x.pre - y.pre);
-  if (!c.length) throw new Error(t('Подходящая модель Gemini не найдена'));
-  return c.map(x => x.n);
-}
-async function pickGeminiModel(a: Acc, key: string): Promise<string> { return (await geminiModels(a, key))[0]; }
-/** Models to try when the chosen one is overloaded (503) or out of quota (429): the others of the same family, newest first. */
-async function geminiFallbacks(a: Acc, key: string, not: string): Promise<string[]> {
-  const hit = gemCache.get(a.id);
-  let list = hit && Date.now() - hit.at < 600000 ? hit.list : null;
-  if (!list) { try { list = await geminiModels(a, key); gemCache.set(a.id, { at: Date.now(), list }); } catch { list = []; } }
-  return list.filter(n => n !== not).slice(0, 3);
+/** Cloudflare Workers AI: JSON with base64 audio; the Account ID is kept in `base`. */
+async function callCloudflare(a: Acc, key: string, b64: string, lang: string): Promise<{ text: string; lang: string }> {
+  const acct = a.base.trim();
+  if (!acct) throw new Error(t('укажите Account ID'));
+  const body: Record<string, string> = { audio: b64, task: 'transcribe' };
+  if (lang && LCF[lang]) body.language = LCF[lang];
+  const p = vocabPrompt(); if (p) body.initial_prompt = p;
+  const r = await invoke<{ status: number; body: string }>('http_request', {
+    req: { method: 'POST', url: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(acct)}/ai/run/${a.model || PROVS.cloudflare.model}`, headers: [['Content-Type', 'application/json'], ['Authorization', 'Bearer ' + key]], body: JSON.stringify(body), insecure: false, follow: false, timeout_s: 30 },
+  });
+  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}: ${r.body.slice(0, 200)}`);
+  const j = JSON.parse(r.body) as { result?: { text?: string; transcription_info?: { language?: string } } };
+  return { text: j.result?.text ?? '', lang: (j.result?.transcription_info?.language ?? '').toLowerCase().slice(0, 2) };
 }
 
-async function callGemini(a: Acc, key: string, b64: string, lang: string): Promise<{ text: string; lang: string }> {
-  const base = (a.base || PROVS.gemini.base).replace(/\/+$/, '');
-  const hint = lang ? ` The speaker speaks ${LTXT[lang] ?? lang}.` : ' The language is Ukrainian, Russian or English; do not translate.';
-  const voc = vocabPrompt();
-  const prompt = `Transcribe this audio exactly as spoken, keeping the original language and without translating.${hint}${voc ? ' Spell these words correctly: ' + voc + '.' : ''} Output only the transcript text, nothing else. If there is no speech, output nothing.`;
-  const body = JSON.stringify({ contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'audio/wav', data: b64 } }] }], generationConfig: { temperature: 0 } });
-  const post = (model: string) => invoke<{ status: number; body: string }>('http_request', {
-    req: { method: 'POST', url: `${base}/models/${model}:generateContent`, headers: [['Content-Type', 'application/json'], ['x-goog-api-key', key]], body, insecure: false, follow: false, timeout_s: 30 },
-  });
-  const own = a.model || PROVS.gemini.model;
-  let r = await post(own);
-  if (r.status === 404) { a.model = await pickGeminiModel(a, key); save(); r = await post(a.model); } // the model was retired -> take the current one and remember it
-  else if (r.status === 503 || r.status === 500 || r.status === 429) { // overloaded / out of quota: another model of the family usually answers (not remembered)
-    for (const m of await geminiFallbacks(a, key, own)) { const r2 = await post(m); if (r2.status >= 200 && r2.status < 300) { r = r2; break; } }
-  }
-  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}: ${r.body.slice(0, 200)}`);
-  const j = JSON.parse(r.body) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  return { text: (j.candidates?.[0]?.content?.parts ?? []).map(x => x.text ?? '').join(''), lang: '' };
+/** Azure AI Speech Fast Transcription (multipart: audio + definition); `base` = resource name, region or full host. */
+async function callAzure(a: Acc, key: string, b64: string, lang: string): Promise<{ text: string; lang: string }> {
+  const h = a.base.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (!h) throw new Error(t('укажите имя ресурса Azure'));
+  const host = h.includes('.') ? h : `${h}.cognitiveservices.azure.com`;
+  const locales = lang && LAZ[lang] ? [LAZ[lang]] : [LAZ[cfg.primary], ...Object.values(LAZ).filter(x => x !== LAZ[cfg.primary])];
+  const [status, body] = await invoke<[number, string]>('stt_post', { req: { url: `https://${host}/speechtotext/transcriptions:transcribe?api-version=2025-10-15`, headers: [['Ocp-Apim-Subscription-Key', key]], fields: [['definition', JSON.stringify({ locales })]], audio_b64: b64, file_name: 'speech.wav', file_field: 'audio', timeout_s: 30 } });
+  if (status < 200 || status >= 300) throw new Error(`HTTP ${status}: ${body.slice(0, 200)}`);
+  const j = JSON.parse(body) as { combinedPhrases?: { text?: string }[]; phrases?: { text?: string; locale?: string }[] };
+  const text = (j.combinedPhrases ?? []).map(x => x.text ?? '').join(' ').trim() || (j.phrases ?? []).map(x => x.text ?? '').join(' ').trim();
+  return { text, lang: '' };
 }
 
 async function callAcc(a: Acc, b64: string): Promise<string> {
   const key = await keyOf(a);
   if (!key && a.prov !== 'custom') throw new Error(t('нет ключа'));
-  const run = (l: string) => a.prov === 'gemini' ? callGemini(a, key, b64, l) : callOpenAi(a, key, b64, l);
+  const run = (l: string) => a.prov === 'cloudflare' ? callCloudflare(a, key, b64, l) : a.prov === 'azure' ? callAzure(a, key, b64, l) : callOpenAi(a, key, b64, l);
   if (cfg.lang !== 'auto') return (await run(cfg.lang)).text;
   const r = await run('');
   if (r.lang && !['uk', 'ru', 'en'].includes(r.lang)) return (await run(cfg.primary)).text; // detected something unexpected -> the main language
@@ -344,13 +333,12 @@ export function mountSttSettings(host: HTMLElement) {
       void invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }).then(h => { if (h) key.placeholder = '•••••••• ' + t('сохранён'); });
       key.onchange = () => { void invoke('db_cred_set', { id: 'stt-' + a.id, secret: key.value.trim() }).then(() => { key.value = ''; key.placeholder = '•••••••• ' + t('сохранён'); cool.delete(a.id); }).catch(e => { key.placeholder = tErr(e); }); };
       g.append(lab(t('Модель'), mbox), lab(t('Ключ'), key));
-      if (a.prov === 'gemini') {
-        const fb = el('button', 'btn', t('Подобрать актуальную модель')); fb.style.alignSelf = 'flex-start';
-        fb.onclick = async () => { fb.disabled = true; try { a.model = await pickGeminiModel(a, await keyOf(a)); save(); syncModel(); setMsg(a, '✓ ' + t('модель') + ': ' + a.model); } catch (e) { setMsg(a, '✗ ' + String((e as Error)?.message ?? e).slice(0, 120)); } fb.disabled = false; };
-        card.append(fb);
-      }
       card.prepend(top, g);
-      if (a.prov === 'custom') { const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); }; card.append(lab(t('Адрес API'), b)); }
+      if (a.prov === 'custom' || a.prov === 'cloudflare' || a.prov === 'azure') {
+        const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); };
+        if (a.prov === 'cloudflare') b.placeholder = '32-символьный Account ID'; else if (a.prov === 'azure') b.placeholder = 'my-speech или westeurope';
+        card.append(lab(t(a.prov === 'custom' ? 'Адрес API' : a.prov === 'cloudflare' ? 'Account ID' : 'Имя ресурса / регион'), b));
+      }
       const hint = el('div', 'dimtxt', hintText(a)); hintEls.set(a.id, hint); card.append(hint);
       list.append(card);
     }

@@ -958,6 +958,8 @@ struct SttReq {
     audio_b64: String,
     file_name: String,
     timeout_s: u64,
+    #[serde(default)]
+    file_field: Option<String>,
 }
 
 #[tauri::command]
@@ -970,7 +972,7 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
         for (k, v) in &req.fields {
             body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
         }
-        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", req.file_name).as_bytes());
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", req.file_field.as_deref().unwrap_or("file"), req.file_name).as_bytes());
         body.extend_from_slice(&audio);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let agent: Agent = Agent::config_builder()

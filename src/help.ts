@@ -46,7 +46,7 @@ const RU: Pack = {
     ] },
     { h: 'Диктовка (голосовой ввод)', items: [
       'Кнопка микрофона в шапке (`Ctrl+Alt+D`, клавишу можно поменять): клик — запись, второй клик — текст вставится в терминал. Метка языка на кнопке (`Ctrl+Alt+L`) переключает UK / RU / EN / AUTO. Esc отменяет запись.',
-      'Аккаунты Groq, OpenAI, Mistral, Google Gemini или свой сервер добавляются в ⚙ → «Диктовка»; можно несколько аккаунтов одного провайдера, они чередуются или подменяют друг друга при лимите. Ключи хранятся в диспетчере учётных данных Windows. Там же словарь, замены и проверка микрофона.',
+      'Аккаунты Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech или свой сервер добавляются в ⚙ → «Диктовка»; можно несколько аккаунтов одного провайдера, они чередуются или подменяют друг друга при лимите. Ключи хранятся в диспетчере учётных данных Windows. Там же словарь, замены и проверка микрофона.',
       'Можно пользоваться и внешней программой распознавания речи (у неё своя горячая клавиша — MiniTerm ей не мешает) или локальной моделью, подключив её как «Свой сервер».',
     ] },
     { h: 'Настройки (⚙)', items: [
@@ -61,10 +61,11 @@ const RU: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '18.12.2026', items: [
+      'Диктовка: новые провайдеры Cloudflare Workers AI (Whisper, 10 000 Neurons в день бесплатно; нужны Account ID и токен) и Azure AI Speech (Fast Transcription; имя ресурса и ключ) — запасные варианты; провайдер Google Gemini убран (нерабочий), его аккаунты удаляются при запуске.',
       'Дизайн из AI Studio: 18 тем (пастельные, Norton Commander, DOS, киберпанк) и 14 встроенных шрифтов терминала; кнопка «Копировать цвета PSReadLine».',
       'Проводник: режимы вида — «Подробно», «Список», «Значки» и «Крупные значки» (кнопка «Вид» на панели; у каждой из двух панелей свой режим); стрелки двигают по сетке, сортировка — в том же меню.',
       'Запуск: агенты на скрытых вкладках восстанавливаются по очереди, а не все сразу (окно больше не зависает); в углу панели видно «Запуск агента… N с», через 20 секунд без ответа — предупреждение с кнопками «Ждать» и «Перезапустить»; текст, вставленный во время запуска, учитывается в плашке. Отладочный лог по умолчанию выключен.',
-      'Диктовка: модель аккаунта выбирается из списка (по умолчанию у Groq теперь точная whisper-large-v3, прежние аккаунты с turbo переключены один раз; «Другая модель…» — любое имя); кнопка сразу показывает «…», пока открывается микрофон; Gemini при перегрузке (503) или исчерпанной квоте сам пробует соседние модели; шрифт терминала применяется и в проводнике, SQL, JSON, HTTP; отдельный шрифт интерфейса.',
+      'Диктовка: модель аккаунта выбирается из списка (по умолчанию у Groq теперь точная whisper-large-v3, прежние аккаунты с turbo переключены один раз; «Другая модель…» — любое имя); кнопка сразу показывает «…», пока открывается микрофон; шрифт терминала применяется и в проводнике, SQL, JSON, HTTP; отдельный шрифт интерфейса.',
       'Инструмент «БД»: вместо цветных эмодзи (сохранить, запросы, ключ, замок, папка) — тонкие значки из общего набора.',
     ] },
     { v: '0.7.3', date: '17.12.2026', items: [
@@ -156,7 +157,7 @@ const UK: Pack = {
     ] },
     { h: 'Диктування (голосовий ввід)', items: [
       'Кнопка мікрофона в шапці (`Ctrl+Alt+D`, клавішу можна змінити): клік — запис, другий клік — текст вставиться в термінал. Мітка мови на кнопці (`Ctrl+Alt+L`) перемикає UK / RU / EN / AUTO. Esc скасовує запис.',
-      'Акаунти Groq, OpenAI, Mistral, Google Gemini або власний сервер додаються в ⚙ → «Диктування»; можна кілька акаунтів одного провайдера, вони чергуються або підміняють один одного при ліміті. Ключі зберігаються в диспетчері облікових даних Windows. Там само словник, заміни та перевірка мікрофона.',
+      'Акаунти Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech або власний сервер додаються в ⚙ → «Диктування»; можна кілька акаунтів одного провайдера, вони чергуються або підміняють один одного при ліміті. Ключі зберігаються в диспетчері облікових даних Windows. Там само словник, заміни та перевірка мікрофона.',
       'Можна користуватися і зовнішньою програмою розпізнавання мовлення (вона має власну гарячу клавішу — MiniTerm їй не заважає) або локальною моделлю, підключивши її як «Власний сервер».',
     ] },
     { h: 'Налаштування (⚙)', items: [
@@ -171,10 +172,11 @@ const UK: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '18.12.2026', items: [
+      'Диктування: нові провайдери Cloudflare Workers AI (Whisper, 10 000 Neurons на день безкоштовно; потрібні Account ID і токен) та Azure AI Speech (Fast Transcription; ім’я ресурсу і ключ) — запасні варіанти; провайдер Google Gemini прибрано (неробочий), його акаунти видаляються при запуску.',
       'Дизайн з AI Studio: 18 тем (пастельні, Norton Commander, DOS, кіберпанк) і 14 вбудованих шрифтів терміналу; кнопка «Копіювати кольори PSReadLine».',
       'Провідник: режими вигляду — «Докладно», «Список», «Значки» та «Великі значки» (кнопка «Вигляд» на панелі; у кожної з двох панелей свій режим); стрілки рухаються по сітці, сортування — у тому ж меню.',
       'Запуск: агенти на прихованих вкладках відновлюються по черзі, а не всі разом (вікно більше не зависає); у куті панелі видно «Запуск агента… N с», через 20 секунд без відповіді — попередження з кнопками «Чекати» і «Перезапустити»; текст, вставлений під час запуску, враховується в плашці. Журнал налагодження за замовчуванням вимкнено.',
-      'Диктування: модель акаунта обирається зі списку (за замовчуванням у Groq тепер точна whisper-large-v3, колишні акаунти з turbo переключено один раз; «Інша модель…» — будь-яка назва); кнопка одразу показує «…», поки відкривається мікрофон; Gemini при перевантаженні (503) або вичерпаній квоті сам пробує сусідні моделі; шрифт терміналу застосовується й у провіднику, SQL, JSON, HTTP; окремий шрифт інтерфейсу.',
+      'Диктування: модель акаунта обирається зі списку (за замовчуванням у Groq тепер точна whisper-large-v3, колишні акаунти з turbo переключено один раз; «Інша модель…» — будь-яка назва); кнопка одразу показує «…», поки відкривається мікрофон; шрифт терміналу застосовується й у провіднику, SQL, JSON, HTTP; окремий шрифт інтерфейсу.',
       'Інструмент «БД»: замість кольорових емодзі (зберегти, запити, ключ, замок, тека) — тонкі значки зі спільного набору.',
     ] },
     { v: '0.7.3', date: '17.12.2026', items: [
@@ -266,7 +268,7 @@ const EN: Pack = {
     ] },
     { h: 'Dictation (voice input)', items: [
       'Microphone button in the header (`Ctrl+Alt+D`, the key can be changed): click to record, click again to insert the text into the terminal. The language tag on the button (`Ctrl+Alt+L`) switches UK / RU / EN / AUTO. Esc cancels the recording.',
-      'Add Groq, OpenAI, Mistral, Google Gemini or your own server accounts in ⚙ → "Dictation"; several accounts of one provider rotate or cover for each other on a limit. Keys are kept in the Windows Credential Manager. Vocabulary, replacements and a microphone test are there too.',
+      'Add Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech or your own server accounts in ⚙ → "Dictation"; several accounts of one provider rotate or cover for each other on a limit. Keys are kept in the Windows Credential Manager. Vocabulary, replacements and a microphone test are there too.',
       'You can also use an external speech-recognition program (it has its own hotkey, MiniTerm does not interfere) or a local model connected as "Own server".',
     ] },
     { h: 'Settings (⚙)', items: [
@@ -281,10 +283,11 @@ const EN: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '2026-12-18', items: [
+      'Dictation: new providers Cloudflare Workers AI (Whisper, 10,000 Neurons a day free; needs an Account ID and a token) and Azure AI Speech (Fast Transcription; resource name and key) — fallbacks; the Google Gemini provider was removed (not working), its accounts are dropped on start.',
       'AI Studio design: 18 themes (pastel, Norton Commander, DOS, cyberpunk) and 14 bundled terminal fonts; a "Copy PSReadLine colours" button.',
       'Explorer: view modes — Details, List, Icons and Large icons (the "View" button on the panel; each of the two panels has its own mode); arrow keys move across the grid, sorting is in the same menu.',
       'Startup: agents on hidden tabs are restored one after another instead of all at once (the window no longer freezes); a corner badge shows "Starting agent… N s", and after 20 s without a response it warns with Wait / Restart buttons; text pasted while it starts is counted in the badge. The debug log is off by default.',
-      'Dictation: the account model is picked from a list (Groq now defaults to the more accurate whisper-large-v3; older accounts on turbo were switched once; "Other model…" accepts any name); the button shows "…" at once while the microphone opens; Gemini tries neighbouring models on overload (503) or exhausted quota; the terminal font is also used in the explorer, SQL, JSON, HTTP; a separate interface font.',
+      'Dictation: the account model is picked from a list (Groq now defaults to the more accurate whisper-large-v3; older accounts on turbo were switched once; "Other model…" accepts any name); the button shows "…" at once while the microphone opens; the terminal font is also used in the explorer, SQL, JSON, HTTP; a separate interface font.',
       'DB tool: thin icons from the shared set instead of colour emoji (save, queries, key, lock, folder).',
     ] },
     { v: '0.7.3', date: '2026-12-17', items: [
