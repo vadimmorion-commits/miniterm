@@ -450,30 +450,57 @@ fn list_dir_meta(path: String) -> Result<Vec<EntryMeta>, String> {
     Ok(out)
 }
 
-/// Total size of a folder (recursive; symlinks / junctions are not followed).
+/// Total size of a folder (recursive; symlinks / junctions are not followed). Several threads walk the tree together,
+/// which is several times faster than one on big folders (Windows.old, node_modules).
+fn walk_size(root: PathBuf) -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+    struct Q { stack: Vec<PathBuf>, busy: usize }
+    let q = Arc::new((Mutex::new(Q { stack: vec![root], busy: 0 }), Condvar::new()));
+    let total = Arc::new(AtomicU64::new(0));
+    let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(2, 8);
+    let hs: Vec<_> = (0..n)
+        .map(|_| {
+            let q = q.clone();
+            let total = total.clone();
+            std::thread::spawn(move || loop {
+                let next = {
+                    let (m, cv) = &*q;
+                    let mut g = m.lock().unwrap();
+                    loop {
+                        if let Some(d) = g.stack.pop() { g.busy += 1; break Some(d); }
+                        if g.busy == 0 { cv.notify_all(); break None; }
+                        g = cv.wait(g).unwrap();
+                    }
+                };
+                let Some(d) = next else { break };
+                let mut local = 0u64;
+                let mut subs = vec![];
+                if let Ok(rd) = std::fs::read_dir(&d) {
+                    for e in rd.flatten() {
+                        let Ok(ft) = e.file_type() else { continue };
+                        if ft.is_symlink() { continue; }
+                        if ft.is_dir() { subs.push(e.path()); } else if let Ok(m) = e.metadata() { local += m.len(); }
+                    }
+                }
+                total.fetch_add(local, Ordering::Relaxed);
+                let (m, cv) = &*q;
+                let mut g = m.lock().unwrap();
+                g.stack.extend(subs);
+                g.busy -= 1;
+                cv.notify_all();
+            })
+        })
+        .collect();
+    for h in hs { let _ = h.join(); }
+    total.load(Ordering::Relaxed)
+}
+
 #[tauri::command]
 async fn dir_size(path: String) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut total = 0u64;
-        let mut stack = vec![PathBuf::from(path)];
-        while let Some(d) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&d) else { continue };
-            for e in rd.flatten() {
-                let Ok(ft) = e.file_type() else { continue };
-                if ft.is_symlink() {
-                    continue;
-                }
-                if ft.is_dir() {
-                    stack.push(e.path());
-                } else if let Ok(m) = e.metadata() {
-                    total += m.len();
-                }
-            }
-        }
-        total
-    })
-    .await
-    .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || walk_size(PathBuf::from(path)))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// A free name in `dir`: "a.txt" -> "a (2).txt" -> "a (3).txt" (nothing is ever overwritten).

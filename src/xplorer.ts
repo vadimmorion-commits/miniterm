@@ -521,14 +521,21 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
       const c = dirSizes.get(full(m));
       if (c && now - c.t < 60000) m.size = c.v; else todo.push(m);
     }
-    for (const m of todo) {
-      if (my !== token || !prefs.dirSize) return;
-      try { m.size = await invoke<number>('dir_size', { path: full(m) }); } catch { m.size = 0; }
-      dirSizes.set(full(m), { v: m.size, t: Date.now() });
-      if (my !== token) return;
-      const row = Array.from($list.querySelectorAll<HTMLElement>('.xr')).find(x => x.dataset.n === m.name);
-      const c = row?.querySelector<HTMLElement>('.xs'); if (c) c.textContent = fmtSize(m.size);
-    }
+    // three folders at a time: a huge folder (Windows.old) no longer holds up all the others behind it
+    let at = 0;
+    const worker = async () => {
+      while (at < todo.length) {
+        const m = todo[at++];
+        if (my !== token || !prefs.dirSize) return;
+        try { m.size = await invoke<number>('dir_size', { path: full(m) }); } catch { m.size = 0; }
+        dirSizes.set(full(m), { v: m.size, t: Date.now() });
+        if (my !== token) return;
+        const row = Array.from($list.querySelectorAll<HTMLElement>('.xr')).find(x => x.dataset.n === m.name);
+        const c = row?.querySelector<HTMLElement>('.xs'); if (c) c.textContent = fmtSize(m.size);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (my !== token || !prefs.dirSize) return;
     if (my === token && todo.length && prefs.sort === 'size') draw();
     else if (my === token) updStat();
   }
