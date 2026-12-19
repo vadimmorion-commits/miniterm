@@ -6,7 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { addStrings, lang, t } from './i18n';
 import { setPet, type PetKind, type PetAction } from './pets';
 
-export type Motion = 'fall' | 'rise' | 'drift' | 'float' | 'sway' | 'twinkle' | 'pulse' | 'wave' | 'spin' | 'none';
+export type Motion = 'fall' | 'rise' | 'drift' | 'float' | 'sway' | 'twinkle' | 'pulse' | 'wave' | 'spin' | 'rain' | 'none';
 export type Zone = 'top' | 'bottom' | 'left' | 'right' | 'sides' | 'edges' | 'corners';
 export interface DecorItem {
   /** One <svg> (viewBox required), drawn with stroke="currentColor" / fill="none" or fill="currentColor" so it takes the theme colour. */
@@ -66,6 +66,40 @@ const KEYFRAMES = `
 @keyframes dc-pulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.14) } }
 @keyframes dc-wave { 0%,100% { transform: translate(-10px,0) } 50% { transform: translate(10px,-4px) } }
 @keyframes dc-spin { to { transform: rotate(360deg) } }
+@keyframes dc-rain-l { 0% { transform: translate(20vh,-12vh); opacity: 0 } 8% { opacity: .95 } 90% { opacity: .9 } 100% { transform: translate(-21vh,112vh); opacity: 0 } }
+@keyframes dc-rain-r { 0% { transform: translate(-20vh,-12vh); opacity: 0 } 8% { opacity: .95 } 90% { opacity: .9 } 100% { transform: translate(21vh,112vh); opacity: 0 } }
+@keyframes dc-fw-shoot { 0% { stroke-dashoffset: 38; opacity: 0 } 10% { opacity: 1 } 42% { stroke-dashoffset: 0; opacity: 1 } 72% { stroke-dashoffset: 0; opacity: .7 } 100% { stroke-dashoffset: -16; opacity: 0 } }
+@keyframes dc-fw-spark { 0%,24% { opacity: 0; transform: scale(.3) } 40% { opacity: 1; transform: scale(1.25) } 72% { opacity: .65; transform: scale(.95) } 100% { opacity: 0; transform: scale(.5) } }
+@keyframes dc-clink-l { 0%,28%,100% { transform: rotate(0) } 44% { transform: rotate(11deg) translateX(2.2px) } 52% { transform: rotate(7deg) translateX(1.2px) } 64% { transform: rotate(-1.5deg) } }
+@keyframes dc-clink-r { 0%,28%,100% { transform: rotate(0) } 44% { transform: rotate(-11deg) translateX(-2.2px) } 52% { transform: rotate(-7deg) translateX(-1.2px) } 64% { transform: rotate(1.5deg) } }
+@keyframes dc-clink-s { 0%,40% { opacity: 0; transform: translateY(4px) scale(.4) } 46% { opacity: 1; transform: translateY(-2px) scale(1.1) } 72% { opacity: 0; transform: translateY(-10px) scale(.8) } 100% { opacity: 0 } }
+@keyframes dc-clock-min { 0% { transform: rotate(-42deg) } 14% { transform: rotate(-35deg) } 28% { transform: rotate(-28deg) } 42% { transform: rotate(-21deg) } 56% { transform: rotate(-14deg) } 70% { transform: rotate(-7deg) } 84%,94% { transform: rotate(0) } 100% { transform: rotate(-42deg) } }
+@keyframes dc-clock-mid { 0%,80%,100% { opacity: .2; transform: scale(.85) } 86%,93% { opacity: 1; transform: scale(1.3) } }
+@keyframes dc-crown { 0%,100% { transform: rotate(-2.2deg) translateX(-.6px) } 50% { transform: rotate(2.4deg) translateX(.7px) } }
+@keyframes dc-frond { 0%,100% { transform: rotate(-3.2deg) } 50% { transform: rotate(3.4deg) } }
+@keyframes dc-bat-l { 0%,100% { transform: rotate(-18deg) } 50% { transform: rotate(16deg) } }
+@keyframes dc-bat-r { 0%,100% { transform: rotate(18deg) } 50% { transform: rotate(-16deg) } }
+@keyframes dc-flicker { 0%,100% { opacity: .72 } 14% { opacity: 1 } 22% { opacity: .52 } 36% { opacity: .96 } 58% { opacity: .65 } 74% { opacity: 1 } 88% { opacity: .78 } }
+@keyframes dc-dangle { 0%,100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(3px) rotate(3deg) } }
+/* special parts of a drawing (a pack just puts these classes on <g> or shapes); --ph = phase of this copy */
+#decor .fw-ray, #decor .fw-ray-b, #decor .fw-ray-c { stroke-dasharray: 38; stroke-dashoffset: 38; animation: dc-fw-shoot 3.8s cubic-bezier(.18,.85,.3,1) infinite; animation-delay: var(--ph, 0s); }
+#decor .fw-ray-b { animation-delay: calc(-1.3s + var(--ph, 0s)); } #decor .fw-ray-c { animation-delay: calc(-2.4s + var(--ph, 0s)); }
+#decor .fw-spark, #decor .fw-spark-b, #decor .fw-spark-c { transform-box: fill-box; transform-origin: center; animation: dc-fw-spark 3.8s ease-out infinite; animation-delay: var(--ph, 0s); }
+#decor .fw-spark-b { animation-delay: calc(-1.3s + var(--ph, 0s)); } #decor .fw-spark-c { animation-delay: calc(-2.4s + var(--ph, 0s)); }
+#decor .clink-left { transform-origin: 14px 43px; animation: dc-clink-l 4.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .clink-right { transform-origin: 34px 43px; animation: dc-clink-r 4.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .clink-splash { transform-box: fill-box; transform-origin: center; animation: dc-clink-s 4.2s ease-out infinite; animation-delay: var(--ph, 0s); }
+#decor .clock-minute { transform-origin: 24px 26px; animation: dc-clock-min 7s steps(1, end) infinite; animation-delay: var(--ph, 0s); }
+#decor .clock-midnight { transform-box: fill-box; transform-origin: center; animation: dc-clock-mid 7s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .crown-breeze { transform-origin: 24px 24px; animation: dc-crown 7.5s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .pine-crown-breeze { transform-origin: 24px 22px; animation: dc-crown 9s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .frond-breeze { transform-origin: 27px 16px; animation: dc-frond 6.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .bat-wing-l { transform-origin: 20px 23px; animation: dc-bat-l .65s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .bat-wing-r { transform-origin: 28px 23px; animation: dc-bat-r .65s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .pumpkin-glow { animation: dc-flicker 2.8s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor .web-spider-dangle { transform-origin: 18px 18px; animation: dc-dangle 3.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+#decor.paused *, #decor.still * { animation-play-state: paused !important; }
+#decor .frz * { animation-play-state: paused !important; }
 #decor { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; color: var(--decor-color, var(--accent)); opacity: var(--decor-opacity, .35); }
 #decor.paused *, #decor.still * { animation-play-state: paused !important; }
 #decor .m-sway { transform-origin: 50% 0; }
@@ -73,7 +107,7 @@ const KEYFRAMES = `
 #decor .dc { position: absolute; will-change: transform; }
 #decor .dc svg { width: 100%; height: 100%; display: block; overflow: visible; }
 `;
-const DEFAULT_SPEED: Record<Motion, number> = { fall: 16, rise: 18, drift: 60, float: 6, sway: 5, twinkle: 3.5, pulse: 3, wave: 7, spin: 20, none: 0 };
+const DEFAULT_SPEED: Record<Motion, number> = { fall: 16, rise: 18, drift: 60, float: 6, rain: 9, sway: 5, twinkle: 3.5, pulse: 3, wave: 7, spin: 20, none: 0 };
 
 // where the drawings may sit, as fractions of the window: [x0, x1, y0, y1] in percent. The centre stays free.
 const RECTS: Record<Exclude<Zone, 'sides' | 'edges' | 'corners'>, [number, number, number, number]> = {
@@ -135,6 +169,7 @@ export function render() {
   host.style.setProperty('--decor-color', set.color === 'accent' ? 'var(--accent)' : 'var(--text-secondary)');
   host.classList.toggle('paused', document.hidden);
   const kids: HTMLElement[] = [];
+  const wind = Math.random() < 0.5;
   for (const { p, m } of active) {
     for (const it of p.items) {
       const motion = it.motion ?? 'float', zone = it.zone ?? 'edges', [s0, s1] = it.size ?? [18, 34];
@@ -144,7 +179,7 @@ export function render() {
         const svg = cleanSvg(it.svg); if (!svg) break;
         const el = document.createElement('div'); el.className = 'dc m-' + motion;
         const sz = s0 + Math.random() * Math.max(0, s1 - s0), [x0, x1, y0, y1] = rectFor(zone);
-        const long = motion === 'fall' || motion === 'rise' || motion === 'drift';
+        const long = motion === 'fall' || motion === 'rise' || motion === 'drift' || motion === 'rain';
         el.style.width = el.style.height = sz.toFixed(0) + 'px';
         el.style.left = `calc(${(x0 + Math.random() * (x1 - x0)).toFixed(1)}% - ${(sz / 2).toFixed(0)}px)`;
         // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
@@ -171,11 +206,19 @@ export function render() {
               run(sp, 'dc-spin', 6 + Math.random() * 10, 'linear', Math.random() < 0.5 ? 'reverse' : '');
               sx.append(sp); inner = sp;
             }
+          } else if (motion === 'rain') {
+            // slanting rain: the drawing is slanted one way and falls along that same slant; one wind direction at a time
+            run(el, wind ? 'dc-rain-r' : 'dc-rain-l', dur * (0.8 + Math.random() * 0.4), 'linear');
+            if (wind) svg.style.transform = 'scaleX(-1)';
           } else {
             const d = dur * (0.7 + Math.random() * 0.7);
             run(el, `dc-${motion}`, d, long || motion === 'spin' ? 'linear' : 'ease-in-out');
           }
         }
+        // special parts (firework rays, clinking glasses, clock hand...) get a phase of their own; frozen ones stop on their best frame
+        const ph = !frozen ? -Math.random() * 10 : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
+        svg.style.setProperty('--ph', ph.toFixed(2) + 's');
+        if (frozen) el.classList.add('frz');
         // parts of a drawing marked class="glow" (tree toys, candle flames) light up and fade one by one; not on tiny copies
         if (sz >= 26) svg.querySelectorAll<SVGElement>('.glow').forEach(g => {
           g.style.animation = `dc-glow ${((1.6 + Math.random() * 2.6) / set.speed).toFixed(1)}s ease-in-out ${(-Math.random() * 4).toFixed(1)}s infinite`;
