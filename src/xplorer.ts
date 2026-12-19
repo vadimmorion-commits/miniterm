@@ -165,7 +165,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
         btn('move-to', t('Переместить в другую панель (F6)'), () => void xfer(true), !n),
       ] : []),
       sp,
-      ...(ctx.dual() ? [] : [btn('eye', t('Просмотр файла'), () => { prefs.prev = !prefs.prev; savePrefs(); applyPrev(); drawBar(); }, false)]),
+      btn('eye', t('Просмотр файла'), () => { prefs.prev = !prefs.prev; savePrefs(); applyPrev(); drawBar(); if (prefs.prev) void showPrev(); ctx.other()?.layout(); }, false),
       btn('panel-left', ctx.dual() ? t('Один экран') : t('Два экрана'), () => ctx.toggleDual(), false),
       btn('layout-grid', t('Вид'), ev => viewMenu(ev), false),
       btn('columns', t('Колонки'), ev => colsMenu(ev), false),
@@ -619,7 +619,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   }
 
   function applyPrev() {
-    $split.hidden = $prev.hidden = !prefs.prev || ctx.dual(); // two panels: no preview
+    $split.hidden = $prev.hidden = !prefs.prev; // each panel has its own preview (also in two-panel mode)
     $prev.style.height = prefs.prevH + 'px';
     schedulePrev();
   }
@@ -627,7 +627,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
     const d = document.createElement('div'); d.className = 'xempty' + (bad ? ' bad' : ''); d.textContent = text; $prev.replaceChildren(d);
   }
   function schedulePrev() {
-    if (!prefs.prev || ctx.dual() || !visible()) return;
+    if (!prefs.prev || !visible()) return;
     window.clearTimeout(prevT);
     prevT = window.setTimeout(() => void showPrev(), 120);
   }
@@ -668,7 +668,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   applyPrev();
 
   $q.addEventListener('input', () => { if (visible()) draw(); });
-  const api: PanelApi = { setDir: p => ctx.setRoot(p), dir: () => dir, load, focus: () => $list.focus(), reveal: (name: string) => { pendingSel = name; }, layout: () => { applyPrev(); drawBar(); }, host };
+  const api: PanelApi = { setDir: p => ctx.setRoot(p), dir: () => dir, load, focus: () => $list.focus(), reveal: (name: string) => { pendingSel = name; }, layout: () => { applyPrev(); drawBar(); if (prefs.prev) schedulePrev(); }, host };
   panels.add(api);
   return api;
 }
