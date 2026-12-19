@@ -4,6 +4,7 @@
 // "Static" is the same drawing with the animation paused at a random phase: one asset, two variants.
 import { invoke } from '@tauri-apps/api/core';
 import { t } from './i18n';
+import { setPet, type PetKind, type PetAction } from './pets';
 
 export type Motion = 'fall' | 'rise' | 'drift' | 'float' | 'sway' | 'twinkle' | 'pulse' | 'wave' | 'spin' | 'none';
 export type Zone = 'top' | 'bottom' | 'left' | 'right' | 'sides' | 'edges' | 'corners';
@@ -25,11 +26,12 @@ export interface DecorPack {
   items: DecorItem[];
   strings?: Record<string, { uk: string; en: string }>;
 }
-type Mode = 'auto' | 'off' | 'static' | 'move';
-interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; modes: Record<string, Mode> }
+type Mode = 'static' | 'move';
+/** One thing at a time: 'auto' (holiday packs by their dates), 'none', a pack id, or 'pet:cat' / 'pet:dog' / 'pet:spider'. */
+interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; sel: string; mode: Mode; act: PetAction }
 
 const KEY = 'miniterm.decor.v1';
-const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, modes: {} };
+const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto' };
 try { Object.assign(set, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
 set.speed = Math.min(3, Math.max(0.25, Number(set.speed) || 1));
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch { /* ignore */ } };
@@ -98,10 +100,11 @@ function inDates(d?: { from: string; to: string }): boolean {
   if (a < 0 || b < 0) return false;
   return a <= b ? cur >= a && cur <= b : cur >= a || cur <= b; // wraps over the new year
 }
-/** What a pack does right now: 'move' | 'static' | 'off'. */
+/** What a pack does right now: 'move' | 'static' | 'off'. Only the chosen pack (or, in "auto", the holiday packs in their dates) is shown. */
 function effective(p: DecorPack): 'move' | 'static' | 'off' {
-  const m = set.modes[p.id] ?? (p.dates ? 'auto' : 'off');
-  const eff = m === 'auto' ? (inDates(p.dates) ? 'move' : 'off') : m;
+  const on = set.sel === 'auto' ? inDates(p.dates) : set.sel === p.id;
+  if (!on) return 'off';
+  const eff = set.mode;
   if (eff === 'move' && matchMedia('(prefers-reduced-motion: reduce)').matches) return 'static';
   return eff;
 }
@@ -115,6 +118,8 @@ function ensureLayer(): HTMLElement {
 }
 
 export function render() {
+  const pet = set.sel.startsWith('pet:') ? set.sel.slice(4) as PetKind : null;
+  setPet(pet, set.act, Math.min(1, set.opacity + 0.4));
   const active = packs.map(p => ({ p, m: effective(p) })).filter(x => x.m !== 'off');
   if (!active.length) { layer?.replaceChildren(); return; }
   const host = ensureLayer();
@@ -182,49 +187,45 @@ export function decorSettings(): HTMLElement {
   const h = document.createElement('div'); h.className = 'themecat'; h.textContent = t('Оформление и праздники'); box.append(h);
   const openDir = document.createElement('button'); openDir.className = 'field'; openDir.textContent = t('Открыть папку плагинов');
   openDir.onclick = () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); };
-  if (!packs.length) {
-    // no pack plugins installed: show the (empty) list and say what to do
-    const row = document.createElement('label'); row.className = 'gamrow';
-    const nm = document.createElement('span'); nm.textContent = t('Набор'); nm.style.minWidth = '130px';
-    const sel = document.createElement('select'); sel.className = 'field'; sel.disabled = true;
-    const o = document.createElement('option'); o.textContent = t('— нет установленных наборов —'); sel.append(o);
-    row.append(nm, sel);
-    const d = document.createElement('div'); d.className = 'dimtxt';
-    d.textContent = t('Наборы декораций — это плагины. Скачайте плагин-набор (.js), положите его в папку плагинов и перезапустите MiniTerm.');
-    box.append(row, d, openDir); return box;
-  }
   const again = () => { save(); render(); };
-  // one compact pair instead of a row per pack: pick a pack in the list (its current mode is shown next to the name), then set its mode
+  // ONE thing at a time: pick it in the list, then its mode. Switching replaces the previous one (nothing stays behind).
   const ordered = [...packs].sort((a, b) => Number(!!b.dates) - Number(!!a.dates)); // holidays first
-  const modeLabel = (m: Mode) => ({ auto: t('Авто по датам'), off: t('Выкл'), static: t('Статика'), move: t('Движение') }[m]);
-  const modeOf = (p: DecorPack): Mode => set.modes[p.id] ?? (p.dates ? 'auto' : 'off');
-  const optText = (p: DecorPack) => `${t(p.title)} — ${modeLabel(modeOf(p))}`;
-  const packRow = document.createElement('label'); packRow.className = 'gamrow';
-  const packTxt = document.createElement('span'); packTxt.textContent = t('Набор'); packTxt.style.minWidth = '130px';
-  const packSel = document.createElement('select'); packSel.className = 'field';
-  for (const p of ordered) { const o = document.createElement('option'); o.value = p.id; o.textContent = optText(p); packSel.append(o); }
-  packSel.value = (ordered.find(p => modeOf(p) !== 'off') ?? ordered[0]).id;
-  packRow.append(packTxt, packSel);
-  const modeRow = document.createElement('label'); modeRow.className = 'gamrow';
-  const modeTxt = document.createElement('span'); modeTxt.textContent = t('Режим'); modeTxt.style.minWidth = '130px';
+  const row = (label: string, ctl: HTMLElement) => { const r = document.createElement('label'); r.className = 'gamrow'; const s = document.createElement('span'); s.textContent = label; s.style.minWidth = '130px'; r.append(s, ctl); return r; };
+  const what = document.createElement('select'); what.className = 'field';
+  const add = (parent: HTMLElement, v: string, l: string) => { const o = document.createElement('option'); o.value = v; o.textContent = l; parent.append(o); };
+  add(what, 'auto', t('Авто по праздникам')); add(what, 'none', t('Ничего'));
+  if (ordered.length) { const g = document.createElement('optgroup'); g.label = t('Наборы'); for (const p of ordered) add(g, p.id, t(p.title)); what.append(g); }
+  const pg = document.createElement('optgroup'); pg.label = t('Питомцы');
+  add(pg, 'pet:cat', t('Кошка')); add(pg, 'pet:dog', t('Собака')); add(pg, 'pet:spider', t('Паучок')); what.append(pg);
+  what.value = [...what.options].some(o => o.value === set.sel) ? set.sel : 'auto';
   const modeSel = document.createElement('select'); modeSel.className = 'field';
-  modeRow.append(modeTxt, modeSel);
-  const cur = () => ordered.find(p => p.id === packSel.value)!;
-  const fillModes = () => {
-    const p = cur();
+  const modeRow = row(t('Режим'), modeSel);
+  const fillMode = () => {
+    const pet = what.value.startsWith('pet:');
+    modeRow.style.display = what.value === 'none' ? 'none' : '';
     modeSel.replaceChildren();
-    const opts: Mode[] = [...(p.dates ? ['auto' as Mode] : []), 'off', 'static', 'move'];
-    for (const v of opts) { const o = document.createElement('option'); o.value = v; o.textContent = modeLabel(v); modeSel.append(o); }
-    modeSel.value = modeOf(p);
+    if (pet) {
+      const sp = what.value === 'pet:spider';
+      add(modeSel, 'auto', t('Сам решает')); add(modeSel, 'walk', sp ? t('Спускается и поднимается') : t('Только ходит')); add(modeSel, 'rest', sp ? t('Висит') : t('Сидит'));
+      modeSel.value = set.act;
+    } else {
+      add(modeSel, 'move', t('Движение')); add(modeSel, 'static', t('Статика'));
+      modeSel.value = set.mode;
+    }
   };
-  packSel.onchange = fillModes;
+  what.onchange = () => { set.sel = what.value; fillMode(); again(); };
   modeSel.onchange = () => {
-    const p = cur(); set.modes[p.id] = modeSel.value as Mode;
-    const o = [...packSel.options].find(x => x.value === p.id); if (o) o.textContent = optText(p);
+    if (what.value.startsWith('pet:')) set.act = modeSel.value as PetAction;
+    else set.mode = modeSel.value as Mode; // one mode for every pack: switching packs keeps it
     again();
   };
-  fillModes();
-  box.append(packRow, modeRow);
+  fillMode();
+  box.append(row(t('Показывать'), what), modeRow);
+  if (!packs.length) {
+    const d = document.createElement('div'); d.className = 'dimtxt';
+    d.textContent = t('Наборы декораций — это плагины. Скачайте плагин-набор (.js), положите его в папку плагинов и перезапустите MiniTerm.');
+    box.append(d);
+  }
   const mk = (label: string, ctl: HTMLElement) => { const r = document.createElement('label'); r.className = 'gamrow'; const s = document.createElement('span'); s.textContent = label; r.append(s, ctl); box.append(r); };
   const op = document.createElement('input'); op.type = 'range'; op.min = '10'; op.max = '80'; op.step = '5'; op.value = String(Math.round(set.opacity * 100));
   op.oninput = () => { set.opacity = Number(op.value) / 100; again(); };
@@ -245,3 +246,6 @@ export function decorSettings(): HTMLElement {
   box.append(openDir);
   return box;
 }
+
+// pets need no pack plugin: draw whatever is selected as soon as the page exists
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => render()); else render();
