@@ -1318,8 +1318,16 @@ function toggleFiles() {
   ui.files = !ui.files; applyLayout();
   if (ui.files) { syncExplorer(true); void explRender(); }
 }
+// PSReadLine colours of the theme: written to a file that every PowerShell tab re-reads at its next prompt
+function syncPsColors() { void invoke('ps_colors_write', { text: psReadLineScript(ui.theme, termBg(ui.theme)) }).catch(() => { /* best effort */ }); }
+syncPsColors();
+// Claude Code reads light/dark only when it starts: a running one keeps its colours until restarted
+let isLightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
+let modeFlipped = false;
 function applyThemeAll() {
-  applyTermBg();
+  applyTermBg(); syncPsColors();
+  const lightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
+  if (lightNow !== isLightNow) { isLightNow = lightNow; modeFlipped = true; }
   for (const p of panes.values()) {
     p.term.options.theme = effTheme(ui.theme);
     try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
@@ -1328,7 +1336,7 @@ function applyThemeAll() {
   saveUi();
 }
 function setTheme(id: ThemeId) {
-  ui.theme = id; ui.bgColor = ''; ui.gamma = 0;
+  ui.theme = id; ui.bgColor = ''; ui.gamma = 0; syncPsColors();
   document.documentElement.dataset.theme = id;
   applyThemeAll();
 }
@@ -1342,7 +1350,7 @@ function drawThemeCards() {
       const b = document.createElement('button');
       b.className = 'themecard' + (th.id === ui.theme ? ' on' : '');
       b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
-      (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(th.id).background);
+      (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(th.id).cursor || xtermTheme(th.id).background); // main colour of the theme
       (b.querySelector('.tn span') as HTMLElement).textContent = th.name;
       (b.querySelector('.tb') as HTMLElement).textContent = th.badge;
       b.onclick = () => { setTheme(th.id); drawThemeCards(); };
@@ -1371,6 +1379,10 @@ function drawThemeCards() {
   pick.oninput = () => { ui.bgColor = pick.value; applyThemeAll(); };
   pick.onchange = () => drawThemeCards();
   row.append(pick); out.push(row);
+  const note = document.createElement('div'); note.className = 'dimtxt';
+  note.textContent = (modeFlipped ? '⚠ ' : '') + t('Светлый / тёмный режим подхватывает только Claude Code, запущенный после смены темы: перезапустите его во вкладке (/exit и снова claude).');
+  if (modeFlipped) note.style.color = 'var(--warn, #e5a23a)';
+  out.push(note);
   const gr = document.createElement('label'); gr.className = 'gamrow';
   const gl = document.createElement('span'); gl.textContent = t('Гамма фона') + ': ' + ui.gamma;
   const gs = document.createElement('input'); gs.type = 'range'; gs.min = '-50'; gs.max = '50'; gs.step = '1'; gs.value = String(ui.gamma);
@@ -1378,9 +1390,6 @@ function drawThemeCards() {
   const gz = document.createElement('button'); gz.className = 'field'; gz.textContent = '0'; gz.title = t('Сбросить');
   gz.onclick = () => { ui.gamma = 0; applyThemeAll(); drawThemeCards(); };
   gr.append(gl, gs, gz); out.push(gr);
-  const cp = document.createElement('button'); cp.className = 'field'; cp.textContent = t('Копировать цвета PSReadLine');
-  cp.onclick = () => { void navigator.clipboard.writeText(psReadLineScript(ui.theme)).then(() => { cp.textContent = '✓ ' + t('Копировать цвета PSReadLine'); cp.title = t('Скопировано. Вставьте в профиль PowerShell ($PROFILE), чтобы цвета набираемой команды совпали с темой.'); setTimeout(() => { cp.textContent = t('Копировать цвета PSReadLine'); }, 2500); }); };
-  out.push(cp);
   $themeCards.replaceChildren(...out);
 }
 function setFont(n: number) {

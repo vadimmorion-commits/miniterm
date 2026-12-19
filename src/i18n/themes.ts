@@ -39,4 +39,5 @@ export const D: Dict = {
   'Свой цвет': { uk: 'Свій колір', en: 'Custom colour' },
   'Гамма фона': { uk: 'Гамма фону', en: 'Background gamma' },
   'Сбросить': { uk: 'Скинути', en: 'Reset' },
+  'Светлый / тёмный режим подхватывает только Claude Code, запущенный после смены темы: перезапустите его во вкладке (/exit и снова claude).': { uk: 'Світлий / темний режим підхоплює лише Claude Code, запущений після зміни теми: перезапустіть його у вкладці (/exit і знову claude).', en: 'Only Claude Code started after the theme change picks up light / dark mode: restart it in the tab (/exit, then claude again).' },
 };

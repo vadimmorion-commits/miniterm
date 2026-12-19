@@ -38,7 +38,7 @@ export const D: Dict = {
   // settings
   'Настройки MiniTerm': { uk: 'Налаштування MiniTerm', en: 'MiniTerm settings' },
   'Внешний вид и терминал': { uk: 'Вигляд і термінал', en: 'Appearance and terminal' },
-  'Клавиша и система': { uk: 'Клавіша і система', en: 'Key and system' },
+  'Система': { uk: 'Система', en: 'System' },
   'Тема оформления (UI и терминал)': { uk: 'Тема оформлення (інтерфейс і термінал)', en: 'Theme (UI and terminal)' },
   'Шрифт терминала': { uk: 'Шрифт терміналу', en: 'Terminal font' },
   'После перезапуска вернуть разговоры агентов (claude, mlai, …)': { uk: 'Після перезапуску повернути розмови агентів (claude, mlai, …)', en: 'After restart, restore agent conversations (claude, mlai, …)' },

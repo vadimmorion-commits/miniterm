@@ -195,8 +195,14 @@ fn b64(bytes: &[u8]) -> String {
     out
 }
 
+/// PowerShell init: before every prompt, re-apply the PSReadLine colours when the theme file (MINITERM_PS_COLORS) has changed,
+/// so the syntax colours follow the MiniTerm theme in every open tab without touching $PROFILE.
+const COLORS_INIT_PS: &str = r#"
+try { $global:__mtT = [datetime]::MinValue; $global:__mtP = $function:prompt; function global:prompt { try { $f = $env:MINITERM_PS_COLORS; if ($f -and (Test-Path -LiteralPath $f)) { $t = (Get-Item -LiteralPath $f).LastWriteTimeUtc; if ($t -ne $global:__mtT) { $global:__mtT = $t; . $f } } } catch {}; if ($global:__mtP) { & $global:__mtP } else { "PS $($executionContext.SessionState.Path.CurrentLocation)> " } } } catch {}"#;
+
 fn history_init_arg() -> String {
-    let utf16: Vec<u8> = HISTORY_INIT_PS.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let init = format!("{HISTORY_INIT_PS}{COLORS_INIT_PS}");
+    let utf16: Vec<u8> = init.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
     b64(&utf16)
 }
 
@@ -211,6 +217,7 @@ fn spawn_shell(
         cmd.arg("-NoLogo");
         if let Some(p) = hist_log {
             cmd.env("MINITERM_HISTORY_LOG", p);
+            cmd.env("MINITERM_PS_COLORS", std::path::Path::new(p).with_file_name("pscolors.ps1"));
             cmd.arg("-NoExit");
             cmd.arg("-EncodedCommand");
             cmd.arg(history_init_arg());
@@ -1007,6 +1014,13 @@ fn store_path(app: &AppHandle, name: &str) -> Result<std::path::PathBuf, String>
     Ok(dir.join(name))
 }
 
+/// PSReadLine colour script of the current theme; the shells pick it up at their next prompt (see COLORS_INIT_PS).
+#[tauri::command]
+fn ps_colors_write(app: AppHandle, text: String) -> Result<(), String> {
+    let p = store_path(&app, "pscolors.ps1")?;
+    std::fs::write(&p, text.as_bytes()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn debug_log(app: AppHandle, text: String) -> Result<String, String> {
     let _t = track("debug_log");
@@ -1556,6 +1570,33 @@ fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
 }
 
+/// Writes to update.log the window's icon handles (WM_GETICON small/big/small2) and the exe's size/mtime at start and whenever the state changes
+/// (checked every 20 s). If a handle becomes 0 the window lost its icon; if the handles stay set while the taskbar is blank, it is Explorer's cache.
+#[cfg(windows)]
+fn icon_watch(w: tauri::WebviewWindow) {
+    extern "system" {
+        fn SendMessageTimeoutW(h: isize, msg: u32, wp: usize, lp: isize, flags: u32, ms: u32, res: *mut usize) -> isize;
+        fn IsIconic(h: isize) -> i32;
+        fn IsWindowVisible(h: isize) -> i32;
+    }
+    let mut last = String::new();
+    let mut n = 0u32;
+    loop {
+        if let Ok(h) = w.hwnd() {
+            let h = h.0 as isize;
+            let get = |kind: usize| -> usize { let mut r = 0usize; unsafe { if SendMessageTimeoutW(h, 0x007F, kind, 0, 2, 300, &mut r) == 0 { return usize::MAX; } } r };
+            let exe = std::env::current_exe().ok().and_then(|e| std::fs::metadata(e).ok()).map(|m| {
+                let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+                format!("{}b@{}", m.len(), t)
+            }).unwrap_or_else(|| "exe?".into());
+            let st = unsafe { format!("small={} big={} small2={} iconic={} visible={} exe={}", get(0) != 0, get(1) != 0, get(2) != 0, IsIconic(h), IsWindowVisible(h), exe) };
+            if st != last || n % 90 == 0 { ulog(&format!("icon: {st}")); last = st; }
+        }
+        n += 1;
+        std::thread::sleep(std::time::Duration::from_secs(20));
+    }
+}
+
 /// After a self-update the old process spawns the new exe right away; the new one waits here until the old pid is gone.
 #[cfg(windows)]
 fn wait_for_parent_exit() {
@@ -1602,11 +1643,17 @@ fn main() {
                 let _ = w.set_icon(ic.clone());
                 let w2 = w.clone();
                 std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = w2.set_icon(ic); });
+                // diagnostics only (no refreshes): log what Windows reports for the window icon, to see when and why the taskbar icon goes blank
+                #[cfg(windows)]
+                {
+                    let w4 = w.clone();
+                    std::thread::spawn(move || icon_watch(w4));
+                }
             }
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

@@ -84,9 +84,13 @@ export function isThemeId(v: unknown): v is ThemeId { return typeof v === 'strin
 export function xtermTheme(id: ThemeId): ITheme { return XTERM[id]; }
 
 /** PowerShell profile lines that make PSReadLine syntax colours match the theme. */
-export function psReadLineScript(id: ThemeId): string {
+export function psReadLineScript(id: ThemeId, bg?: string): string {
   const c = PS[id];
   const name = THEME_LIST.find(x => x.id === id)?.name ?? id;
   const rows = (Object.keys(c) as (keyof PsColors)[]).map(k => `  ${k.padEnd(16)} = '${c[k]}'`).join('\n');
-  return `# PowerShell profile ($PROFILE) - MiniTerm theme: ${name}\nSet-PSReadLineOption -Colors @{\n${rows}\n}\n`;
+  // COLORFGBG ("foreground;background" ANSI indexes) tells programs started from this shell, e.g. Claude Code, whether the terminal is light
+  const hex = String(bg ?? XTERM[id].background ?? '#000000').replace('#', '');
+  const lum = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16) || 0).reduce((a, v, i) => a + v * [0.299, 0.587, 0.114][i], 0);
+  const fgbg = lum > 140 ? '0;15' : '15;0';
+  return `# MiniTerm theme: ${name} (applied automatically, do not edit)\nSet-PSReadLineOption -Colors @{\n${rows}\n}\n$env:COLORFGBG = '${fgbg}'\n`;
 }

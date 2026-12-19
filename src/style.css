@@ -471,7 +471,7 @@ body.xpdual #fgrip { display:none !important; }
 .themecard:hover { border-color:var(--border-default); }
 .themecard.on { border-color:var(--accent); }
 .themecard .tn { display:flex; align-items:center; gap:6px; font-weight:600; }
-.themecard .tn i { width:12px; height:12px; border-radius:3px; flex:none; border:1px solid var(--border-default); }
+.themecard .tn i { width:14px; height:14px; border-radius:3px; flex:none; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.45); box-sizing:border-box; }
 .themecard .tb { font-size:var(--text-xs); color:var(--text-muted); margin-top:4px; }
 #themeCards { display:flex; flex-direction:column; gap:6px; }
 #themeCards .field { align-self:flex-start; margin-top:6px; }

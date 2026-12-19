@@ -340,7 +340,14 @@ export function mountSttSettings(host: HTMLElement) {
       if (a.prov === 'custom' || a.prov === 'cloudflare' || a.prov === 'azure') {
         const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); };
         if (a.prov === 'cloudflare') b.placeholder = '32-символьный Account ID'; else if (a.prov === 'azure') b.placeholder = 'my-speech или westeurope';
-        card.append(lab(t(a.prov === 'custom' ? 'Адрес API' : a.prov === 'cloudflare' ? 'Account ID' : 'Имя ресурса / регион'), b));
+        let bw: HTMLElement = b;
+        if (a.prov === 'cloudflare') { // the Account ID is semi-secret: hidden until the eye is pressed
+          b.type = 'password'; b.autocomplete = 'off';
+          const eye = el('button', 'btn', '👁'); eye.title = t('Показать / скрыть');
+          eye.onclick = () => { b.type = b.type === 'password' ? 'text' : 'password'; };
+          const w = el('div', 'row2'); w.append(b, eye); bw = w;
+        }
+        card.append(lab(t(a.prov === 'custom' ? 'Адрес API' : a.prov === 'cloudflare' ? 'Account ID' : 'Имя ресурса / регион'), bw));
       }
       const hint = el('div', 'dimtxt', hintText(a)); hintEls.set(a.id, hint); card.append(hint);
       if (a.hide) for (const c of Array.from(card.children)) if (c !== top) (c as HTMLElement).hidden = true;
