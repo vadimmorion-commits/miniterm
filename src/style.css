@@ -826,3 +826,11 @@ body.toolswide #main { display:none; }
 .relhead b { font-size:var(--text-base, 14px); color:var(--accent); }
 
 .qhint { position:fixed; z-index:10002; pointer-events:none; max-width:420px; padding:5px 9px; border-radius:var(--r-md); background:var(--bg-elevated); border:1px solid var(--border-default); color:var(--text-primary); font-size:var(--text-xs); box-shadow:var(--shadow-modal); white-space:pre-wrap; word-break:break-all; }
+
+.bgrow { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.bgsw { width:26px; height:26px; border-radius:var(--r-md); border:1px solid var(--border-default); cursor:pointer; color:var(--text-muted); padding:0; font-size:10px; }
+.bgsw.on { outline:2px solid var(--accent); outline-offset:1px; }
+.bgpick { width:34px; height:26px; padding:0; border:1px solid var(--border-default); border-radius:var(--r-md); background:none; cursor:pointer; }
+.gamrow { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:var(--text-sm); color:var(--text-secondary); }
+.gamrow span { min-width:110px; }
+.gamrow input[type=range] { flex:1; }

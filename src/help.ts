@@ -61,6 +61,7 @@ const RU: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '18.12.2026', items: [
+      'Настройки → Темы: «Фон терминала» (как в теме, чёрный, белый, цвета палитры темы или свой) и ползунок «Гамма фона» (затемнить / осветлить); MiniTerm отвечает программам на запрос цвета фона, поэтому в светлых темах Claude Code не рисует тёмные полосы (в нём /theme → auto). Диктовка: кнопка ▾ сворачивает настройки аккаунта (скрывает Account ID и ключ), галочка отключает аккаунт; исправлена ошибка языка у Cloudflare.',
       'Диктовка: новые провайдеры Cloudflare Workers AI (Whisper, 10 000 Neurons в день бесплатно; нужны Account ID и токен) и Azure AI Speech (Fast Transcription; имя ресурса и ключ) — запасные варианты; провайдер Google Gemini убран (нерабочий), его аккаунты удаляются при запуске.',
       'Дизайн из AI Studio: 18 тем (пастельные, Norton Commander, DOS, киберпанк) и 14 встроенных шрифтов терминала; кнопка «Копировать цвета PSReadLine».',
       'Проводник: режимы вида — «Подробно», «Список», «Значки» и «Крупные значки» (кнопка «Вид» на панели; у каждой из двух панелей свой режим); стрелки двигают по сетке, сортировка — в том же меню.',
@@ -172,6 +173,7 @@ const UK: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '18.12.2026', items: [
+      'Налаштування → Теми: «Фон термінала» (як у темі, чорний, білий, кольори палітри теми або свій) і повзунок «Гамма фону» (затемнити / освітлити); MiniTerm відповідає програмам на запит кольору фону, тому у світлих темах Claude Code не малює темні смуги (у ньому /theme → auto). Диктування: кнопка ▾ згортає налаштування акаунта (ховає Account ID і ключ), прапорець вимикає акаунт; виправлено помилку мови у Cloudflare.',
       'Диктування: нові провайдери Cloudflare Workers AI (Whisper, 10 000 Neurons на день безкоштовно; потрібні Account ID і токен) та Azure AI Speech (Fast Transcription; ім’я ресурсу і ключ) — запасні варіанти; провайдер Google Gemini прибрано (неробочий), його акаунти видаляються при запуску.',
       'Дизайн з AI Studio: 18 тем (пастельні, Norton Commander, DOS, кіберпанк) і 14 вбудованих шрифтів терміналу; кнопка «Копіювати кольори PSReadLine».',
       'Провідник: режими вигляду — «Докладно», «Список», «Значки» та «Великі значки» (кнопка «Вигляд» на панелі; у кожної з двох панелей свій режим); стрілки рухаються по сітці, сортування — у тому ж меню.',
@@ -283,6 +285,7 @@ const EN: Pack = {
   ],
   rel: [
     { v: '0.7.4', date: '2026-12-18', items: [
+      'Settings → Themes: «Terminal background» (as in theme, black, white, theme palette colours or your own) and a «Background gamma» slider (darken / lighten); MiniTerm answers programs’ background-colour query, so Claude Code no longer paints dark bars in light themes (set /theme → auto there). Dictation: the ▾ button collapses an account’s settings (hides the Account ID and key), the checkbox disables an account; fixed the Cloudflare language error.',
       'Dictation: new providers Cloudflare Workers AI (Whisper, 10,000 Neurons a day free; needs an Account ID and a token) and Azure AI Speech (Fast Transcription; resource name and key) — fallbacks; the Google Gemini provider was removed (not working), its accounts are dropped on start.',
       'AI Studio design: 18 themes (pastel, Norton Commander, DOS, cyberpunk) and 14 bundled terminal fonts; a "Copy PSReadLine colours" button.',
       'Explorer: view modes — Details, List, Icons and Large icons (the "View" button on the panel; each of the two panels has its own mode); arrow keys move across the grid, sorting is in the same menu.',

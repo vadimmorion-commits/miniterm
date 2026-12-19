@@ -32,4 +32,11 @@ export const D: Dict = {
   'Шрифт кнопок, списков и меню. У всех есть кириллица и похожие размеры, поэтому вёрстка не ломается': { uk: 'Шрифт кнопок, списків і меню. У всіх є кирилиця та схожі розміри, тож верстка не ламається', en: 'Font of buttons, lists and menus. All have Cyrillic and similar metrics, so the layout does not break' },
   'Копировать цвета PSReadLine': { uk: 'Копіювати кольори PSReadLine', en: 'Copy PSReadLine colours' },
   'Скопировано. Вставьте в профиль PowerShell ($PROFILE), чтобы цвета набираемой команды совпали с темой.': { uk: 'Скопійовано. Вставте в профіль PowerShell ($PROFILE), щоб кольори команди збіглися з темою.', en: 'Copied. Paste into your PowerShell profile ($PROFILE) so command colours match the theme.' },
+  'Фон терминала': { uk: 'Фон термінала', en: 'Terminal background' },
+  'Как в теме': { uk: 'Як у темі', en: 'As in theme' },
+  'Чёрный': { uk: 'Чорний', en: 'Black' },
+  'Белый': { uk: 'Білий', en: 'White' },
+  'Свой цвет': { uk: 'Свій колір', en: 'Custom colour' },
+  'Гамма фона': { uk: 'Гамма фону', en: 'Background gamma' },
+  'Сбросить': { uk: 'Скинути', en: 'Reset' },
 };

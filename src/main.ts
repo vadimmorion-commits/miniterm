@@ -81,12 +81,27 @@ import { initStt, mountSttSettings } from './stt';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId,
+const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0,
   uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
+if (!/^#[0-9a-f]{6}$/i.test(ui.bgColor)) ui.bgColor = '';
+ui.gamma = Math.max(-50, Math.min(50, Number(ui.gamma) || 0));
 ui.fontFamily = ui.fontFamily.replace(/'JetBrains Mono'(?! Variable)/, "'JetBrains Mono Variable'");
+// terminal background: theme colour by default, or a chosen colour; "gamma" lightens (+) or darkens (-) it
+function shadeHex(hex: string, g: number): string {
+  const k = Math.abs(g) / 100, to = g > 0 ? 255 : 0;
+  const ch = [1, 3, 5].map(i => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0'));
+  return '#' + ch.join('');
+}
+function termBg(id: ThemeId): string {
+  const base = ui.bgColor || String(xtermTheme(id).background);
+  return ui.gamma ? shadeHex(base, ui.gamma) : base;
+}
+function effTheme(id: ThemeId) { const bg = termBg(id); return { ...xtermTheme(id), background: bg, cursorAccent: bg }; }
+function applyTermBg() { document.documentElement.style.setProperty('--bg-terminal', termBg(ui.theme)); }
 document.documentElement.dataset.theme = ui.theme;
+applyTermBg();
 if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'compact';
 if (!UI_FONTS.some(f => f.id === ui.uiFont)) ui.uiFont = UI_FONTS[0].id;
 function applyUiFont() { document.documentElement.style.setProperty('--font-ui', (UI_FONTS.find(f => f.id === ui.uiFont) ?? UI_FONTS[0]).fam); }
@@ -474,7 +489,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     allowProposedApi: true,
     // the shell sits behind ConPTY, which repaints/reflows on its own: tell xterm so it does not fight it
     windowsPty: { backend: 'conpty', buildNumber: 22631 },
-    theme: xtermTheme(ui.theme),
+    theme: effTheme(ui.theme),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -525,6 +540,18 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     if (p) { pane.cwd = p; updateTabTitles(); syncExplorer(); save(); }
     return true;
   });
+  // OSC 10/11 colour queries ("what is the terminal fg/bg?"): xterm.js does not answer them, so TUIs such as Claude Code
+  // cannot tell a light theme from a dark one and paint dark bars on a light background
+  for (const [code, key] of [[10, 'foreground'], [11, 'background']] as const) {
+    term.parser.registerOscHandler(code, data => {
+      if (data !== '?') return false;
+      const hex = String(term.options.theme?.[key] ?? '').replace('#', '');
+      if (!/^[0-9a-f]{6}$/i.test(hex)) return true;
+      const c = [0, 2, 4].map(i => hex.slice(i, i + 2)).map(x => x + x).join('/');
+      void invoke('pty_write', { id, data: `\x1b]${code};rgb:${c}\x1b\\` });
+      return true;
+    });
+  }
   term.onData(d => {
     if (d === '\r') noteCommand(pane);
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
@@ -1291,15 +1318,19 @@ function toggleFiles() {
   ui.files = !ui.files; applyLayout();
   if (ui.files) { syncExplorer(true); void explRender(); }
 }
-function setTheme(id: ThemeId) {
-  ui.theme = id;
-  document.documentElement.dataset.theme = id;
+function applyThemeAll() {
+  applyTermBg();
   for (const p of panes.values()) {
-    p.term.options.theme = xtermTheme(id);
+    p.term.options.theme = effTheme(ui.theme);
     try { (p.term as unknown as { clearTextureAtlas?: () => void }).clearTextureAtlas?.(); } catch { /* ignore */ }
     p.term.refresh(0, p.term.rows - 1);
   }
   saveUi();
+}
+function setTheme(id: ThemeId) {
+  ui.theme = id; ui.bgColor = ''; ui.gamma = 0;
+  document.documentElement.dataset.theme = id;
+  applyThemeAll();
 }
 const $themeCards = document.getElementById('themeCards')!;
 function drawThemeCards() {
@@ -1319,6 +1350,34 @@ function drawThemeCards() {
     }
     out.push(grid);
   }
+  // terminal background: palette of the chosen theme as quick choices, own colour, gamma slider
+  const bh = document.createElement('div'); bh.className = 'themecat'; bh.textContent = t('Фон терминала'); out.push(bh);
+  const row = document.createElement('div'); row.className = 'bgrow';
+  const tx = xtermTheme(ui.theme);
+  const opts: { c: string; title: string }[] = [{ c: '', title: t('Как в теме') }, { c: '#000000', title: t('Чёрный') }, { c: '#ffffff', title: t('Белый') }];
+  for (const k of ['black', 'brightBlack', 'blue', 'green', 'yellow', 'red', 'magenta', 'cyan', 'white', 'foreground'] as const) {
+    const v = String(tx[k] ?? '').toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v) && !opts.some(o => o.c === v) && v !== String(tx.background).toLowerCase()) opts.push({ c: v, title: v });
+  }
+  for (const o of opts) {
+    const sw = document.createElement('button'); sw.className = 'bgsw' + (o.c === ui.bgColor ? ' on' : ''); sw.title = o.title;
+    sw.style.background = o.c || String(tx.background);
+    if (!o.c) sw.textContent = '●';
+    sw.onclick = () => { ui.bgColor = o.c; applyThemeAll(); drawThemeCards(); };
+    row.append(sw);
+  }
+  const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'bgpick'; pick.title = t('Свой цвет');
+  pick.value = ui.bgColor || String(tx.background);
+  pick.oninput = () => { ui.bgColor = pick.value; applyThemeAll(); };
+  pick.onchange = () => drawThemeCards();
+  row.append(pick); out.push(row);
+  const gr = document.createElement('label'); gr.className = 'gamrow';
+  const gl = document.createElement('span'); gl.textContent = t('Гамма фона') + ': ' + ui.gamma;
+  const gs = document.createElement('input'); gs.type = 'range'; gs.min = '-50'; gs.max = '50'; gs.step = '1'; gs.value = String(ui.gamma);
+  gs.oninput = () => { ui.gamma = Number(gs.value); gl.textContent = t('Гамма фона') + ': ' + ui.gamma; applyThemeAll(); };
+  const gz = document.createElement('button'); gz.className = 'field'; gz.textContent = '0'; gz.title = t('Сбросить');
+  gz.onclick = () => { ui.gamma = 0; applyThemeAll(); drawThemeCards(); };
+  gr.append(gl, gs, gz); out.push(gr);
   const cp = document.createElement('button'); cp.className = 'field'; cp.textContent = t('Копировать цвета PSReadLine');
   cp.onclick = () => { void navigator.clipboard.writeText(psReadLineScript(ui.theme)).then(() => { cp.textContent = '✓ ' + t('Копировать цвета PSReadLine'); cp.title = t('Скопировано. Вставьте в профиль PowerShell ($PROFILE), чтобы цвета набираемой команды совпали с темой.'); setTimeout(() => { cp.textContent = t('Копировать цвета PSReadLine'); }, 2500); }); };
   out.push(cp);

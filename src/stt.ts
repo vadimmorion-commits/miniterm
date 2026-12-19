@@ -6,7 +6,7 @@ import { t, tErr } from './i18n';
 import { ic } from './icons';
 
 export type Prov = 'groq' | 'openai' | 'mistral' | 'cloudflare' | 'azure' | 'custom';
-type Acc = { id: string; prov: Prov; label: string; model: string; base: string; on: boolean };
+type Acc = { id: string; prov: Prov; label: string; model: string; base: string; on: boolean; hide?: boolean };
 type Lng = 'auto' | 'uk' | 'ru' | 'en';
 type Cfg = {
   accs: Acc[]; strategy: 'fallback' | 'rotate'; lang: Lng; primary: 'uk' | 'ru' | 'en';
@@ -28,7 +28,7 @@ const MNOTE: Record<string, string> = {
   'gpt-4o-transcribe': 'точнее, платная', 'gpt-4o-mini-transcribe': 'дешевле, платная', 'whisper-1': 'классика',
 };
 const LNAME: Record<string, string> = { ukrainian: 'uk', russian: 'ru', english: 'en', belarusian: 'be', polish: 'pl', bulgarian: 'bg', german: 'de' };
-const LCF: Record<string, string> = { uk: 'ukrainian', ru: 'russian', en: 'english' };
+const LCF: Record<string, string> = { uk: 'uk', ru: 'ru', en: 'en' };
 const LAZ: Record<string, string> = { uk: 'uk-UA', ru: 'ru-RU', en: 'en-US' };
 const LCYCLE: Lng[] = ['auto', 'uk', 'ru', 'en'];
 
@@ -317,7 +317,10 @@ export function mountSttSettings(host: HTMLElement) {
       const on = el('input'); on.type = 'checkbox'; on.checked = a.on; on.onchange = () => { a.on = on.checked; save(); };
       const name = el('input', 'field'); name.value = a.label; name.placeholder = t('Название (например, Groq · личный)'); name.oninput = () => { a.label = name.value; save(); };
       const del = el('button', 'btn', '✕'); del.title = t('Удалить аккаунт'); del.onclick = () => { void invoke('db_cred_del', { id: 'stt-' + a.id }); cfg.accs = cfg.accs.filter(x => x !== a); save(); draw2(); };
-      top.append(on, el('b', '', PROVS[a.prov].name), name, del);
+      const fold = el('button', 'btn', a.hide ? '▸' : '▾'); fold.title = t('Свернуть / развернуть настройки аккаунта');
+      fold.onclick = () => { a.hide = !a.hide; save(); draw2(); };
+      top.append(fold, on, el('b', '', PROVS[a.prov].name), name, del);
+      if (!a.on) card.style.opacity = '0.6';
       const g = el('div', 'grid2');
       const presets = PROVS[a.prov].models;
       const model = el('input', 'field mono'); model.value = a.model; model.oninput = () => { a.model = model.value.trim(); save(); };
@@ -340,6 +343,7 @@ export function mountSttSettings(host: HTMLElement) {
         card.append(lab(t(a.prov === 'custom' ? 'Адрес API' : a.prov === 'cloudflare' ? 'Account ID' : 'Имя ресурса / регион'), b));
       }
       const hint = el('div', 'dimtxt', hintText(a)); hintEls.set(a.id, hint); card.append(hint);
+      if (a.hide) for (const c of Array.from(card.children)) if (c !== top) (c as HTMLElement).hidden = true;
       list.append(card);
     }
     host.append(list);
