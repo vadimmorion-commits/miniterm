@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { addStrings, t } from '../i18n';
+import { isDecorPack, registerDecorPack } from '../decor';
 import type { ExternalPlugin, Plugin } from './types';
 
 /** Plugins that live outside the app: every `*.js` in the `plugins` folder of the data folder is an ES module
@@ -14,6 +15,7 @@ export async function loadExternalPlugins(known: Plugin[]): Promise<Plugin[]> {
       url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
       const mod = await import(/* @vite-ignore */ url) as { default?: ExternalPlugin };
       const p = mod.default;
+      if (isDecorPack(p)) { if (p.strings) addStrings(p.strings); registerDecorPack(p); continue; } // a holiday pack, not a tool
       if (!p || typeof p.id !== 'string' || typeof p.title !== 'string' || typeof p.mount !== 'function') throw new Error('not a plugin');
       if (known.some(k => k.id === p.id) || out.some(k => k.id === p.id)) throw new Error('duplicate id ' + p.id);
       if (p.strings) addStrings(p.strings);

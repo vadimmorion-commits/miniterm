@@ -834,3 +834,4 @@ body.toolswide #main { display:none; }
 .gamrow { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:var(--text-sm); color:var(--text-secondary); }
 .gamrow span { min-width:110px; }
 .gamrow input[type=range] { flex:1; }
+.bgmore { background:var(--bg-surface); color:var(--text-secondary); font-size:14px; line-height:1; }

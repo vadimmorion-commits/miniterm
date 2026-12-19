@@ -68,7 +68,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
-import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, psReadLineScript, type ThemeId } from './themes';
+import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, themeMainColor, psReadLineScript, type ThemeId } from './themes';
 import { FONTS, FONT_CATS, UI_FONTS } from './fonts';
 import { ic, fileIcon, hydrateIcons } from './icons';
 import { createPanel } from './xplorer';
@@ -76,12 +76,13 @@ import { createQuickBar, pushRecent } from './quick';
 import { favs, loadFavs, saveFavs, findFav, folderNames, upsertFav, removeFav, DEFAULT_FOLDER, type Fav } from './favorites';
 import { plugins, type PluginApi, type PluginHandle } from './plugins';
 import { loadExternalPlugins } from './plugins/external';
+import { decorSettings } from './decor';
 import { h as domH, btn as domBtn } from './plugins/dom';
 import { initStt, mountSttSettings } from './stt';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
-const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0,
+const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
   uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
@@ -100,8 +101,18 @@ function termBg(id: ThemeId): string {
 }
 function effTheme(id: ThemeId) { const bg = termBg(id); return { ...xtermTheme(id), background: bg, cursorAccent: bg }; }
 function applyTermBg() { document.documentElement.style.setProperty('--bg-terminal', termBg(ui.theme)); }
+// gamma for the whole interface: the surface and border colours of the theme are shaded the same way (when ui.gammaAll is on)
+const GAMMA_VARS = ['--bg-app', '--bg-surface', '--bg-elevated', '--bg-hover', '--bg-active', '--border-subtle', '--border-default'];
+function applyUiGamma() {
+  const root = document.documentElement;
+  for (const v of GAMMA_VARS) root.style.removeProperty(v); // back to the theme's own values
+  if (!ui.gamma || !ui.gammaAll) return;
+  const cs = getComputedStyle(root);
+  for (const v of GAMMA_VARS) { const c = cs.getPropertyValue(v).trim(); if (/^#[0-9a-f]{6}$/i.test(c)) root.style.setProperty(v, shadeHex(c, ui.gamma)); }
+}
 document.documentElement.dataset.theme = ui.theme;
-applyTermBg();
+applyTermBg(); applyUiGamma();
+window.addEventListener('load', applyUiGamma);
 if (ui.density !== 'compact' && ui.density !== 'comfortable') ui.density = 'compact';
 if (!UI_FONTS.some(f => f.id === ui.uiFont)) ui.uiFont = UI_FONTS[0].id;
 function applyUiFont() { document.documentElement.style.setProperty('--font-ui', (UI_FONTS.find(f => f.id === ui.uiFont) ?? UI_FONTS[0]).fam); }
@@ -1324,8 +1335,9 @@ syncPsColors();
 // Claude Code reads light/dark only when it starts: a running one keeps its colours until restarted
 let isLightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
 let modeFlipped = false;
+let bgMoreOpen = false; // the opposite-lightness background suggestions are folded until the user opens them
 function applyThemeAll() {
-  applyTermBg(); syncPsColors();
+  applyUiGamma(); applyTermBg(); syncPsColors();
   const lightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
   if (lightNow !== isLightNow) { isLightNow = lightNow; modeFlipped = true; }
   for (const p of panes.values()) {
@@ -1350,7 +1362,7 @@ function drawThemeCards() {
       const b = document.createElement('button');
       b.className = 'themecard' + (th.id === ui.theme ? ' on' : '');
       b.innerHTML = '<div class="tn"><i></i><span></span></div><div class="tb"></div>';
-      (b.querySelector('i') as HTMLElement).style.background = String(xtermTheme(th.id).cursor || xtermTheme(th.id).background); // main colour of the theme
+      (b.querySelector('i') as HTMLElement).style.background = themeMainColor(th.id);
       (b.querySelector('.tn span') as HTMLElement).textContent = th.name;
       (b.querySelector('.tb') as HTMLElement).textContent = th.badge;
       b.onclick = () => { setTheme(th.id); drawThemeCards(); };
@@ -1367,12 +1379,24 @@ function drawThemeCards() {
     const v = String(tx[k] ?? '').toLowerCase();
     if (/^#[0-9a-f]{6}$/.test(v) && !opts.some(o => o.c === v) && v !== String(tx.background).toLowerCase()) opts.push({ c: v, title: v });
   }
-  for (const o of opts) {
+  // suggestions that match the theme (dark colours for a dark theme, light for a light one) are shown; the opposite ones sit behind "more"
+  const lumOf = (c: string) => [1, 3, 5].reduce((a, i, k) => a + (parseInt(c.slice(i, i + 2), 16) || 0) * [0.299, 0.587, 0.114][k], 0);
+  const themeLight = lumOf(String(tx.background)) > 140;
+  const swBtn = (o: { c: string; title: string }) => {
     const sw = document.createElement('button'); sw.className = 'bgsw' + (o.c === ui.bgColor ? ' on' : ''); sw.title = o.title;
     sw.style.background = o.c || String(tx.background);
     if (!o.c) sw.textContent = '●';
     sw.onclick = () => { ui.bgColor = o.c; applyThemeAll(); drawThemeCards(); };
-    row.append(sw);
+    return sw;
+  };
+  const near = opts.filter(o => !o.c || (lumOf(o.c) > 140) === themeLight), far = opts.filter(o => o.c && (lumOf(o.c) > 140) !== themeLight);
+  const showFar = bgMoreOpen || far.some(o => o.c === ui.bgColor); // a chosen colour is never hidden
+  for (const o of near) row.append(swBtn(o));
+  if (far.length) {
+    const more = document.createElement('button'); more.className = 'bgsw bgmore'; more.textContent = showFar ? '‹' : '…'; more.title = t(themeLight ? 'Тёмные цвета' : 'Светлые цвета');
+    more.onclick = () => { bgMoreOpen = !showFar; drawThemeCards(); };
+    row.append(more);
+    if (showFar) for (const o of far) row.append(swBtn(o));
   }
   const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'bgpick'; pick.title = t('Свой цвет');
   pick.value = ui.bgColor || String(tx.background);
@@ -1390,6 +1414,12 @@ function drawThemeCards() {
   const gz = document.createElement('button'); gz.className = 'field'; gz.textContent = '0'; gz.title = t('Сбросить');
   gz.onclick = () => { ui.gamma = 0; applyThemeAll(); drawThemeCards(); };
   gr.append(gl, gs, gz); out.push(gr);
+  const ga = document.createElement('label'); ga.className = 'gamrow';
+  const gc = document.createElement('input'); gc.type = 'checkbox'; gc.checked = ui.gammaAll;
+  gc.onchange = () => { ui.gammaAll = gc.checked; applyThemeAll(); };
+  const gt = document.createElement('span'); gt.textContent = t('Гамма для всего интерфейса (иначе только терминал)'); gt.style.minWidth = '0';
+  ga.append(gc, gt); out.push(ga);
+  out.push(decorSettings());
   $themeCards.replaceChildren(...out);
 }
 function setFont(n: number) {

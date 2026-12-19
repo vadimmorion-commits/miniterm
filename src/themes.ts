@@ -80,6 +80,38 @@ const PS: Record<ThemeId, PsColors> = {
   'holo-hud': {"Command": "#2ee6d6", "Parameter": "#8ab3cc", "Operator": "#9f8cff", "Variable": "#4ca6ff", "String": "#4ae39e", "Number": "#f5b841", "Keyword": "#ff6b7a", "Type": "#f7cb72", "Comment": "#668ca6", "Error": "#ff949f", "InlinePrediction": "#476880"},
 };
 
+/** The colour that identifies a theme (the UI accent from style.css; Norton Commander is known by its blue). */
+const MAIN: Record<ThemeId, string> = {
+  'dark': '#4c9aff',
+  'light': '#0969da',
+  'hc': '#4db2ff',
+  'violet-dusk': '#b8a2f8',
+  'sky-dusk': '#7fc2f5',
+  'sage-dusk': '#8cd1a4',
+  'amber-dusk': '#e29d74',
+  'rose-dusk': '#e599b2',
+  'violet-pastel': '#6e49c9',
+  'sky-pastel': '#146cb5',
+  'sage-pastel': '#1d7548',
+  'amber-pastel': '#b35325',
+  'peach-pastel': '#c24a38',
+  'norton': '#0000aa',
+  'dos-amber': '#ffb000',
+  'dos-green': '#44f26e',
+  'cyberpunk': '#00f0ff',
+  'holo-hud': '#2ee6d6',
+};
+/** Swatch colour: the accent, shifted so that the swatch looks like the theme: light pastel themes are softened towards white,
+ *  dark pastel themes (whose accents are light) are deepened towards black, so a dark theme does not get a light swatch. */
+export function themeMainColor(id: ThemeId): string {
+  const c = MAIN[id];
+  const cat = THEME_LIST.find(x => x.id === id)?.cat;
+  const [k, to] = cat === 'pastel-light' ? [0.4, 255] : cat === 'pastel-dark' ? [0.55, 0] : [1, 0];
+  if (k === 1) return c;
+  const h = [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * k + to * (1 - k)).toString(16).padStart(2, '0'));
+  return '#' + h.join('');
+}
+
 export function isThemeId(v: unknown): v is ThemeId { return typeof v === 'string' && Object.prototype.hasOwnProperty.call(XTERM, v); }
 export function xtermTheme(id: ThemeId): ITheme { return XTERM[id]; }
 
