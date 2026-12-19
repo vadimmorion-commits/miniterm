@@ -1,3 +1,4 @@
+import { initKeyNav } from './keynav';
 import './style.css';
 import { t, tErr, translateDom, lang, setLang, LANGS, type Lang } from './i18n';
 import '@fontsource-variable/manrope';
@@ -1448,7 +1449,7 @@ const KEYS: { sec: string; rows: [string, string][] }[] = [
     [t('Размер шрифта: больше / меньше / сброс'), 'Ctrl+= | Ctrl+- | Ctrl+0'] ] },
   { sec: t('Панели и поиск'), rows: [
     [t('Поиск по истории команд и избранное'), 'Ctrl+R'], [t('Боковая панель'), 'Ctrl+B'], [t('Проводник'), 'Ctrl+Shift+B'],
-    [t('Инструменты'), 'Ctrl+Shift+J'], [t('Это окно'), 'F1'] ] },
+    [t('Инструменты'), 'Ctrl+Shift+J'], [t('Следующий / предыдущий блок (терминал, вкладки, проводник, инструменты)'), 'Ctrl+F6 | Ctrl+Shift+F6'], [t('Это окно'), 'F1'] ] },
 ];
 const $keys = document.getElementById('keys')!;
 (() => {
@@ -2057,3 +2058,5 @@ if (ui.tools) selectTool(ui.tool);
     await newTab('');
   }
 })();
+
+initKeyNav(() => { const tb = tabs[activeTab]; if (tb) panes.get(tb.active)?.term.focus(); });

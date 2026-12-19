@@ -25,7 +25,7 @@ const RU: Pack = {
       'Галочка «С агентами» решает, переносить ли информацию о запущенных агентах (тогда предложит вернуть разговоры).',
     ] },
     { h: 'Панели и поиск', items: [
-      'Левая панель — `Ctrl+B`, проводник — `Ctrl+Shift+B`, инструменты справа — `Ctrl+Shift+J`.',
+      'Левая панель — `Ctrl+B`, проводник — `Ctrl+Shift+B`, инструменты справа — `Ctrl+Shift+J`. Между блоками (терминал, вкладки, проводник, инструменты) — `Ctrl+F6` / `Ctrl+Shift+F6`; в окнах Tab не уходит наружу, стрелки и Enter работают в меню и диалогах, Esc закрывает.',
       'Поиск по истории команд и избранное — `Ctrl+R` (Tab переключает вкладки, `Ctrl+D` — в избранное).',
       'В дереве проводника: клик — открыть, двойной клик — `cd` в папку или вставка пути.',
     ] },
@@ -138,7 +138,7 @@ const UK: Pack = {
       'Галочка «З агентами» вирішує, чи переносити інформацію про запущених агентів (тоді запропонує повернути розмови).',
     ] },
     { h: 'Панелі та пошук', items: [
-      'Ліва панель — `Ctrl+B`, провідник — `Ctrl+Shift+B`, інструменти праворуч — `Ctrl+Shift+J`.',
+      'Ліва панель — `Ctrl+B`, провідник — `Ctrl+Shift+B`, інструменти праворуч — `Ctrl+Shift+J`. Між блоками (термінал, вкладки, провідник, інструменти) — `Ctrl+F6` / `Ctrl+Shift+F6`; у вікнах Tab не виходить назовні, стрілки та Enter працюють у меню й діалогах, Esc закриває.',
       'Пошук в історії команд і обране — `Ctrl+R` (Tab перемикає вкладки, `Ctrl+D` — в обране).',
       'У дереві провідника: клік — відкрити, подвійний клік — `cd` у теку або вставлення шляху.',
     ] },
@@ -251,7 +251,7 @@ const EN: Pack = {
       '"With agents" decides whether the running-agent info is carried over (you are then offered to restore conversations).',
     ] },
     { h: 'Panels and search', items: [
-      'Left panel: `Ctrl+B`, explorer: `Ctrl+Shift+B`, tools on the right: `Ctrl+Shift+J`.',
+      'Left panel: `Ctrl+B`, explorer: `Ctrl+Shift+B`, tools on the right: `Ctrl+Shift+J`. Between blocks (terminal, tabs, explorer, tools): `Ctrl+F6` / `Ctrl+Shift+F6`; in windows Tab stays inside, arrows and Enter work in menus and dialogs, Esc closes.',
       'Command history search and favourites: `Ctrl+R` (Tab switches tabs, `Ctrl+D` adds to favourites).',
       'Explorer tree: click to open, double-click to `cd` into a folder or insert a path.',
     ] },
