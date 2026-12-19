@@ -58,4 +58,5 @@ export const D: Dict = {
   'Цвет акцента темы': { uk: 'Колір акценту теми', en: 'Theme accent colour' },
   'Цвет текста темы': { uk: 'Колір тексту теми', en: 'Theme text colour' },
   'Цвет': { uk: 'Колір', en: 'Colour' },
+  'Скорость анимации': { uk: 'Швидкість анімації', en: 'Animation speed' },
 };

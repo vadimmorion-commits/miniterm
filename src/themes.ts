@@ -103,6 +103,7 @@ const MAIN: Record<ThemeId, string> = {
 };
 /** Swatch colour: the accent, shifted so that the swatch looks like the theme: light pastel themes are softened towards white,
  *  dark pastel themes (whose accents are light) are deepened towards black, so a dark theme does not get a light swatch. */
+export function themeAccent(id: ThemeId): string { return MAIN[id]; }
 export function themeMainColor(id: ThemeId): string {
   const c = MAIN[id];
   const cat = THEME_LIST.find(x => x.id === id)?.cat;

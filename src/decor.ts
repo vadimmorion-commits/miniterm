@@ -26,11 +26,12 @@ export interface DecorPack {
   strings?: Record<string, { uk: string; en: string }>;
 }
 type Mode = 'auto' | 'off' | 'static' | 'move';
-interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; modes: Record<string, Mode> }
+interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; modes: Record<string, Mode> }
 
 const KEY = 'miniterm.decor.v1';
-const set: Settings = { opacity: 0.35, color: 'accent', density: 1, modes: {} };
+const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, modes: {} };
 try { Object.assign(set, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
+set.speed = Math.min(3, Math.max(0.25, Number(set.speed) || 1));
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch { /* ignore */ } };
 
 const packs: DecorPack[] = [];
@@ -41,17 +42,24 @@ export function isDecorPack(p: unknown): p is DecorPack {
 }
 
 const KEYFRAMES = `
-@keyframes dc-fall { from { transform: translateY(-12vh) translateX(0) rotate(0deg) } 50% { transform: translateY(50vh) translateX(10px) rotate(40deg) } to { transform: translateY(112vh) translateX(0) rotate(80deg) } }
+@keyframes dc-fall { from { transform: translateY(-12vh) } to { transform: translateY(112vh) } }
+@keyframes dc-fall-a { 0% { transform: translateY(-12vh) } 35% { transform: translateY(22vh) } 70% { transform: translateY(78vh) } 100% { transform: translateY(112vh) } }
+@keyframes dc-fall-b { 0% { transform: translateY(-12vh) } 25% { transform: translateY(40vh) } 60% { transform: translateY(58vh) } 100% { transform: translateY(112vh) } }
+@keyframes dc-fall-c { 0% { transform: translateY(-12vh) } 50% { transform: translateY(30vh) } 80% { transform: translateY(92vh) } 100% { transform: translateY(112vh) } }
+@keyframes dc-sx { from { transform: translateX(calc(var(--dx, 12px) * -1)) } to { transform: translateX(var(--dx, 12px)) } }
+@keyframes dc-glow { 0%,100% { opacity: .12 } 45%,60% { opacity: 1 } }
 @keyframes dc-rise { from { transform: translateY(112vh) translateX(0) } 50% { transform: translateY(50vh) translateX(-10px) } to { transform: translateY(-12vh) translateX(0) } }
 @keyframes dc-drift { from { transform: translateX(-12vw) } to { transform: translateX(112vw) } }
 @keyframes dc-float { 0%,100% { transform: translate(0,0) } 50% { transform: translate(4px,-9px) } }
-@keyframes dc-sway { 0%,100% { transform: rotate(-9deg) } 50% { transform: rotate(9deg) } }
+@keyframes dc-sway { 0%,100% { transform: rotate(-5deg) } 50% { transform: rotate(5deg) } }
 @keyframes dc-twinkle { 0%,100% { opacity: .15; transform: scale(.8) } 50% { opacity: 1; transform: scale(1.1) } }
 @keyframes dc-pulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.14) } }
 @keyframes dc-wave { 0%,100% { transform: translate(-10px,0) } 50% { transform: translate(10px,-4px) } }
 @keyframes dc-spin { to { transform: rotate(360deg) } }
 #decor { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; color: var(--decor-color, var(--accent)); opacity: var(--decor-opacity, .35); }
-#decor.paused .dc { animation-play-state: paused !important; }
+#decor.paused *, #decor.still * { animation-play-state: paused !important; }
+#decor .m-sway { transform-origin: 50% 0; }
+#decor .dcx, #decor .dci { width: 100%; height: 100%; }
 #decor .dc { position: absolute; will-change: transform; }
 #decor .dc svg { width: 100%; height: 100%; display: block; overflow: visible; }
 `;
@@ -71,7 +79,9 @@ function rectFor(z: Zone): [number, number, number, number] {
 }
 
 function cleanSvg(src: string): SVGElement | null {
-  const doc = new DOMParser().parseFromString(src, 'image/svg+xml');
+  // a pack's <svg> has no xmlns: without it the XML parser puts it in no namespace and the browser draws nothing
+  const xml = /\sxmlns\s*=/.test(src.slice(0, 200)) ? src : src.replace(/^\s*<svg/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  const doc = new DOMParser().parseFromString(xml, 'image/svg+xml');
   const svg = doc.documentElement;
   if (!svg || svg.nodeName.toLowerCase() !== 'svg' || doc.querySelector('parsererror')) return null;
   svg.querySelectorAll('script, foreignObject, image, use').forEach(n => n.remove());
@@ -119,7 +129,7 @@ export function render() {
       const dur = (it.speed ?? DEFAULT_SPEED[motion]) || 1;
       for (let i = 0; i < n; i++) {
         const svg = cleanSvg(it.svg); if (!svg) break;
-        const el = document.createElement('div'); el.className = 'dc';
+        const el = document.createElement('div'); el.className = 'dc m-' + motion;
         const sz = s0 + Math.random() * Math.max(0, s1 - s0), [x0, x1, y0, y1] = rectFor(zone);
         const long = motion === 'fall' || motion === 'rise' || motion === 'drift';
         el.style.width = el.style.height = sz.toFixed(0) + 'px';
@@ -127,13 +137,38 @@ export function render() {
         // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
         el.style.top = long && motion !== 'drift' ? '0' : `calc(${(y0 + Math.random() * (y1 - y0)).toFixed(1)}% - ${(sz / 2).toFixed(0)}px)`;
         if (motion === 'drift') el.style.left = '0';
+        const frozen = m === 'static';
+        const run = (node: HTMLElement, name: string, d0: number, ease: string, extra = '') => {
+          const d = d0 / set.speed; // the user's speed setting: 2 = twice as fast
+          node.style.animation = `${name} ${d.toFixed(1)}s ${ease} ${(-Math.random() * d).toFixed(1)}s infinite ${extra}`;
+          if (frozen) node.style.animationPlayState = 'paused';
+        };
+        let inner: HTMLElement = el;
         if (motion !== 'none') {
-          const d = dur * (0.8 + Math.random() * 0.5);
-          // a negative delay spreads the copies along the path; with the animation paused this is also the static picture
-          el.style.animation = `dc-${motion} ${d.toFixed(1)}s ${motion === 'fall' || motion === 'rise' || motion === 'drift' || motion === 'spin' ? 'linear' : 'ease-in-out'} ${(-Math.random() * d).toFixed(1)}s infinite`;
-          if (m === 'static') el.style.animationPlayState = 'paused';
+          if (motion === 'fall') {
+            // every flake is a bit different: its own speed, uneven pace (3 variants), a sideways sway of its own width, and some of them turn
+            const d = dur * (0.55 + Math.random() * 1.1);
+            run(el, ['dc-fall', 'dc-fall-a', 'dc-fall-b', 'dc-fall-c'][Math.floor(Math.random() * 4)], d, 'linear');
+            const sx = document.createElement('div'); sx.className = 'dcx';
+            sx.style.setProperty('--dx', (6 + Math.random() * 20).toFixed(0) + 'px');
+            run(sx, 'dc-sx', 2.5 + Math.random() * 4.5, 'ease-in-out', 'alternate');
+            el.append(sx); inner = sx;
+            if (Math.random() < 0.4) {
+              const sp = document.createElement('div'); sp.className = 'dci';
+              run(sp, 'dc-spin', 6 + Math.random() * 10, 'linear', Math.random() < 0.5 ? 'reverse' : '');
+              sx.append(sp); inner = sp;
+            }
+          } else {
+            const d = dur * (0.7 + Math.random() * 0.7);
+            run(el, `dc-${motion}`, d, long || motion === 'spin' ? 'linear' : 'ease-in-out');
+          }
         }
-        el.append(svg); kids.push(el);
+        // parts of a drawing marked class="glow" (tree toys, candle flames) light up and fade one by one; not on tiny copies
+        if (sz >= 26) svg.querySelectorAll<SVGElement>('.glow').forEach(g => {
+          g.style.animation = `dc-glow ${((1.6 + Math.random() * 2.6) / set.speed).toFixed(1)}s ease-in-out ${(-Math.random() * 4).toFixed(1)}s infinite`;
+          if (frozen) g.style.animationPlayState = 'paused';
+        });
+        inner.append(svg); kids.push(el);
       }
     }
   }
@@ -167,6 +202,11 @@ export function decorSettings(): HTMLElement {
   const op = document.createElement('input'); op.type = 'range'; op.min = '10'; op.max = '80'; op.step = '5'; op.value = String(Math.round(set.opacity * 100));
   op.oninput = () => { set.opacity = Number(op.value) / 100; again(); };
   mk(t('Прозрачность'), op);
+  const sp = document.createElement('input'); sp.type = 'range'; sp.min = '25'; sp.max = '300'; sp.step = '5'; sp.value = String(Math.round(set.speed * 100));
+  const spv = document.createElement('span'); spv.textContent = '×' + set.speed.toFixed(2).replace(/0$/, '');
+  sp.oninput = () => { set.speed = Number(sp.value) / 100; spv.textContent = '×' + set.speed.toFixed(2).replace(/0$/, ''); again(); };
+  const spw = document.createElement('div'); spw.style.cssText = 'display:flex;gap:8px;align-items:center;flex:1'; sp.style.flex = '1'; spw.append(sp, spv);
+  mk(t('Скорость анимации'), spw);
   const dn = document.createElement('select'); dn.className = 'field';
   for (const [v, l] of [[0.5, t('Реже')], [1, t('Обычно')], [2, t('Чаще')]] as [number, string][]) { const o = document.createElement('option'); o.value = String(v); o.textContent = l; dn.append(o); }
   dn.value = String(set.density); dn.onchange = () => { set.density = Number(dn.value) as Settings['density']; again(); };

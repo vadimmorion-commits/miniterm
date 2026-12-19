@@ -14,7 +14,7 @@ You draw the pictures. **You write no animation code**: the motion is chosen fro
    small solid details with `fill="currentColor"` are fine. Simple shapes that stay readable at 14–30 px.
 
 ## What to deliver: one `.js` file per pack
-A file like `docs/decor-winter-holidays.js` (see it, copy its structure). It is an ES module with one `export default`:
+A file like `docs/decor-packs/decor-winter-holidays.js` (see it, copy its structure). It is an ES module with one `export default`:
 
 ```js
 export default {
@@ -53,6 +53,17 @@ Each item:
 
 Use `fall`/`rise` with `zone: 'sides'` (so they travel down the side strips, not through the middle) and `drift` with `top` or `bottom`.
 The **static** variant needs no extra drawing: the app freezes the same drawing at a random moment. Make sure the picture looks good frozen.
+
+## Living details (optional, recommended)
+- Parts of a drawing that should light up and fade one by one (tree toys, candle flames, stars on a garland): give them `class="glow"`.
+  The app animates each such part separately with its own timing. It is applied only to copies drawn at 26 px or larger.
+- The app already varies things by itself: every falling flake gets its own speed, uneven pace, sideways sway and (for some) a slow turn;
+  bells swing from their top. So give an item a **range** of sizes (e.g. `[10, 30]`) and a few copies; do not draw variants by hand.
+- Big and small copies of one drawing can be two items (e.g. big trees in `corners` with glowing toys, small ones along `bottom`).
+
+- Objects that stand on the ground (trees, houses, mountains, grass, snowmen) go to `zone: 'bottom'` only, never to the top or the top corners.
+  Things that hang or fly (bells, garlands, stars, balloons, hearts) go to `top`, `edges` or `sides`.
+- The user has a global animation speed slider, so do not make anything frantic: a calm default speed is better.
 
 ## Packs wanted
 **Holiday (with `dates`):**

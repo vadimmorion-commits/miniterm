@@ -68,7 +68,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
-import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, themeMainColor, psReadLineScript, type ThemeId } from './themes';
+import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, themeMainColor, themeAccent, psReadLineScript, type ThemeId } from './themes';
 import { FONTS, FONT_CATS, UI_FONTS } from './fonts';
 import { ic, fileIcon, hydrateIcons } from './icons';
 import { createPanel } from './xplorer';
@@ -1374,14 +1374,19 @@ function drawThemeCards() {
   const bh = document.createElement('div'); bh.className = 'themecat'; bh.textContent = t('Фон терминала'); out.push(bh);
   const row = document.createElement('div'); row.className = 'bgrow';
   const tx = xtermTheme(ui.theme);
-  const opts: { c: string; title: string }[] = [{ c: '', title: t('Как в теме') }, { c: '#000000', title: t('Чёрный') }, { c: '#ffffff', title: t('Белый') }];
-  for (const k of ['black', 'brightBlack', 'blue', 'green', 'yellow', 'red', 'magenta', 'cyan', 'white', 'foreground'] as const) {
-    const v = String(tx[k] ?? '').toLowerCase();
-    if (/^#[0-9a-f]{6}$/.test(v) && !opts.some(o => o.c === v) && v !== String(tx.background).toLowerCase()) opts.push({ c: v, title: v });
-  }
-  // suggestions that match the theme (dark colours for a dark theme, light for a light one) are shown; the opposite ones sit behind "more"
+  // suggestions: shades of the theme's own accent and background. The ones of the theme's lightness are shown, the opposite ones sit behind "more"
   const lumOf = (c: string) => [1, 3, 5].reduce((a, i, k) => a + (parseInt(c.slice(i, i + 2), 16) || 0) * [0.299, 0.587, 0.114][k], 0);
   const themeLight = lumOf(String(tx.background)) > 140;
+  const acc = themeAccent(ui.theme), bg0 = String(tx.background);
+  const mixTo = (c: string, to: number, k: number) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * (1 - k) + to * k).toString(16).padStart(2, '0')).join('');
+  const seen = new Set<string>([bg0.toLowerCase()]);
+  const mk = (c: string, title?: string) => { const v = c.toLowerCase(); if (seen.has(v)) return null; seen.add(v); return { c: v, title: title ?? v }; };
+  const list = (xs: (string | null | { c: string; title: string })[]) => xs.map(x => (typeof x === 'string' ? mk(x) : x)).filter((x): x is { c: string; title: string } => !!x);
+  const lightSet = list([mk('#ffffff', t('Белый')), ...[0.95, 0.9, 0.84, 0.76, 0.66].map(k => mixTo(acc, 255, k)), shadeHex(bg0, 6), shadeHex(bg0, -4), shadeHex(bg0, -9)]);
+  const darkSet = list([mk('#000000', t('Чёрный')), ...[0.9, 0.84, 0.76, 0.66, 0.56].map(k => mixTo(acc, 0, k)), shadeHex(bg0, -4), shadeHex(bg0, 5), shadeHex(bg0, 10)]);
+  const own = { c: '', title: t('Как в теме') };
+  const near = [own, ...(themeLight ? lightSet : darkSet)], far = themeLight ? darkSet : lightSet;
+  const opts = [...near, ...far];
   const swBtn = (o: { c: string; title: string }) => {
     const sw = document.createElement('button'); sw.className = 'bgsw' + (o.c === ui.bgColor ? ' on' : ''); sw.title = o.title;
     sw.style.background = o.c || String(tx.background);
@@ -1389,7 +1394,6 @@ function drawThemeCards() {
     sw.onclick = () => { ui.bgColor = o.c; applyThemeAll(); drawThemeCards(); };
     return sw;
   };
-  const near = opts.filter(o => !o.c || (lumOf(o.c) > 140) === themeLight), far = opts.filter(o => o.c && (lumOf(o.c) > 140) !== themeLight);
   const showFar = bgMoreOpen || far.some(o => o.c === ui.bgColor); // a chosen colour is never hidden
   for (const o of near) row.append(swBtn(o));
   if (far.length) {
