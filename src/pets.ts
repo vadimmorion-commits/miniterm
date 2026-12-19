@@ -21,7 +21,7 @@ export const PET_CSS = `
 @keyframes pet-blink { 0%,92%,100% { transform: scaleY(1) } 95%,97% { transform: scaleY(.12) } }
 @keyframes pet-spider-a { 0%,100% { transform: rotate(-12deg) } 50% { transform: rotate(12deg) } }
 @keyframes pet-spider-b { 0%,100% { transform: rotate(12deg) } 50% { transform: rotate(-12deg) } }
-@keyframes pet-spider-bob { 0%,100% { transform: rotate(-2.5deg) } 50% { transform: rotate(2.5deg) } }
+@keyframes pet-pendulum { 0%,100% { transform: rotate(-3.5deg) } 50% { transform: rotate(3.5deg) } }
 @keyframes pet-scratch-leg { 0%,100% { transform: rotate(-18deg) } 50% { transform: rotate(16deg) } }
 @keyframes pet-scratch-ear { 0%,100% { transform: rotate(-14deg) } 50% { transform: rotate(10deg) } }
 @keyframes pet-bark-head { 0%,100% { transform: rotate(0) } 35%,60% { transform: rotate(-14deg) translateY(-1px) } }
@@ -45,7 +45,6 @@ export const PET_CSS = `
 #decor-pet .pet-eye { transform-box: fill-box; transform-origin: center; animation: pet-blink 4.2s linear infinite }
 #decor-pet .pet-spider-a { animation: pet-spider-a .48s ease-in-out infinite }
 #decor-pet .pet-spider-b { animation: pet-spider-b .48s ease-in-out infinite }
-#decor-pet .pet-spider-sway { transform-origin: 50% 0; animation: pet-spider-bob 3.6s ease-in-out infinite }
 #decor-pet .pet-scratch-leg { animation: pet-scratch-leg .22s ease-in-out infinite }
 #decor-pet .pet-scratch-ear { animation: pet-scratch-ear .22s ease-in-out infinite }
 #decor-pet .pet-bark-head { animation: pet-bark-head .65s ease-in-out infinite }
@@ -177,7 +176,10 @@ function runSpider(parent: HTMLElement, action: PetAction, still: boolean): () =
   const wrap = document.createElement('div'); wrap.className = 'pet'; wrap.style.cssText = `top:0;width:${w}px;height:0`;
   const thread = document.createElement('div'); thread.style.cssText = 'position:absolute;left:50%;top:0;width:1px;margin-left:-.5px;background:currentColor;opacity:.8';
   const bug = document.createElement('div'); bug.style.cssText = `position:absolute;left:0;width:${w}px;height:${h}px`;
-  const sway = document.createElement('div'); sway.className = 'pet-spider-sway'; bug.append(sway);
+  const sway = document.createElement('div'); bug.append(sway);
+  // the whole thread with the spider swings like a pendulum from the window edge (the thread is what moves, the spider hangs on it)
+  wrap.style.transformOrigin = '50% 0';
+  wrap.style.animation = `pet-pendulum ${rnd(3.4, 4.4).toFixed(1)}s ease-in-out ${(-Math.random() * 4).toFixed(1)}s infinite`;
   wrap.append(thread, bug); parent.append(wrap);
   let len = 0, goal = 0, phase: 'down' | 'hang' | 'up' | 'wait' = 'wait', until = 0, last = performance.now(), raf = 0;
   const draw = (m: boolean) => { sway.innerHTML = spiderSvg(m, w); };
@@ -194,7 +196,7 @@ function runSpider(parent: HTMLElement, action: PetAction, still: boolean): () =
     else if (phase === 'up') { len -= 26 * dt; if (len <= 0) { len = 0; phase = 'wait'; draw(false); until = now + rnd(2, 6) * 1000; } }
     else if (phase === 'wait' && now > until) start(now);
     thread.style.height = len.toFixed(1) + 'px';
-    bug.style.top = (len - h + 4).toFixed(1) + 'px';
+    bug.style.top = (len - h * 0.22).toFixed(1) + 'px'; // the thread is tied to the abdomen (top of the drawing), not the mouth
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
