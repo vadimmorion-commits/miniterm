@@ -59,4 +59,8 @@ export const D: Dict = {
   'Цвет текста темы': { uk: 'Колір тексту теми', en: 'Theme text colour' },
   'Цвет': { uk: 'Колір', en: 'Colour' },
   'Скорость анимации': { uk: 'Швидкість анімації', en: 'Animation speed' },
+  'Набор': { uk: 'Набір', en: 'Pack' },
+  'Режим': { uk: 'Режим', en: 'Mode' },
+  '— нет установленных наборов —': { uk: '— немає встановлених наборів —', en: '— no packs installed —' },
+  'Наборы декораций — это плагины. Скачайте плагин-набор (.js), положите его в папку плагинов и перезапустите MiniTerm.': { uk: 'Набори декорацій — це плагіни. Завантажте плагін-набір (.js), покладіть його в папку плагінів і перезапустіть MiniTerm.', en: 'Decoration packs are plugins. Download a pack plugin (.js), put it in the plugins folder and restart MiniTerm.' },
 };

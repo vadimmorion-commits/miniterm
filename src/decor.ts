@@ -183,21 +183,48 @@ export function decorSettings(): HTMLElement {
   const openDir = document.createElement('button'); openDir.className = 'field'; openDir.textContent = t('Открыть папку плагинов');
   openDir.onclick = () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); };
   if (!packs.length) {
+    // no pack plugins installed: show the (empty) list and say what to do
+    const row = document.createElement('label'); row.className = 'gamrow';
+    const nm = document.createElement('span'); nm.textContent = t('Набор'); nm.style.minWidth = '130px';
+    const sel = document.createElement('select'); sel.className = 'field'; sel.disabled = true;
+    const o = document.createElement('option'); o.textContent = t('— нет установленных наборов —'); sel.append(o);
+    row.append(nm, sel);
     const d = document.createElement('div'); d.className = 'dimtxt';
-    d.textContent = t('Наборов нет. Положите файл набора (.js) в папку плагинов и перезапустите MiniTerm.');
-    box.append(d, openDir); return box;
+    d.textContent = t('Наборы декораций — это плагины. Скачайте плагин-набор (.js), положите его в папку плагинов и перезапустите MiniTerm.');
+    box.append(row, d, openDir); return box;
   }
   const again = () => { save(); render(); };
-  for (const p of packs) {
-    const row = document.createElement('label'); row.className = 'gamrow';
-    const nm = document.createElement('span'); nm.textContent = t(p.title); nm.style.minWidth = '130px';
-    const sel = document.createElement('select'); sel.className = 'field';
-    const opts: [Mode, string][] = [...(p.dates ? [['auto', t('Авто по датам')] as [Mode, string]] : []), ['off', t('Выкл')], ['static', t('Статика')], ['move', t('Движение')]];
-    for (const [v, l] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = l; sel.append(o); }
-    sel.value = set.modes[p.id] ?? (p.dates ? 'auto' : 'off');
-    sel.onchange = () => { set.modes[p.id] = sel.value as Mode; again(); };
-    row.append(nm, sel); box.append(row);
-  }
+  // one compact pair instead of a row per pack: pick a pack in the list (its current mode is shown next to the name), then set its mode
+  const ordered = [...packs].sort((a, b) => Number(!!b.dates) - Number(!!a.dates)); // holidays first
+  const modeLabel = (m: Mode) => ({ auto: t('Авто по датам'), off: t('Выкл'), static: t('Статика'), move: t('Движение') }[m]);
+  const modeOf = (p: DecorPack): Mode => set.modes[p.id] ?? (p.dates ? 'auto' : 'off');
+  const optText = (p: DecorPack) => `${t(p.title)} — ${modeLabel(modeOf(p))}`;
+  const packRow = document.createElement('label'); packRow.className = 'gamrow';
+  const packTxt = document.createElement('span'); packTxt.textContent = t('Набор'); packTxt.style.minWidth = '130px';
+  const packSel = document.createElement('select'); packSel.className = 'field';
+  for (const p of ordered) { const o = document.createElement('option'); o.value = p.id; o.textContent = optText(p); packSel.append(o); }
+  packSel.value = (ordered.find(p => modeOf(p) !== 'off') ?? ordered[0]).id;
+  packRow.append(packTxt, packSel);
+  const modeRow = document.createElement('label'); modeRow.className = 'gamrow';
+  const modeTxt = document.createElement('span'); modeTxt.textContent = t('Режим'); modeTxt.style.minWidth = '130px';
+  const modeSel = document.createElement('select'); modeSel.className = 'field';
+  modeRow.append(modeTxt, modeSel);
+  const cur = () => ordered.find(p => p.id === packSel.value)!;
+  const fillModes = () => {
+    const p = cur();
+    modeSel.replaceChildren();
+    const opts: Mode[] = [...(p.dates ? ['auto' as Mode] : []), 'off', 'static', 'move'];
+    for (const v of opts) { const o = document.createElement('option'); o.value = v; o.textContent = modeLabel(v); modeSel.append(o); }
+    modeSel.value = modeOf(p);
+  };
+  packSel.onchange = fillModes;
+  modeSel.onchange = () => {
+    const p = cur(); set.modes[p.id] = modeSel.value as Mode;
+    const o = [...packSel.options].find(x => x.value === p.id); if (o) o.textContent = optText(p);
+    again();
+  };
+  fillModes();
+  box.append(packRow, modeRow);
   const mk = (label: string, ctl: HTMLElement) => { const r = document.createElement('label'); r.className = 'gamrow'; const s = document.createElement('span'); s.textContent = label; r.append(s, ctl); box.append(r); };
   const op = document.createElement('input'); op.type = 'range'; op.min = '10'; op.max = '80'; op.step = '5'; op.value = String(Math.round(set.opacity * 100));
   op.oninput = () => { set.opacity = Number(op.value) / 100; again(); };
