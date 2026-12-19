@@ -8,7 +8,7 @@ export default {
   id: 'valentine',
   title: 'День Святого Валентина',
   dates: { from: '02-10', to: '02-15' },
-  strings: { 'День Святого Валентина': { uk: 'День Святого Валентина', en: 'Valentine's Day' } },
+  strings: { 'День Святого Валентина': { uk: 'День Святого Валентина', en: "Valentine's Day" } },
   items: [
     { svg: heart, zone: 'sides', count: 6, size: [14, 22], motion: 'rise', speed: 17 },
     { svg: heartBig, zone: 'edges', count: 3, size: [26, 38], motion: 'pulse', speed: 4.2 },

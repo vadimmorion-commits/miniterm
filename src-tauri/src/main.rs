@@ -1302,6 +1302,53 @@ fn plugins_dir(app: AppHandle) -> Result<String, String> {
     Ok(d.to_string_lossy().into_owned())
 }
 
+// ---------------- plugin catalogue (downloadable decoration packs) ----------------
+/// Plugins that anybody may download live in the public repository: `plugins/index.json` lists them, `plugins/<kind>/<file>.js` holds them.
+fn catalog_get(path: &str, limit: usize) -> Result<String, String> {
+    let url = format!("https://raw.githubusercontent.com/{UPDATE_REPO}/main/plugins/{path}");
+    let mut resp = ureq::get(&url)
+        .header("User-Agent", "MiniTerm-plugins")
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .call()
+        .map_err(|e| format!("нет связи с GitHub: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub ответил {} ({path})", resp.status()));
+    }
+    resp.body_mut().with_config().limit(limit as u64).read_to_string().map_err(|e| e.to_string())
+}
+
+/// The catalogue (`plugins/index.json`) as text; the page parses it.
+#[tauri::command]
+async fn plugins_catalog() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| catalog_get("index.json", 500_000)).await.map_err(|e| e.to_string())?
+}
+
+/// Downloads one catalogue plugin (`file` must be listed in the catalogue) into the plugins folder and returns its source.
+#[tauri::command]
+async fn plugin_install(app: AppHandle, file: String) -> Result<String, String> {
+    let dir = store_path(&app, "plugins")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _t = track("plugin_install");
+        let ok_name = !file.is_empty() && file.len() < 80 && file.ends_with(".js")
+            && file.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+            && !file.contains("..");
+        if !ok_name { return Err("недопустимое имя файла".to_string()); }
+        let idx: serde_json::Value = serde_json::from_str(&catalog_get("index.json", 500_000)?).map_err(|e| e.to_string())?;
+        let listed = idx["plugins"].as_array().map(|a| a.iter().any(|p| p["file"].as_str() == Some(file.as_str()))).unwrap_or(false);
+        if !listed { return Err("такого плагина нет в каталоге".to_string()); }
+        let src = catalog_get(&format!("decor/{file}"), 300_000)?;
+        if !src.contains("export default") { return Err("файл не похож на плагин".to_string()); }
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join(&file), &src).map_err(|e| e.to_string())?;
+        Ok(src)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 // ---------------- synthetic key presses (for external hotkey tools) ----------------
 #[cfg(windows)]
 fn vk_code(name: &str) -> Option<(u16, bool)> {
@@ -1653,7 +1700,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

@@ -14,7 +14,7 @@ You draw the pictures. **You write no animation code**: the motion is chosen fro
    small solid details with `fill="currentColor"` are fine. Simple shapes that stay readable at 14–30 px.
 
 ## What to deliver: one `.js` file per pack
-A file like `docs/decor-packs/decor-winter-holidays.js` (see it, copy its structure). It is an ES module with one `export default`:
+A file like `plugins/decor/decor-winter-holidays.js` (see it, copy its structure). It is an ES module with one `export default`:
 
 ```js
 export default {

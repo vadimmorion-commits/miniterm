@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "file": "decor-womens-day.js",
+      "kind": "decor",
+      "id": "womens-day",
+      "title": "8 Марта",
+      "uk": "8 Березня",
+      "en": "8 March",
+      "holiday": true,
+      "dates": {
+        "from": "03-05",
+        "to": "03-09"
+      }
+    },
+    {
+      "file": "decor-valentine.js",
+      "kind": "decor",
+      "id": "valentine",
+      "title": "День Святого Валентина",
+      "uk": "День Святого Валентина",
+      "en": "Valentine's Day",
+      "holiday": true,
+      "dates": {
+        "from": "02-10",
+        "to": "02-15"
+      }
+    },
+    {
+      "file": "decor-new-year.js",
+      "kind": "decor",
+      "id": "new-year",
+      "title": "Новый год",
+      "uk": "Новий рік",
+      "en": "New Year",
+      "holiday": true,
+      "dates": {
+        "from": "12-25",
+        "to": "01-10"
+      }
+    },
+    {
+      "file": "decor-winter-holidays.js",
+      "kind": "decor",
+      "id": "winter-holidays",
+      "title": "Рождество и Новый год",
+      "uk": "Різдво та Новий рік",
+      "en": "Christmas and New Year",
+      "holiday": true,
+      "dates": {
+        "from": "12-20",
+        "to": "01-10"
+      }
+    },
+    {
+      "file": "decor-halloween.js",
+      "kind": "decor",
+      "id": "halloween",
+      "title": "Хэллоуин",
+      "uk": "Гелловін",
+      "en": "Halloween",
+      "holiday": true,
+      "dates": {
+        "from": "10-25",
+        "to": "11-02"
+      }
+    },
+    {
+      "file": "decor-mountains.js",
+      "kind": "decor",
+      "id": "mountains",
+      "title": "Горы (день / ночь)",
+      "uk": "Гори (день / ніч)",
+      "en": "Mountains (day / night)",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-jungle.js",
+      "kind": "decor",
+      "id": "jungle",
+      "title": "Джунгли",
+      "uk": "Джунглі",
+      "en": "Jungle",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-ribbons.js",
+      "kind": "decor",
+      "id": "ribbons",
+      "title": "Ленточки",
+      "uk": "Стрічки",
+      "en": "Ribbons",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-deciduous-forest.js",
+      "kind": "decor",
+      "id": "deciduous-forest",
+      "title": "Лиственный лес",
+      "uk": "Листяний ліс",
+      "en": "Deciduous forest",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-sea-waves.js",
+      "kind": "decor",
+      "id": "sea-waves",
+      "title": "Морские волны",
+      "uk": "Морські хвилі",
+      "en": "Sea waves",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-fireworks.js",
+      "kind": "decor",
+      "id": "fireworks",
+      "title": "Салют",
+      "uk": "Салют",
+      "en": "Fireworks",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-calm.js",
+      "kind": "decor",
+      "id": "calm",
+      "title": "Спокойное",
+      "uk": "Спокійне",
+      "en": "Calm",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-pine-forest.js",
+      "kind": "decor",
+      "id": "pine-forest",
+      "title": "Хвойный лес",
+      "uk": "Хвойний ліс",
+      "en": "Pine forest",
+      "holiday": false,
+      "dates": null
+    },
+    {
+      "file": "decor-flowers.js",
+      "kind": "decor",
+      "id": "flowers",
+      "title": "Цветы",
+      "uk": "Квіти",
+      "en": "Flowers",
+      "holiday": false,
+      "dates": null
+    }
+  ]
+}

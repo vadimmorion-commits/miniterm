@@ -3,7 +3,7 @@
 // Packs only DRAW (SVG, stroke = currentColor); the motion comes from the presets below, so a pack needs no code.
 // "Static" is the same drawing with the animation paused at a random phase: one asset, two variants.
 import { invoke } from '@tauri-apps/api/core';
-import { t } from './i18n';
+import { addStrings, lang, t } from './i18n';
 import { setPet, type PetKind, type PetAction } from './pets';
 
 export type Motion = 'fall' | 'rise' | 'drift' | 'float' | 'sway' | 'twinkle' | 'pulse' | 'wave' | 'spin' | 'none';
@@ -38,6 +38,14 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } cat
 
 const packs: DecorPack[] = [];
 export function registerDecorPack(p: DecorPack) { if (!packs.some(x => x.id === p.id)) { packs.push(p); render(); } }
+/** Registers a pack from its source text (used right after a download, so no restart is needed). */
+async function registerPackSource(src: string) {
+  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  try {
+    const mod = await import(/* @vite-ignore */ url) as { default?: unknown };
+    if (isDecorPack(mod.default)) { if (mod.default.strings) addStrings(mod.default.strings); registerDecorPack(mod.default); }
+  } finally { URL.revokeObjectURL(url); }
+}
 export function isDecorPack(p: unknown): p is DecorPack {
   const q = p as DecorPack | null;
   return !!q && q.kind === 'decor' && typeof q.id === 'string' && typeof q.title === 'string' && Array.isArray(q.items);
@@ -223,7 +231,7 @@ export function decorSettings(): HTMLElement {
   box.append(row(t('Показывать'), what), modeRow);
   if (!packs.length) {
     const d = document.createElement('div'); d.className = 'dimtxt';
-    d.textContent = t('Наборы декораций — это плагины. Скачайте плагин-набор (.js), положите его в папку плагинов и перезапустите MiniTerm.');
+    d.textContent = t('Наборы декораций — это плагины. Нажмите «Скачать наборы…» или положите файл набора (.js) в папку плагинов и перезапустите MiniTerm.');
     box.append(d);
   }
   const mk = (label: string, ctl: HTMLElement) => { const r = document.createElement('label'); r.className = 'gamrow'; const s = document.createElement('span'); s.textContent = label; r.append(s, ctl); box.append(r); };
@@ -243,8 +251,45 @@ export function decorSettings(): HTMLElement {
   for (const [v, l] of [['accent', t('Цвет акцента темы')], ['text', t('Цвет текста темы')]] as [string, string][]) { const o = document.createElement('option'); o.value = v; o.textContent = l; cl.append(o); }
   cl.value = set.color; cl.onchange = () => { set.color = cl.value as Settings['color']; again(); };
   mk(t('Цвет'), cl);
-  box.append(openDir);
+  const dl = document.createElement('button'); dl.className = 'field'; dl.textContent = t('Скачать наборы…');
+  const panel = document.createElement('div'); panel.className = 'decordl'; panel.hidden = true;
+  dl.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) void fillCatalog(panel, () => box.replaceWith(decorSettings())); };
+  const btns = document.createElement('div'); btns.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:6px'; btns.append(dl, openDir);
+  box.append(btns, panel);
   return box;
+}
+
+interface CatEntry { file: string; kind: string; id: string; title: string; uk: string; en: string; holiday: boolean }
+/** The "Download" list: packs from the public repository that are not installed yet, tick and download. */
+async function fillCatalog(panel: HTMLElement, done: () => void) {
+  panel.replaceChildren(Object.assign(document.createElement('div'), { className: 'dimtxt', textContent: t('Загрузка списка…') }));
+  let list: CatEntry[] = [];
+  try { list = (JSON.parse(await invoke<string>('plugins_catalog')) as { plugins: CatEntry[] }).plugins.filter(p => p.kind === 'decor'); }
+  catch (e) { panel.replaceChildren(Object.assign(document.createElement('div'), { className: 'dimtxt', textContent: t('Не удалось получить список') + ': ' + String(e) })); return; }
+  const name = (p: CatEntry) => lang === 'uk' ? p.uk : lang === 'en' ? p.en : p.title;
+  const fresh = list.filter(p => !packs.some(x => x.id === p.id));
+  panel.replaceChildren();
+  if (!fresh.length) { panel.append(Object.assign(document.createElement('div'), { className: 'dimtxt', textContent: t('Все наборы из каталога уже установлены') })); return; }
+  const checks: [HTMLInputElement, CatEntry][] = [];
+  for (const p of fresh) {
+    const l = document.createElement('label'); l.className = 'gamrow';
+    const c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; checks.push([c, p]);
+    const sp = document.createElement('span'); sp.textContent = name(p) + (p.holiday ? ' 🎉' : '');
+    l.append(c, sp); panel.append(l);
+  }
+  const go = document.createElement('button'); go.className = 'field'; go.textContent = t('Скачать выбранные');
+  const msg = document.createElement('div'); msg.className = 'dimtxt';
+  go.onclick = async () => {
+    go.disabled = true; let ok = 0; const bad: string[] = [];
+    for (const [c, p] of checks) {
+      if (!c.checked) continue;
+      msg.textContent = t('Скачиваю') + ' ' + name(p) + '…';
+      try { await registerPackSource(await invoke<string>('plugin_install', { file: p.file })); ok++; } catch (e) { bad.push(name(p) + ': ' + String(e)); }
+    }
+    if (bad.length) { msg.textContent = t('Скачано') + ': ' + ok + '. ' + bad.join('; '); go.disabled = false; }
+    else done();
+  };
+  panel.append(go, msg);
 }
 
 // pets need no pack plugin: draw whatever is selected as soon as the page exists
