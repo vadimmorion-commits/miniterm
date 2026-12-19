@@ -117,12 +117,21 @@ function names(c: Conn): { folder: string; title: string } {
   return { folder: clean(folder), title: clean(title) || title };
 }
 
+/** ← → ↑ ↓ move the focus between the buttons of a dialog (Enter presses the focused one natively). */
+function arrowFocus(ov: HTMLElement, e: KeyboardEvent) {
+  if (!e.key.startsWith('Arrow')) return;
+  const bs = Array.from(ov.querySelectorAll<HTMLButtonElement>('.cdlg-b button')); if (bs.length < 2) return;
+  e.preventDefault(); e.stopPropagation();
+  const i = bs.indexOf(document.activeElement as HTMLButtonElement), d = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+  bs[(i + d + bs.length) % bs.length].focus();
+}
+
 /** Own confirmation window (the app-wide one lives in main.ts); `detail` is shown in a scrollable code box. */
 function confirmBox(title: string, text: string, ok: string, detail = '', danger = true): Promise<boolean> {
   return new Promise(resolve => {
     const ov = h('div', { class: 'cdlg-ov' });
     const done = (v: boolean) => { ov.remove(); window.removeEventListener('keydown', key, true); resolve(v); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } else arrowFocus(ov, e); };
     window.addEventListener('keydown', key, true);
     const no = h('button', { class: 'btn', onclick: () => done(false) }, _t('Отмена'));
     const yes = h('button', { class: danger ? 'btn danger' : 'btn primary', onclick: () => done(true) }, ok);
@@ -138,7 +147,7 @@ function choose(title: string, text: string, buttons: string[]): Promise<number>
   return new Promise(resolve => {
     const ov = h('div', { class: 'cdlg-ov' });
     const done = (v: number) => { ov.remove(); window.removeEventListener('keydown', key, true); resolve(v); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(-1); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); done(-1); } else arrowFocus(ov, e); };
     window.addEventListener('keydown', key, true);
     const bs = buttons.map((t, i) => h('button', { class: i === 0 ? 'btn primary' : 'btn', onclick: () => done(i) }, t));
     ov.append(h('div', { class: 'cdlg dbdlg' }, h('div', { class: 'cdlg-t' }, title), h('p', { class: 'cdlg-p' }, text), h('div', { class: 'cdlg-f' }, h('span'), h('div', { class: 'cdlg-b' }, ...bs))));

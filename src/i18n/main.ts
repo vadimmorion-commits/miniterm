@@ -11,6 +11,7 @@ export const D: Dict = {
   'Закрыть вкладку (Ctrl+W)': { uk: 'Закрити вкладку (Ctrl+W)', en: 'Close tab (Ctrl+W)' },
   'Отмена': { uk: 'Скасувати', en: 'Cancel' },
   'Esc — отмена': { uk: 'Esc — скасувати', en: 'Esc — cancel' },
+  '←/→ — выбор, Enter — нажать, Esc — отмена': { uk: '←/→ — вибір, Enter — натиснути, Esc — скасувати', en: '←/→ — choose, Enter — press, Esc — cancel' },
   'Закрыть вкладку «{name}»?': { uk: 'Закрити вкладку «{name}»?', en: 'Close tab “{name}”?' },
   'В ней {n} панели, запущенные процессы будут оборваны.': { uk: 'У ній {n} панелі, запущені процеси буде перервано.', en: 'It has {n} panes; running processes will be terminated.' },
   'Запущенный в ней процесс (например агент) будет оборван.': { uk: 'Запущений у ній процес (наприклад, агент) буде перервано.', en: 'The process running in it (e.g. an agent) will be terminated.' },

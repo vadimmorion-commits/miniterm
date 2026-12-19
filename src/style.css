@@ -523,7 +523,7 @@ select.field { cursor:pointer; color-scheme:inherit; }
 .cdlg-h { font-family:var(--font-ui); font-size:var(--text-xs); color:var(--text-muted); }
 .cdlg-b { display:flex; gap:8px; }
 .cdlg .btn { height:30px; padding:0 14px; }
-.cdlg .btn:focus-visible { outline:2px solid var(--border-focus); outline-offset:1px; }
+.cdlg .btn:focus, .cdlg .btn:focus-visible { outline:2px solid var(--border-focus); outline-offset:1px; } /* the selected button is always visible (Enter presses it) */
 
 /* ---------- tools panel ---------- */
 #tools { width:450px; border-right:none; border-left:1px solid var(--border-subtle); position:relative; }

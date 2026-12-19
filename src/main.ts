@@ -971,7 +971,7 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     const no = document.createElement('button'); no.className = 'btn'; no.textContent = t('Отмена');
     const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = okLabel;
     const foot = document.createElement('div'); foot.className = 'cdlg-f';
-    const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = t('Esc — отмена');
+    const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = t('←/→ — выбор, Enter — нажать, Esc — отмена');
     row.append(no, yes); foot.append(hint, row);
     const head = document.createElement('div'); head.append(h, p); box.append(head, foot); ov.append(box); document.body.append(ov);
     const done = (v: boolean) => {
@@ -980,7 +980,7 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-      else if (e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); (document.activeElement === no ? yes : no).focus(); }
+      else if (e.key === 'Tab' || e.key.startsWith('Arrow')) { e.preventDefault(); e.stopPropagation(); (document.activeElement === no ? yes : no).focus(); } // ← → ↑ ↓ and Tab move between the two buttons
       else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); (document.activeElement === yes ? yes : no).click(); }
       else e.stopPropagation();
     };
