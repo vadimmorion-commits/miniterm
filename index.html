@@ -79,6 +79,18 @@
   <div id="help" class="ov center" hidden>
     <div class="modal">
       <div class="mhead"><span>Справка</span><button id="helpClose" class="ib" title="Закрыть" data-ic="x" data-sz="16"></button></div>
+      <div class="mtabs">
+        <button class="mtab on" data-tab="guide">Инструкция</button>
+        <button class="mtab" data-tab="rel">Версии</button>
+      </div>
+      <div class="mbody" id="help-guide"></div>
+      <div class="mbody" id="help-rel" hidden></div>
+    </div>
+  </div>
+
+  <div id="settings" class="ov center" hidden>
+    <div class="modal">
+      <div class="mhead"><span>Настройки MiniTerm</span><button id="setClose" class="ib" title="Закрыть" data-ic="x" data-sz="16"></button></div>
       <div class="sbody">
         <nav class="snav">
           <input id="setQ" class="field" type="search" placeholder="Поиск настроек…" spellcheck="false" autocomplete="off" />
