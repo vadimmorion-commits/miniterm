@@ -1647,7 +1647,7 @@ fn path_exists(path: String) -> bool {
 /// Writes to update.log the window's icon handles (WM_GETICON small/big/small2) and the exe's size/mtime at start and whenever the state changes
 /// (checked every 20 s). If a handle becomes 0 the window lost its icon; if the handles stay set while the taskbar is blank, it is Explorer's cache.
 #[cfg(windows)]
-fn icon_watch(w: tauri::WebviewWindow) {
+fn icon_watch(w: tauri::WebviewWindow, ic: tauri::image::Image<'static>) {
     extern "system" {
         fn SendMessageTimeoutW(h: isize, msg: u32, wp: usize, lp: isize, flags: u32, ms: u32, res: *mut usize) -> isize;
         fn IsIconic(h: isize) -> i32;
@@ -1664,7 +1664,11 @@ fn icon_watch(w: tauri::WebviewWindow) {
                 format!("{}b@{}", m.len(), t)
             }).unwrap_or_else(|| "exe?".into());
             let st = unsafe { format!("small={} big={} small2={} iconic={} visible={} exe={}", get(0) != 0, get(1) != 0, get(2) != 0, IsIconic(h), IsWindowVisible(h), exe) };
-            if st != last || n % 90 == 0 { ulog(&format!("icon: {st}")); last = st; }
+            if st != last || n % 90 == 0 { ulog(&format!("icon: {st}")); }
+            // the taskbar sometimes loses the icon under heavy load (Explorer's cache): give the window its icon again whenever its state
+            // changes (minimise / restore / show) and every 5 minutes; the same icon again is invisible when nothing was lost
+            if st != last || n % 15 == 14 { let _ = w.set_icon(ic.clone()); }
+            last = st;
         }
         n += 1;
         std::thread::sleep(std::time::Duration::from_secs(20));
@@ -1716,12 +1720,14 @@ fn main() {
                 let ic = tauri::image::Image::new_owned(ic.rgba().to_vec(), ic.width(), ic.height());
                 let _ = w.set_icon(ic.clone());
                 let w2 = w.clone();
-                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = w2.set_icon(ic); });
-                // diagnostics only (no refreshes): log what Windows reports for the window icon, to see when and why the taskbar icon goes blank
+                let ic2 = ic.clone();
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_secs(3)); let _ = w2.set_icon(ic2); });
+                // log what Windows reports (and give the icon back on state changes) for the window icon, to see when and why the taskbar icon goes blank
                 #[cfg(windows)]
                 {
                     let w4 = w.clone();
-                    std::thread::spawn(move || icon_watch(w4));
+                    let ic4 = ic.clone();
+                    std::thread::spawn(move || icon_watch(w4, ic4));
                 }
             }
             start_watchdog(app.handle().clone());
