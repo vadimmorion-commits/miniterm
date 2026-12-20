@@ -3,9 +3,10 @@
 // The drawings and their animation classes (pet-*) come from the AI Studio design; the behaviour is a tiny state machine.
 
 export type PetKind = 'cat' | 'dog' | 'spider';
-/** auto = the pet decides (walks, stops, scratches, barks, washes); walk = only moves; rest = sits / hangs still. */
-export type PetAction = 'auto' | 'walk' | 'rest';
-type Pose = 'walk' | 'sit' | 'scratch' | 'bark' | 'lick';
+/** auto = the pet decides (walks, stops, scratches, barks, washes, eats, drinks); walk = only moves; rest = sits / hangs still;
+ *  prop = dog gnaws a bone, cat drinks milk, spider sits in a corner web and catches flies. */
+export type PetAction = 'auto' | 'walk' | 'rest' | 'prop';
+type Pose = 'walk' | 'sit' | 'scratch' | 'bark' | 'lick' | 'eat' | 'drink';
 
 export const PET_CSS = `
 @keyframes dc-glow { 0%,100% { opacity: .12 } 45%,60% { opacity: 1 } }
@@ -28,6 +29,21 @@ export const PET_CSS = `
 @keyframes pet-bark-arc { 0% { opacity: 0; transform: translateX(-2px) scale(.7) } 35% { opacity: 1; transform: translateX(1px) scale(1) } 100% { opacity: 0; transform: translateX(6px) scale(1.25) } }
 @keyframes pet-lick-paw { 0%,100% { transform: rotate(-16deg) translateY(0) } 50% { transform: rotate(-34deg) translateY(-2px) } }
 @keyframes pet-lick-head { 0%,100% { transform: rotate(0) translateY(0) } 50% { transform: rotate(11deg) translateY(1.8px) } }
+@keyframes pet-chew-head { 0%,100% { transform: rotate(0) translateY(0) } 45% { transform: rotate(10deg) translateY(2.2px) } }
+@keyframes pet-cat-lap { 0%,100% { transform: rotate(6deg) translateY(0) } 50% { transform: rotate(22deg) translateY(3px) } }
+@keyframes pet-milk-ripple { 0%,100% { transform: scaleX(.65); opacity: .3 } 50% { transform: scaleX(1.1); opacity: .95 } }
+@keyframes pet-crumb-pop { 0% { opacity: 0; transform: translateY(0) scale(.4) } 40% { opacity: 1; transform: translateY(-4px) scale(1) } 100% { opacity: 0; transform: translateY(-9px) scale(.5) } }
+@keyframes pet-fly-wing { 0%,100% { transform: rotate(-28deg) scaleY(1) } 50% { transform: rotate(28deg) scaleY(.45) } }
+@keyframes pet-web-weave { from { stroke-dashoffset: 100 } to { stroke-dashoffset: 0 } }
+@keyframes pet-web-jiggle { 0%,100% { transform: scale(1) } 25% { transform: scale(1.03,.98) } 55% { transform: scale(.98,1.02) } }
+#decor-pet .pet-chew-head { animation: pet-chew-head .42s ease-in-out infinite }
+#decor-pet .pet-cat-lap { animation: pet-cat-lap .54s ease-in-out infinite }
+#decor-pet .pet-milk-ripple { transform-box: fill-box; transform-origin: center; animation: pet-milk-ripple .54s ease-in-out infinite }
+#decor-pet .pet-crumb { transform-box: fill-box; transform-origin: center; animation: pet-crumb-pop .58s ease-out infinite }
+#decor-pet .pet-fly-wing { transform-box: fill-box; transform-origin: bottom center; animation: pet-fly-wing .09s linear infinite }
+#decor-pet .pet-web-weave { stroke-dasharray: 100; stroke-dashoffset: 100; animation: pet-web-weave .9s cubic-bezier(.25,.7,.35,1) forwards }
+#decor-pet .pet-web-spiral { stroke-dasharray: 100; stroke-dashoffset: 100; animation: pet-web-weave 1.35s cubic-bezier(.22,.68,.35,1) .45s forwards }
+#decor-pet .pet-web-jiggle { transform-origin: top right; animation: pet-web-jiggle .42s ease-in-out 2 }
 #decor-pet { position: fixed; inset: 0; z-index: 101; pointer-events: none; overflow: hidden; color: var(--decor-color, var(--accent)); }
 #decor-pet.still * { animation-play-state: paused !important; }
 #decor-pet .pet { position: absolute; will-change: transform; }
@@ -123,6 +139,64 @@ function spiderSvg(moving: boolean, w: number): string {
     dot(26.2, 30.2, 1, 'pet-eye') + dot(29.8, 30.2, 1, 'pet-eye'));
 }
 
+
+function dogEat(w: number): string {
+  const h = Math.round(w * 48 / 64);
+  return SVG('0 0 64 48', 1.65, w, h,
+    G('pet-dog-tail-fast', '16px 32px', '<path d="M16 32c-4.5-2-6.5-6-5.5-10.5"/>') +
+    '<path d="M16 32c4-3 14-3 22-1 2.2.5 3.8 1.5 5 3"/><path d="M16 32c-2 2.5-1 7 2 8.5 4 1.8 12.5 2 18 1.5"/><path d="M20 40l-2 3h4M37 40l2.5 3h3.5"/>' +
+    G('pet-chew-head', '41px 29px',
+      '<path d="M40 27.5c1.5-4.2 5.5-6.2 9.5-4.8 3.2 1 4.5 3.5 4.8 6l3.2 2c.8.6.5 2-.6 2.5l-3.6 1c-2.2.6-5.2.2-8-1"/>' +
+      '<path class="pet-ear" style="transform-origin:44px 25px" d="M44 25c-2.8 1.8-3.8 5.2-2.2 7.5 1.5.5 3-1 3.5-3.2"/>' + dot(49.5, 27.5, 1.2) + dot(57.2, 31.5, 1.3)) +
+    dot(42, 34.5, 1.4, 'glow'));
+}
+function catDrink(w: number): string {
+  const h = Math.round(w * 48 / 64);
+  return SVG('0 0 64 48', 1.55, w, h,
+    G('pet-cat-tail', '16px 26px', '<path d="M16 26c-5-2-8-6-6.5-11 1-3 3.8-4.2 5.2-2.8"/>') +
+    '<path d="M16 26c6-3 15-3 22 0 2 1 3.5 2.5 4.8 4.2"/><path d="M16 26c-1.5 2.8-.8 6.5 2.5 7.5 4.5 1.2 12 1.2 17.5.2"/><path d="M19 33v10h2.4M23.5 33.5l.5 9.5h2.2M36 33.5v9.5h2.5"/>' +
+    G('pet-cat-lap', '41px 28px',
+      '<path d="M41 27.5c1.2-2.2 3-3.5 5.2-3.5l2.2-4 2.4 4.2c1.2.4 2.2 1.2 2.8 2.2l1.8-3.8 1.5 4.2c1 1.6.6 4-1 5.2-1.8 1.4-4.5 1.8-7 1.2"/>' +
+      dot(52.2, 28.8, 1) + dot(55.6, 31.2, .9) + '<path d="M55.8 32l4-.4M55.5 33.2l3.8 1" stroke-width="1"/>') +
+    dot(42.5, 31.5, 1.15, 'glow'));
+}
+const boneSvg = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${Math.round(w * 0.6)}" viewBox="0 0 32 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7h14M9 11h14"/><path d="M9 7a3 3 0 1 1-2.5-3.2A3 3 0 1 1 5 9a3 3 0 1 1 1.5 5.2A3 3 0 1 1 9 11"/><path d="M23 7a3 3 0 1 0 2.5-3.2A3 3 0 1 0 27 9a3 3 0 1 0-1.5 5.2A3 3 0 1 0 23 11"/><g class="pet-crumb"><circle cx="15" cy="3" r="1" fill="currentColor" stroke="none"/><circle cx="19" cy="2" r=".8" fill="currentColor" stroke="none"/></g></svg>`;
+const bowlSvg = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${Math.round(w * 0.58)}" viewBox="0 0 36 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="18" cy="7.5" rx="12.5" ry="3.4"/><path d="M5.5 7.5l2.5 8.2c.5 1.6 4.5 2.8 10 2.8s9.5-1.2 10-2.8l2.5-8.2"/><ellipse class="pet-milk-ripple" cx="18" cy="7.5" rx="6.2" ry="1.5" stroke-width="1.1"/><circle class="glow" cx="18" cy="14" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+const flySvg = (w: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><ellipse class="pet-fly-wing" cx="9.5" cy="8" rx="4.2" ry="2.2" transform="rotate(-24 9.5 8)"/><ellipse class="pet-fly-wing" cx="14.5" cy="8" rx="4.2" ry="2.2" transform="rotate(24 14.5 8)"/><ellipse cx="12" cy="13.5" rx="2.6" ry="3.6" fill="currentColor" stroke="none"/><circle cx="12" cy="9.6" r="1.5" fill="currentColor" stroke="none"/></svg>`;
+
+/** The corner web (10 spokes, scalloped rings) from the AI Studio drawing; hub at (132,46) of a 180 box. */
+const HUB = { x: 132, y: 46 };
+function webSvg(size: number, weave: boolean): string {
+  const angles = [15, 52, 86, 118, 148, 178, 210, 244, 286, 330], rings = [15, 27, 41, 57, 75, 96, 120];
+  const clip = (dx: number, dy: number, maxR: number) => {
+    let t = maxR;
+    if (dx > 0.001) t = Math.min(t, (180 - HUB.x) / dx); if (dx < -0.001) t = Math.min(t, -HUB.x / dx);
+    if (dy > 0.001) t = Math.min(t, (180 - HUB.y) / dy); if (dy < -0.001) t = Math.min(t, -HUB.y / dy);
+    return Math.max(0, t);
+  };
+  const sp = angles.map((deg, i) => { const r = deg * Math.PI / 180, dx = Math.cos(r), dy = Math.sin(r), d = clip(dx, dy, i % 2 === 0 ? 132 : 122); return { dx, dy, d, ex: HUB.x + dx * d, ey: HUB.y + dy * d }; });
+  const wv = (cls: string, delay: number) => weave ? ` pathLength="100" class="${cls}" style="animation-delay:${delay.toFixed(2)}s"` : '';
+  let out = `<g stroke-width=".95" opacity=".72"><path${wv('pet-web-weave', 0)} d="M${HUB.x} ${HUB.y}L180 0M${HUB.x} ${HUB.y}L118 0M${HUB.x} ${HUB.y}L180 74"/></g><g stroke-width=".9" opacity=".82">`;
+  sp.forEach((s, i) => { out += `<path${wv('pet-web-weave', i * 0.045)} d="M${HUB.x} ${HUB.y}L${s.ex.toFixed(1)} ${s.ey.toFixed(1)}"/>`; });
+  out += '</g><g stroke-width=".75">';
+  let n = 0;
+  rings.forEach((r, ri) => {
+    const prev = ri === 0 ? r * 0.85 : r;
+    sp.forEach((a, i) => {
+      const b = sp[(i + 1) % sp.length], ra = r * (i % 3 === 0 ? 0.96 : 1.01), rb = prev * ((i + 1) % 3 === 0 ? 0.97 : 1);
+      if (a.d < ra * 0.9 || b.d < rb * 0.9) return;
+      const ax = HUB.x + a.dx * ra, ay = HUB.y + a.dy * ra, bx = HUB.x + b.dx * rb, by = HUB.y + b.dy * rb;
+      if ([ax, ay, bx, by].some(v => v < -1 || v > 181)) return;
+      const cx = HUB.x + ((ax + bx) / 2 - HUB.x) * 0.8, cy = HUB.y + ((ay + by) / 2 - HUB.y) * 0.8;
+      const op = ri === 0 ? 0.72 : Math.max(0.42, 0.88 - ri * 0.06);
+      out += `<path opacity="${op.toFixed(2)}"${wv('pet-web-spiral', 0.32 + n++ * 0.018)} d="M${ax.toFixed(1)} ${ay.toFixed(1)}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}"/>`;
+    });
+  });
+  out += '</g>';
+  [[4, 41], [5, 75], [3, 57], [2, 75]].forEach(([si, r], i) => { out += dot(+(HUB.x + sp[si].dx * r).toFixed(1), +(HUB.y + sp[si].dy * r).toFixed(1), i % 2 === 0 ? 1.45 : 1.15, 'glow'); });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 180 180" fill="none" stroke="currentColor" stroke-linecap="round" opacity=".65">${out}</svg>`;
+}
+
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 let host: HTMLElement | null = null;
 let style: HTMLStyleElement | null = null;
@@ -141,7 +215,7 @@ export function setPet(kind: PetKind | null, action: PetAction, opacity: number)
   host.style.opacity = String(opacity);
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   host.classList.toggle('still', still);
-  stop = kind === 'spider' ? runSpider(host, action, still) : runWalker(host, kind, action, still);
+  stop = kind === 'spider' ? (action === 'prop' ? runWeb(host, still) : runSpider(host, action, still)) : runWalker(host, kind, action, still);
 }
 
 function runWalker(parent: HTMLElement, kind: 'cat' | 'dog', action: PetAction, still: boolean): () => void {
@@ -149,11 +223,22 @@ function runWalker(parent: HTMLElement, kind: 'cat' | 'dog', action: PetAction, 
   const wrap = document.createElement('div'); wrap.className = 'pet'; wrap.style.cssText = `left:0;bottom:2px;width:${w}px;height:${h}px`;
   const body = document.createElement('div'); wrap.append(body); parent.append(wrap);
   let x = rnd(0, Math.max(1, innerWidth - w)), dir = Math.random() < 0.5 ? 1 : -1, pose: Pose = 'walk', until = 0, last = performance.now(), raf = 0;
-  const show = (p: Pose) => { pose = p; body.innerHTML = kind === 'dog' ? dogSvg(p, w) : catSvg(p, w); };
+  body.style.cssText = `position:relative;width:${w}px;height:${h}px`;
+  const show = (p: Pose) => {
+    pose = p;
+    if (p === 'eat' || p === 'drink') {
+      // the bone / bowl lies in front of the nose; turn the other way if it would not fit inside the window
+      const pw = kind === 'dog' ? 26 : 30, at = (kind === 'dog' ? 0.63 : 0.57) * w;
+      if (dir > 0 && x + at + pw > innerWidth) dir = -1; else if (dir < 0 && x + w - at - pw < 0) dir = 1;
+      const prop = kind === 'dog' ? boneSvg(pw) : bowlSvg(pw);
+      body.innerHTML = (kind === 'dog' ? dogEat(w) : catDrink(w)) + `<div style="position:absolute;left:${at.toFixed(0)}px;bottom:${kind === 'dog' ? -3 : -2}px">${prop}</div>`;
+    } else body.innerHTML = kind === 'dog' ? dogSvg(p, w) : catSvg(p, w);
+  };
   const next = (now: number) => {
     if (still || action === 'rest') { show('sit'); until = now + 1e9; return; }
+    if (action === 'prop') { show(kind === 'dog' ? 'eat' : 'drink'); until = now + 1e9; return; }
     if (action === 'walk' || pose !== 'walk') { show('walk'); until = now + rnd(6, 14) * 1000; if (Math.random() < 0.3) dir = -dir; return; }
-    const specials: Pose[] = kind === 'dog' ? ['sit', 'scratch', 'bark'] : ['sit', 'lick'];
+    const specials: Pose[] = kind === 'dog' ? ['sit', 'scratch', 'bark', 'eat'] : ['sit', 'lick', 'drink'];
     show(specials[Math.floor(Math.random() * specials.length)]); until = now + rnd(2.5, 5) * 1000;
   };
   next(last);
@@ -169,6 +254,50 @@ function runWalker(parent: HTMLElement, kind: 'cat' | 'dog', action: PetAction, 
   };
   raf = requestAnimationFrame(tick);
   return () => cancelAnimationFrame(raf);
+}
+
+/** Spider in a corner web: the web is woven, a fly lands in it, the spider runs to it, eats it and goes back to the hub. */
+function runWeb(parent: HTMLElement, still: boolean): () => void {
+  const S = 150, k = S / 180, hx = HUB.x * k, hy = HUB.y * k, sw = 26, sh = Math.round(sw * 48 / 56);
+  const box = document.createElement('div'); box.className = 'pet'; box.style.cssText = `right:0;top:0;width:${S}px;height:${S}px`;
+  const webEl = document.createElement('div'); webEl.style.cssText = `position:absolute;inset:0;transform-origin:top right`;
+  webEl.innerHTML = webSvg(S, !still);
+  const spider = document.createElement('div'); spider.style.cssText = `position:absolute;left:0;top:0;width:${sw}px;height:${sh}px;opacity:0;transition:transform .9s ease-in-out,opacity .6s`;
+  box.append(webEl, spider); parent.append(box);
+  let cancelled = false, ang = 0; const timers = new Set<number>();
+  const sleep = (ms: number) => new Promise<void>(r => { const t = window.setTimeout(() => { timers.delete(t); r(); }, ms); timers.add(t); });
+  const draw = (m: boolean) => { spider.innerHTML = spiderSvg(m, sw); };
+  const put = (cx: number, cy: number, a: number) => {
+    ang += ((a - ang + 540) % 360) - 180; // shortest turn
+    spider.style.transform = `translate(${(cx - sw / 2).toFixed(1)}px,${(cy - sh / 2).toFixed(1)}px) rotate(${ang.toFixed(0)}deg)`;
+  };
+  const toward = (dx: number, dy: number) => Math.atan2(-dx, dy) * 180 / Math.PI; // the head (down in the drawing) looks at the target
+  draw(false); put(hx, hy, 0);
+  (async () => {
+    await sleep(still ? 50 : 1900); if (cancelled) return;
+    spider.style.opacity = '1';
+    if (still) return;
+    while (!cancelled) {
+      await sleep(rnd(4000, 9000));
+      const a = rnd(100, 170) * Math.PI / 180, r = rnd(0.2, 0.42) * S, tx = hx + Math.cos(a) * r, ty = hy + Math.sin(a) * r;
+      const fly = document.createElement('div'); fly.style.cssText = 'position:absolute;left:0;top:0;width:16px;height:16px'; fly.innerHTML = flySvg(16); box.append(fly);
+      const frames: Keyframe[] = [], x0 = tx - 280, y0 = ty - 40;
+      for (let i = 0; i <= 14; i++) { const t = i / 14; frames.push({ transform: `translate(${(x0 + (tx - x0) * t - 8).toFixed(0)}px,${(y0 + (ty - y0) * t + Math.sin(t * 17) * 16 * (1 - t) - 8).toFixed(0)}px) rotate(${(Math.sin(t * 11) * 25).toFixed(0)}deg)`, opacity: i === 0 ? 0 : 1 }); }
+      fly.animate(frames, { duration: 1800, fill: 'forwards', easing: 'ease-out' });
+      await sleep(1850); if (cancelled) return;
+      webEl.style.animation = 'none'; void webEl.offsetWidth; webEl.style.animation = 'pet-web-jiggle .42s ease-in-out 2';
+      await sleep(700); if (cancelled) return;
+      const len = Math.hypot(tx - hx, ty - hy) || 1, gx = tx - (tx - hx) / len * 9, gy = ty - (ty - hy) / len * 9;
+      draw(true); put(gx, gy, toward(tx - hx, ty - hy));
+      await sleep(1000); if (cancelled) return;
+      fly.remove(); draw(false);
+      await sleep(700); if (cancelled) return;
+      draw(true); put(hx, hy, toward(hx - tx, hy - ty));
+      await sleep(1000); if (cancelled) return;
+      draw(false); put(hx, hy, 0);
+    }
+  })();
+  return () => { cancelled = true; timers.forEach(clearTimeout); };
 }
 
 function runSpider(parent: HTMLElement, action: PetAction, still: boolean): () => void {

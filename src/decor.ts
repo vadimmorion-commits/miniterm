@@ -100,6 +100,10 @@ const KEYFRAMES = `
 #decor .web-spider-dangle { transform-origin: 18px 18px; animation: dc-dangle 3.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
 #decor.paused *, #decor.still * { animation-play-state: paused !important; }
 #decor .frz * { animation-play-state: paused !important; }
+@keyframes dc-day-sun { 0%,32% { opacity: .95; transform: translateY(0) scale(1) } 48%,84% { opacity: 0; transform: translateY(16px) scale(.82) } 100% { opacity: .95; transform: translateY(0) scale(1) } }
+@keyframes dc-day-night { 0%,34% { opacity: 0; transform: translateY(-6px) scale(.9) } 52%,86% { opacity: 1; transform: translateY(0) scale(1) } 100% { opacity: 0; transform: translateY(-6px) scale(.9) } }
+#decor .decor-day-sun, #decor .decor-day-night { transform-box: fill-box; transform-origin: center; animation: dc-day-sun 22s ease-in-out infinite; }
+#decor .decor-day-night { animation-name: dc-day-night; }
 #decor { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; color: var(--decor-color, var(--accent)); opacity: var(--decor-opacity, .35); }
 #decor.paused *, #decor.still * { animation-play-state: paused !important; }
 #decor .m-sway { transform-origin: 50% 0; }
@@ -181,9 +185,12 @@ export function render() {
         const sz = s0 + Math.random() * Math.max(0, s1 - s0), [x0, x1, y0, y1] = rectFor(zone);
         const long = motion === 'fall' || motion === 'rise' || motion === 'drift' || motion === 'rain';
         el.style.width = el.style.height = sz.toFixed(0) + 'px';
-        el.style.left = `calc(${(x0 + Math.random() * (x1 - x0)).toFixed(1)}% - ${(sz / 2).toFixed(0)}px)`;
+        // always inside the window: the box is clamped so that even with the motion's own swing nothing is cut off by the edge
+        const mg = motion === 'none' ? 2 : motion === 'fall' || motion === 'rise' || motion === 'rain' ? 14 : 12;
+        const keep = (pc: number) => `clamp(${mg}px, calc(${pc.toFixed(1)}% - ${(sz / 2).toFixed(0)}px), calc(100% - ${(sz + mg).toFixed(0)}px))`;
+        el.style.left = keep(x0 + Math.random() * (x1 - x0));
         // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
-        el.style.top = long && motion !== 'drift' ? '0' : `calc(${(y0 + Math.random() * (y1 - y0)).toFixed(1)}% - ${(sz / 2).toFixed(0)}px)`;
+        el.style.top = long && motion !== 'drift' ? '0' : keep(y0 + Math.random() * (y1 - y0));
         if (motion === 'drift') el.style.left = '0';
         const frozen = m === 'static';
         const run = (node: HTMLElement, name: string, d0: number, ease: string, extra = '') => {
@@ -258,6 +265,7 @@ export function decorSettings(): HTMLElement {
     if (pet) {
       const sp = what.value === 'pet:spider';
       add(modeSel, 'auto', t('Сам решает')); add(modeSel, 'walk', sp ? t('Спускается и поднимается') : t('Только ходит')); add(modeSel, 'rest', sp ? t('Висит') : t('Сидит'));
+      add(modeSel, 'prop', sp ? t('Сидит в паутине, ловит мух') : what.value === 'pet:dog' ? t('Грызёт косточку') : t('Пьёт молоко'));
       modeSel.value = set.act;
     } else {
       add(modeSel, 'move', t('Движение')); add(modeSel, 'static', t('Статика'));
