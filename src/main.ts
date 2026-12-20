@@ -1424,7 +1424,6 @@ function drawThemeCards() {
   gc.onchange = () => { ui.gammaAll = gc.checked; applyThemeAll(); };
   const gt = document.createElement('span'); gt.textContent = t('Гамма для всего интерфейса (иначе только терминал)'); gt.style.minWidth = '0';
   ga.append(gc, gt); out.push(ga);
-  out.push(decorSettings());
   $themeCards.replaceChildren(...out);
 }
 function setFont(n: number) {
@@ -1479,18 +1478,47 @@ window.addEventListener('keydown', e => {
   else if (e.key === 'Escape' && !$keys.hidden) { e.preventDefault(); e.stopPropagation(); openKeys(false); }
 }, true);
 
-function openSettings(v: boolean) { $settings.hidden = !v; if (v) { drawThemeCards(); syncLookUi(); } }
+const $decorBox = document.getElementById('decorBox')!;
+function fillDecorBox() { if (!$decorBox.childElementCount) $decorBox.replaceChildren(decorSettings()); }
+function openSettings(v: boolean) { $settings.hidden = !v; if (v) { drawThemeCards(); syncLookUi(); $decorBox.replaceChildren(); if ($setQ.value) { $setQ.value = ''; applySetSearch(); } else if (setTab === 'decor') fillDecorBox(); } }
 document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden);
 document.getElementById('setClose')!.onclick = () => openSettings(false);
 $settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.hidden) { e.preventDefault(); e.stopPropagation(); openSettings(false); } }, true);
-$settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
-  tb.onclick = () => {
-    $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
-    for (const id of ['appearance', 'system', 'stt']) document.getElementById('tab-' + id)!.hidden = tb.dataset.tab !== id;
-    if (tb.dataset.tab === 'stt') mountSttSettings(document.getElementById('tab-stt')!);
-  };
-});
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.hidden && document.activeElement === $setQ && $setQ.value) { e.preventDefault(); e.stopPropagation(); $setQ.value = ''; applySetSearch(); return; } if (e.key === 'Escape' && !$settings.hidden) { e.preventDefault(); e.stopPropagation(); openSettings(false); } }, true);
+const PANE_IDS = ['appearance', 'decor', 'term', 'tabs', 'stt', 'system'];
+const $setQ = document.getElementById('setQ') as HTMLInputElement;
+let setTab = 'appearance';
+const paneOf = (id: string) => document.getElementById('pane-' + id)!;
+const paneItems = (pane: HTMLElement) => Array.from(((pane.querySelector('[data-items]') as HTMLElement | null) ?? pane).children).filter(c => !c.classList.contains('sechd')) as HTMLElement[];
+function sttMounted() { const h = document.getElementById('tab-stt')!; if (!h.childElementCount) mountSttSettings(h); }
+function showSetTab(id: string) {
+  setTab = id;
+  $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x.dataset.tab === id));
+  for (const p of PANE_IDS) paneOf(p).hidden = p !== id;
+  if (id === 'stt') mountSttSettings(document.getElementById('tab-stt')!);
+  if (id === 'decor') fillDecorBox();
+}
+/** The search box: filters the items of every section by their text; without a query it is the normal tabbed view again. */
+function applySetSearch() {
+  const q = $setQ.value.trim().toLowerCase();
+  $settings.classList.toggle('searching', !!q);
+  for (const p of PANE_IDS) for (const it of paneItems(paneOf(p))) it.style.display = '';
+  document.getElementById('setNone')!.hidden = true;
+  if (!q) { showSetTab(setTab); return; }
+  sttMounted(); fillDecorBox();
+  let any = false;
+  for (const p of PANE_IDS) {
+    const pane = paneOf(p); let hit = false;
+    for (const it of paneItems(pane)) {
+      const hay = (it.textContent + ' ' + Array.from(it.querySelectorAll('[title]')).map(e => e.getAttribute('title')).join(' ') + ' ' + (it.getAttribute('title') ?? '')).toLowerCase();
+      const m = hay.includes(q); it.style.display = m ? '' : 'none'; if (m) hit = true;
+    }
+    pane.hidden = !hit; if (hit) any = true;
+  }
+  document.getElementById('setNone')!.hidden = any;
+}
+$setQ.oninput = applySetSearch;
+$settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => { tb.onclick = () => { $setQ.value = ''; $settings.classList.remove('searching'); applySetSearch(); showSetTab(tb.dataset.tab!); }; });
 // terminal look: font, line height, cursor, density. Cell size changes -> re-fit (fitPane keeps the cursor line intact).
 const $lhSel = document.getElementById('lhSel') as HTMLSelectElement;
 const $blinkOn = document.getElementById('blinkOn') as HTMLInputElement;

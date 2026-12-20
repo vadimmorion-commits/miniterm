@@ -50,6 +50,7 @@ const RU: Pack = {
       'Можно пользоваться и внешней программой распознавания речи (у неё своя горячая клавиша — MiniTerm ей не мешает) или локальной моделью, подключив её как «Свой сервер».',
     ] },
     { h: 'Настройки (⚙)', items: [
+      'Окно настроек одного размера: слева разделы (Оформление, Праздники и питомцы, Терминал, Вкладки и панели, Диктовка, Система), сверху слева — поиск по всем настройкам (Esc очищает его).',
       '18 тем в пяти группах (базовые, пастельные тёмные и светлые, ретро NC / DOS, футуризм и киберпанк): цвета интерфейса и 16 цветов терминала. Кнопка «Копировать цвета PSReadLine» даёт строки для профиля PowerShell, чтобы цвет набираемой команды совпал с темой.',
       'Язык (по умолчанию как в Windows; меняется после перезапуска), 14 шрифтов терминала (им же набраны пути, имена файлов в проводнике, SQL-запросы и результаты, поиск по истории команд; всё остальное — шрифтом интерфейса; у части нет кириллицы — эти буквы берутся из JetBrains Mono), отдельный шрифт интерфейса из списка шрифтов с кириллицей и близкими размерами (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), размер, межстрочный интервал, курсор, плотность.',
       'Копирование: `Ctrl+C` при выделении, `Ctrl+Shift+C` всегда; можно включить копирование при выделении. Правая кнопка — своё меню.',
@@ -163,6 +164,7 @@ const UK: Pack = {
       'Можна користуватися і зовнішньою програмою розпізнавання мовлення (вона має власну гарячу клавішу — MiniTerm їй не заважає) або локальною моделлю, підключивши її як «Власний сервер».',
     ] },
     { h: 'Налаштування (⚙)', items: [
+      'Вікно налаштувань завжди одного розміру: ліворуч розділи (Оформлення, Свята й улюбленці, Термінал, Вкладки й панелі, Диктування, Система), угорі — пошук по всіх налаштуваннях (Esc очищає його).',
       '18 тем у п\'яти групах (базові, пастельні темні й світлі, ретро NC / DOS, футуризм і кіберпанк): кольори інтерфейсу та 16 кольорів терміналу. Кнопка «Копіювати кольори PSReadLine» дає рядки для профілю PowerShell, щоб колір команди збігся з темою.',
       'Мова (за замовчуванням як у Windows; змінюється після перезапуску), 14 шрифтів терміналу (ним же набрані шляхи, імена файлів у провіднику, SQL-запити й результати, пошук по історії команд; усе інше — шрифтом інтерфейсу; у частини немає кирилиці — ці літери беруться з JetBrains Mono), окремий шрифт інтерфейсу зі списку шрифтів з кирилицею та близькими розмірами (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), розмір, міжрядковий інтервал, курсор, щільність.',
       'Копіювання: `Ctrl+C` при виділенні, `Ctrl+Shift+C` завжди; можна ввімкнути копіювання при виділенні. Права кнопка — власне меню.',
@@ -276,6 +278,7 @@ const EN: Pack = {
       'You can also use an external speech-recognition program (it has its own hotkey, MiniTerm does not interfere) or a local model connected as "Own server".',
     ] },
     { h: 'Settings (⚙)', items: [
+      'The settings window keeps one size: sections on the left (Appearance, Holidays and pets, Terminal, Tabs and panes, Dictation, System) and a search box over all settings (Esc clears it).',
       '18 themes in five groups (core, pastel dark and light, retro NC / DOS, futurism and cyberpunk): interface colours and the 16 terminal colours. The "Copy PSReadLine colours" button gives lines for your PowerShell profile so the command colours match the theme.',
       'Language (follows Windows by default; applies after a restart), 14 terminal fonts (also used for paths, file names in the explorer, SQL queries and results and the command history search; everything else uses the interface font; some have no Cyrillic — those letters come from JetBrains Mono), a separate interface font from a list of fonts with Cyrillic and similar metrics (Manrope, Inter, Roboto, Open Sans, Noto Sans, PT Sans, Fira Sans, Rubik, Golos Text, Onest, Nunito Sans, IBM Plex Sans, Source Sans 3, Segoe UI), size, line height, cursor, density.',
       'Copy: `Ctrl+C` with a selection, `Ctrl+Shift+C` always; copy-on-select is optional. Right click opens its own menu.',

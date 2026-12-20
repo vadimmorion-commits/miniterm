@@ -47,9 +47,9 @@ export function initKeyNav(focusTerm: () => void) {
         return;
       }
       const cur = document.activeElement as HTMLElement | null;
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && cur?.classList.contains('mtab')) {
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) && cur?.classList.contains('mtab')) {
         const tabs = Array.from(cur.parentElement!.querySelectorAll<HTMLElement>('.mtab'));
-        const n = tabs[(tabs.indexOf(cur) + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+        const n = tabs[(tabs.indexOf(cur) + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) + tabs.length) % tabs.length];
         e.preventDefault(); e.stopPropagation(); n.focus(); n.click();
         return;
       }

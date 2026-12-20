@@ -38,6 +38,12 @@ export const D: Dict = {
   // settings
   'Настройки MiniTerm': { uk: 'Налаштування MiniTerm', en: 'MiniTerm settings' },
   'Внешний вид и терминал': { uk: 'Вигляд і термінал', en: 'Appearance and terminal' },
+  'Оформление': { uk: 'Оформлення', en: 'Appearance' },
+  'Праздники и питомцы': { uk: 'Свята й улюбленці', en: 'Holidays and pets' },
+  'Терминал': { uk: 'Термінал', en: 'Terminal' },
+  'Вкладки и панели': { uk: 'Вкладки й панелі', en: 'Tabs and panes' },
+  'Поиск настроек…': { uk: 'Пошук налаштувань…', en: 'Search settings…' },
+  'Ничего не найдено': { uk: 'Нічого не знайдено', en: 'Nothing found' },
   'Система': { uk: 'Система', en: 'System' },
   'Тема оформления (UI и терминал)': { uk: 'Тема оформлення (інтерфейс і термінал)', en: 'Theme (UI and terminal)' },
   'Шрифт терминала': { uk: 'Шрифт терміналу', en: 'Terminal font' },

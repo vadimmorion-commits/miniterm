@@ -79,37 +79,33 @@
   <div id="help" class="ov center" hidden>
     <div class="modal">
       <div class="mhead"><span>Справка</span><button id="helpClose" class="ib" title="Закрыть" data-ic="x" data-sz="16"></button></div>
-      <div class="mtabs">
-        <button class="mtab on" data-tab="guide">Инструкция</button>
-        <button class="mtab" data-tab="rel">Версии</button>
-      </div>
-      <div class="mbody" id="help-guide"></div>
-      <div class="mbody" id="help-rel" hidden></div>
-    </div>
-  </div>
-
-  <div id="settings" class="ov center" hidden>
-    <div class="modal">
-      <div class="mhead"><span>Настройки MiniTerm</span><button id="setClose" class="ib" title="Закрыть" data-ic="x" data-sz="16"></button></div>
-      <div class="mtabs">
-        <button class="mtab on" data-tab="appearance">Внешний вид и терминал</button>
-        <button class="mtab" data-tab="system">Система</button>
-        <button class="mtab" data-tab="stt">Диктовка</button>
-      </div>
-      <div class="mbody" id="tab-appearance">
+      <div class="sbody">
+        <nav class="snav">
+          <input id="setQ" class="field" type="search" placeholder="Поиск настроек…" spellcheck="false" autocomplete="off" />
+          <button class="mtab on" data-tab="appearance">Оформление</button>
+          <button class="mtab" data-tab="decor">Праздники и питомцы</button>
+          <button class="mtab" data-tab="term">Терминал</button>
+          <button class="mtab" data-tab="tabs">Вкладки и панели</button>
+          <button class="mtab" data-tab="stt">Диктовка</button>
+          <button class="mtab" data-tab="system">Система</button>
+        </nav>
+        <div class="spanes">
+          <div class="mbody" id="pane-appearance">
+            <div class="sechd">Оформление</div>
         <div>
           <span class="lbl2">Тема оформления (UI и терминал)</span>
           <div id="themeCards"></div>
         </div>
         <label title="Русский / Українська / English — по умолчанию язык Windows"><span class="lbl2">Язык интерфейса</span><select id="langSel" class="field"></select><span class="dimtxt" id="langNote" hidden>Язык изменится после перезапуска MiniTerm.</span></label>
-        <label><span class="lbl2">Шрифт терминала</span><select id="fontSel" class="field"></select><span class="dimtxt" id="fontNote"></span></label>
         <label title="Шрифт кнопок, списков и меню. У всех есть кириллица и похожие размеры, поэтому вёрстка не ломается"><span class="lbl2">Шрифт интерфейса</span><select id="uiFontSel" class="field"></select></label>
-        <label><span class="lbl2">После перезапуска вернуть разговоры агентов (claude, mlai, …)</span><select id="resumeSel" class="field"><option value="ask">Спрашивать</option><option value="auto">Возвращать сами</option><option value="off">Не возвращать</option></select></label>
-        <label class="icb" title="Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите"><input type="checkbox" id="glOn"><span>Ускоренная отрисовка (WebGL)</span></label>
-        <label class="icb" title="Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется)."><input type="checkbox" id="csOn"><span>Копировать при выделении</span></label>
-        <label class="icb" title="Снимите галочку, чтобы случайно не переставить вкладки"><input type="checkbox" id="tdOn"><span>Разрешить перетаскивать вкладки (замок как на панели задач)</span></label>
-        <label class="icb"><input type="checkbox" id="tgOn"><span>Кнопка «Сгруппировать по проектам» в списке вкладок</span></label>
-        <button id="groupNow" class="field" title="Вкладки одной папки встанут рядом; порядок групп и внутри групп сохраняется">Сгруппировать по проектам сейчас</button>
+          </div>
+          <div class="mbody" id="pane-decor" hidden>
+            <div class="sechd">Праздники и питомцы</div>
+            <div id="decorBox"></div>
+          </div>
+          <div class="mbody" id="pane-term" hidden>
+            <div class="sechd">Терминал</div>
+        <label><span class="lbl2">Шрифт терминала</span><select id="fontSel" class="field"></select><span class="dimtxt" id="fontNote"></span></label>
         <div class="grid2">
           <div><span class="lbl2">Размер и межстрочный</span>
             <div class="seg">
@@ -125,13 +121,29 @@
               <label class="icb" style="margin-left:4px"><input type="checkbox" id="blinkOn"><span>Миг.</span></label>
             </div>
           </div>
+        </div>
+        <label class="icb" title="Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите"><input type="checkbox" id="glOn"><span>Ускоренная отрисовка (WebGL)</span></label>
+        <label class="icb" title="Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется)."><input type="checkbox" id="csOn"><span>Копировать при выделении</span></label>
+          </div>
+          <div class="mbody" id="pane-tabs" hidden>
+            <div class="sechd">Вкладки и панели</div>
+        <label><span class="lbl2">После перезапуска вернуть разговоры агентов (claude, mlai, …)</span><select id="resumeSel" class="field"><option value="ask">Спрашивать</option><option value="auto">Возвращать сами</option><option value="off">Не возвращать</option></select></label>
+        <label class="icb" title="Снимите галочку, чтобы случайно не переставить вкладки"><input type="checkbox" id="tdOn"><span>Разрешить перетаскивать вкладки (замок как на панели задач)</span></label>
+        <label class="icb"><input type="checkbox" id="tgOn"><span>Кнопка «Сгруппировать по проектам» в списке вкладок</span></label>
+        <button id="groupNow" class="field" title="Вкладки одной папки встанут рядом; порядок групп и внутри групп сохраняется">Сгруппировать по проектам сейчас</button>
+        <div class="grid2">
           <div><span class="lbl2">Плотность панелей</span>
             <div class="seg" id="densSeg"><button class="segb grow1" data-v="compact">Компактная</button><button class="segb grow1" data-v="comfortable">Свободная</button></div>
           </div>
         </div>
-      </div>
-      <div class="mbody" id="tab-stt" hidden></div>
-      <div class="mbody" id="tab-system" hidden>
+        <div class="row2"><span class="dimtxt">Вернуть вкладки и панели по умолчанию</span><button class="btn" id="resetLayout">Сбросить раскладку</button></div>
+          </div>
+          <div class="mbody" id="pane-stt" hidden>
+            <div class="sechd">Диктовка</div>
+            <div id="tab-stt" class="sgrp" data-items></div>
+          </div>
+          <div class="mbody" id="pane-system" hidden>
+            <div class="sechd">Система</div>
         <div class="card"><div><b>Отладочный лог (курсор, ресайз)</b><div class="sub" id="dbgPath">&lt;папка данных&gt;\debug.log</div></div><input type="checkbox" id="dbgOn"></div>
         <div class="row2">
           <div><button class="btn" id="updCheck">Проверить обновления</button></div>
@@ -141,7 +153,9 @@
           <label class="icb"><input type="checkbox" id="xtAgents" checked><span>С агентами (вернуть разговоры claude, mlai…)</span></label>
           <div class="dimtxt" id="xtMsg">Экспорт сохраняет файл в «Загрузки». Импорт добавляет вкладки к текущим.</div></div>
           <div><button class="btn" id="xtExport">Экспорт</button> <button class="btn" id="xtImport">Импорт…</button><input type="file" id="xtFile" accept=".json,application/json" hidden></div></div>
-        <div class="row2"><span class="dimtxt">Вернуть вкладки и панели по умолчанию</span><button class="btn" id="resetLayout">Сбросить раскладку</button></div>
+          </div>
+          <div class="dimtxt" id="setNone" hidden>Ничего не найдено</div>
+        </div>
       </div>
     </div>
   </div>
