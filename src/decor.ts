@@ -16,6 +16,7 @@ export interface DecorItem {
   size?: [number, number]; // px, min..max (default [18, 34])
   motion?: Motion;       // default 'float'
   speed?: number;        // seconds for one cycle (default depends on the motion)
+  overlap?: boolean;     // standing things ('none' / 'sway': trees, clocks, glasses, pumpkins…) never overlap each other; true allows it
 }
 export interface DecorPack {
   kind: 'decor';
@@ -174,6 +175,7 @@ export function render() {
   host.classList.toggle('paused', document.hidden);
   const kids: HTMLElement[] = [];
   const wind = Math.random() < 0.5;
+  const solid: { l: number; t: number; w: number; h: number }[] = [];
   for (const { p, m } of active) {
     for (const it of p.items) {
       const motion = it.motion ?? 'float', zone = it.zone ?? 'edges', [s0, s1] = it.size ?? [18, 34];
@@ -188,9 +190,24 @@ export function render() {
         // always inside the window: the box is clamped so that even with the motion's own swing nothing is cut off by the edge
         const mg = motion === 'none' ? 2 : motion === 'fall' || motion === 'rise' || motion === 'rain' ? 14 : 12;
         const keep = (pc: number) => `clamp(${mg}px, calc(${pc.toFixed(1)}% - ${(sz / 2).toFixed(0)}px), calc(100% - ${(sz + mg).toFixed(0)}px))`;
-        el.style.left = keep(x0 + Math.random() * (x1 - x0));
-        // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
-        el.style.top = long && motion !== 'drift' ? '0' : keep(y0 + Math.random() * (y1 - y0));
+        const isSolid = it.overlap !== true && (motion === 'none' || motion === 'sway');
+        if (isSolid) {
+          // standing things take a free spot (a gap of 6px around each); if there is none, the copy is simply left out
+          const W = innerWidth, H = innerHeight, cl = (v: number, hi: number) => Math.max(mg, Math.min(hi, v));
+          let spot: { l: number; t: number } | null = null;
+          for (let k = 0; k < 40 && !spot; k++) {
+            const [a0, a1, b0, b1] = rectFor(zone);
+            const l = cl((a0 + Math.random() * (a1 - a0)) / 100 * W - sz / 2, W - sz - mg), t = cl((b0 + Math.random() * (b1 - b0)) / 100 * H - sz / 2, H - sz - mg);
+            if (!solid.some(r => l < r.l + r.w + 6 && l + sz + 6 > r.l && t < r.t + r.h + 6 && t + sz + 6 > r.t)) spot = { l, t };
+          }
+          if (!spot) continue;
+          solid.push({ l: spot.l, t: spot.t, w: sz, h: sz });
+          el.style.left = spot.l.toFixed(0) + 'px'; el.style.top = spot.t.toFixed(0) + 'px';
+        } else {
+          el.style.left = keep(x0 + Math.random() * (x1 - x0));
+          // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
+          el.style.top = long && motion !== 'drift' ? '0' : keep(y0 + Math.random() * (y1 - y0));
+        }
         if (motion === 'drift') el.style.left = '0';
         const frozen = m === 'static';
         const run = (node: HTMLElement, name: string, d0: number, ease: string, extra = '') => {
@@ -237,6 +254,8 @@ export function render() {
   }
   host.replaceChildren(...kids);
 }
+let rsz = 0;
+window.addEventListener('resize', () => { clearTimeout(rsz); rsz = window.setTimeout(render, 300); }); // standing things are placed in pixels: place them again for the new size
 document.addEventListener('visibilitychange', () => layer?.classList.toggle('paused', document.hidden));
 
 // ---------- settings block ----------
