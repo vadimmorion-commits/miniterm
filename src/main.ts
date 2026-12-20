@@ -180,6 +180,7 @@ function snapshot(): SState {
   };
 }
 function saveNow() {
+  if (!tabs.length) return; // never overwrite the saved layout with an empty one (e.g. when startup failed half-way)
   try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); } catch { /* ignore */ }
 }
 window.addEventListener('beforeunload', saveNow);
