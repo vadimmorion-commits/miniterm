@@ -61,6 +61,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.29', date: '21.12.2026', items: [
+      'Справка: новая вкладка «Плагины» — инструкция по каждому плагину; если плагина нет, инструкция всё равно видна с пометкой «не установлен» и кнопкой папки плагинов.',
+      'Окно запоминает размер, положение и «развёрнуто» и открывается таким же.',
+    ] },
     { v: '0.7.28', date: '21.12.2026', items: [
       'Инструменты в узкой панели: лента вкладок листается колёсиком и жестом, у края видно затухание, выбранный инструмент всегда в зоне видимости.',
       'Агенты из пула провайдеров: метка «Пул провайдеров» в отдельной полосе над терминалом, кнопка «Сменить ключ» перезапускает агента с следующим ключом и продолжает беседу, ключи агента можно отмечать по одному, OpenCode запускается с выбранной ★ моделью.',
@@ -179,6 +183,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.29', date: '21.12.2026', items: [
+      'Довідка: нова вкладка «Плагіни» — інструкція до кожного плагіна; якщо плагіна немає, інструкція все одно видна з позначкою «не встановлено» і кнопкою теки плагінів.',
+      'Вікно запам’ятовує розмір, положення і «розгорнуто» та відкривається таким самим.',
+    ] },
     { v: '0.7.28', date: '21.12.2026', items: [
       'Інструменти у вузькій панелі: стрічка вкладок гортається коліщатком і жестом, біля краю видно згасання, обраний інструмент завжди в зоні видимості.',
       'Агенти з пулу провайдерів: мітка «Пул провайдерів» в окремій смузі над терміналом, кнопка «Змінити ключ» перезапускає агента з наступним ключем і продовжує розмову, ключі агента можна позначати по одному, OpenCode запускається з обраною ★ моделлю.',
@@ -297,6 +305,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.29', date: '2026-12-21', items: [
+      'Help: a new "Plugins" tab with a guide for every plugin; a missing plugin still shows its guide marked "not installed" with a plugins-folder button.',
+      'The window remembers its size, position and maximized state and opens the same way.',
+    ] },
     { v: '0.7.28', date: '2026-12-21', items: [
       'Tools in a narrow panel: the tab strip scrolls with the wheel or a swipe, fades show hidden tabs at the edges, the chosen tool is always scrolled into view.',
       'Agents from the provider pool: the "Provider pool" label sits in its own strip above the terminal, a "Switch key" button restarts the agent with the next key and continues the chat, the agent\'s keys can be ticked one by one, OpenCode starts with the ★ model.',
