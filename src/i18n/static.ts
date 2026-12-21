@@ -74,6 +74,7 @@ export const D: Dict = {
   'Справка и версии': { uk: 'Довідка та версії', en: 'Help and versions' },
   'Инструкция': { uk: 'Інструкція', en: 'Guide' },
   'Версии': { uk: 'Версії', en: 'Versions' },
+  'Обновить плагины (подтянуть новые и изменённые без перезапуска)': { uk: 'Оновити плагіни (підтягнути нові та змінені без перезапуску)', en: 'Reload plugins (pick up new and changed ones without a restart)' },
   'Плагины': { uk: 'Плагіни', en: 'Plugins' },
   'Установлена версия': { uk: 'Встановлена версія', en: 'Installed version' },
   'Размер и межстрочный': { uk: 'Розмір і міжрядковий інтервал', en: 'Size and line height' },

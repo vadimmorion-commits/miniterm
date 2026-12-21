@@ -434,10 +434,10 @@ const PLUG: Record<Lang, PlugDoc[]> = {
     { id: 'db', h: 'DB', items: ['SQLite and PostgreSQL: database tree, table and SQL tabs, saved queries, CSV export.'] },
   ],
 };
-const PLUG_UI: Record<Lang, { on: string; off: string; open: string; deco: string }> = {
-  ru: { on: 'установлен', off: 'не установлен', open: 'Открыть папку плагинов', deco: 'Праздники и питомцы: наборы скачиваются в ⚙ → «Праздники и питомцы» → «Скачать наборы…».' },
-  uk: { on: 'встановлено', off: 'не встановлено', open: 'Відкрити теку плагінів', deco: 'Свята й улюбленці: набори завантажуються в ⚙ → «Свята й улюбленці» → «Завантажити набори…».' },
-  en: { on: 'installed', off: 'not installed', open: 'Open plugins folder', deco: 'Holidays and pets: packs are downloaded in ⚙ → "Holidays and pets" → "Download packs…".' },
+const PLUG_UI: Record<Lang, { on: string; off: string; open: string; deco: string; reload: string; done: string }> = {
+  ru: { on: 'установлен', off: 'не установлен', open: 'Открыть папку плагинов', deco: 'Праздники и питомцы: наборы скачиваются в ⚙ → «Праздники и питомцы» → «Скачать наборы…».', reload: 'Обновить плагины', done: 'добавлено {a}, обновлено {u}, убрано {r}' },
+  uk: { on: 'встановлено', off: 'не встановлено', open: 'Відкрити теку плагінів', deco: 'Свята й улюбленці: набори завантажуються в ⚙ → «Свята й улюбленці» → «Завантажити набори…».', reload: 'Оновити плагіни', done: 'додано {a}, оновлено {u}, прибрано {r}' },
+  en: { on: 'installed', off: 'not installed', open: 'Open plugins folder', deco: 'Holidays and pets: packs are downloaded in ⚙ → "Holidays and pets" → "Download packs…".', reload: 'Reload plugins', done: 'added {a}, updated {u}, removed {r}' },
 };
 
 const PACKS: Record<Lang, Pack> = { ru: RU, uk: UK, en: EN };
@@ -454,7 +454,7 @@ function list(items: string[]): HTMLElement {
   return ul;
 }
 
-export function initHelp(opts: { version: () => string; onClose: () => void; installed: () => string[]; openDir: () => void }) {
+export function initHelp(opts: { version: () => string; onClose: () => void; installed: () => string[]; reload: () => Promise<{ added: number; updated: number; removed: number }>; openDir: () => void }) {
   const ov = document.getElementById('help')!;
   const pack = PACKS[lang] ?? RU;
   const guide = document.getElementById('help-guide')!;
@@ -488,6 +488,10 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
   const buildPlugins = () => {
     const ui = PLUG_UI[lang] ?? PLUG_UI.ru, have = new Set(opts.installed());
     plug.replaceChildren();
+    const rb = document.createElement('button'); rb.className = 'field'; rb.textContent = ui.reload;
+    const rs = document.createElement('span'); rs.className = 'dimtxt'; rs.style.marginLeft = '8px';
+    rb.onclick = () => { rb.disabled = true; void opts.reload().then(r => { buildPlugins(); const n = plug.querySelector('.hreload span'); if (n) n.textContent = ui.done.replace('{a}', String(r.added)).replace('{u}', String(r.updated)).replace('{r}', String(r.removed)); }).finally(() => { rb.disabled = false; }); };
+    const rrow = document.createElement('div'); rrow.className = 'hreload'; rrow.append(rb, rs); plug.append(rrow);
     for (const d of PLUG[lang] ?? PLUG.ru) {
       const ok = have.has(d.id);
       const sec = document.createElement('details'); sec.className = 'hsec'; sec.open = !ok;

@@ -1667,7 +1667,7 @@ initStt({
 });
 
 let appVersion = '';
-initHelp({ installed: () => plugins.map(p => p.id), openDir: () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); }, version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
+initHelp({ installed: () => plugins.map(p => p.id), reload: () => reloadPlugins(), openDir: () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); }, version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
 // build badge: dev / prod, version, build time
 void invoke<{ version: string; channel: string; built: number }>('app_info').then(i => {
   appVersion = `${i.channel.toUpperCase()} v${i.version}`;
@@ -1876,12 +1876,43 @@ function addToolTab(pl: { id: string; icon: string; title: string }) {
   updateToolFades();
 }
 for (const pl of plugins) addToolTab(pl);
-// plugins from the plugins folder join after the start; the tool that was open last time is restored if it is one of them
+// plugins from the plugins folder join after the start; the tool that was open last time is restored if it is one of them.
+// The same loader runs again on "Reload plugins": new files appear, changed ones are replaced, deleted ones go away, with no restart.
+const extIds = new Set<string>();
+const extSig = new Map<string, string>();
+async function reloadPlugins(): Promise<{ added: number; updated: number; removed: number }> {
+  const builtin = plugins.filter(p => !extIds.has(p.id));
+  const sigs = new Map<string, string>();
+  const old = new Map(extSig);
+  const ext = await loadExternalPlugins(builtin, sigs);
+  let added = 0, updated = 0, removed = 0;
+  const drop = (id: string) => {
+    const m = mounted.get(id); if (m) { m.pane.remove(); mounted.delete(id); }
+    $ttabs.querySelector(`.ttab[data-id="${id}"]`)?.remove();
+    document.querySelectorAll(`style[data-plugin="${id}"]`).forEach(x => x.remove());
+  };
+  for (const id of [...extIds]) if (!ext.some(p => p.id === id)) { drop(id); const i = plugins.findIndex(p => p.id === id); if (i >= 0) plugins.splice(i, 1); extIds.delete(id); extSig.delete(id); removed++; }
+  for (const pl of ext) {
+    const i = plugins.findIndex(p => p.id === pl.id);
+    if (i < 0) { plugins.push(pl); extIds.add(pl.id); extSig.set(pl.id, sigs.get(pl.id) ?? ''); addToolTab(pl); added++; continue; }
+    if (old.get(pl.id) === sigs.get(pl.id)) {   // same file: the loader added a duplicate style, drop it and keep the running tool
+      document.querySelectorAll(`style[data-plugin="${pl.id}"]`).forEach((x, n, all) => { if (n === all.length - 1 && all.length > 1) x.remove(); });
+      continue;
+    }
+    const keepStyle = document.querySelectorAll(`style[data-plugin="${pl.id}"]`);
+    keepStyle.forEach((x, n) => { if (n < keepStyle.length - 1) x.remove(); });
+    const m = mounted.get(pl.id); if (m) { m.pane.remove(); mounted.delete(pl.id); }
+    plugins[i] = pl; extSig.set(pl.id, sigs.get(pl.id) ?? '');
+    $ttabs.querySelector(`.ttab[data-id="${pl.id}"]`)?.remove(); addToolTab(pl);
+    updated++;
+  }
+  if (!plugins.some(p => p.id === ui.tool)) ui.tool = plugins[0].id;
+  if (ui.tools) selectTool(ui.tool); else $ttabs.querySelectorAll('.ttab').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === ui.tool));
+  return { added, updated, removed };
+}
 const wantTool = ui.tool;
-void loadExternalPlugins(plugins).then(ext => {
-  for (const pl of ext) { plugins.push(pl); addToolTab(pl); }
-  if (ext.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool);
-});
+void reloadPlugins().then(() => { if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
+document.getElementById('tReload')!.onclick = () => { void reloadPlugins().catch(() => { /* a broken file is skipped by the loader */ }); };
 function toggleTools(force?: boolean) {
   ui.tools = force ?? !ui.tools;
   applyLayout();

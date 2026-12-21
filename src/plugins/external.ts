@@ -5,7 +5,7 @@ import type { ExternalPlugin, Plugin } from './types';
 
 /** Plugins that live outside the app: every `*.js` in the `plugins` folder of the data folder is an ES module
  *  whose default export is a plugin ({ id, title, icon, mount(root, api), strings?, css? }). A broken file is skipped. */
-export async function loadExternalPlugins(known: Plugin[]): Promise<Plugin[]> {
+export async function loadExternalPlugins(known: Plugin[], sigs?: Map<string, string>): Promise<Plugin[]> {
   let files: [string, string][] = [];
   try { files = await invoke<[string, string][]>('plugins_read'); } catch { return []; }
   const out: Plugin[] = [];
@@ -21,6 +21,7 @@ export async function loadExternalPlugins(known: Plugin[]): Promise<Plugin[]> {
       if (p.strings) addStrings(p.strings);
       if (p.css) { const st = document.createElement('style'); st.dataset.plugin = p.id; st.textContent = p.css; document.head.append(st); }
       out.push({ ...p, title: t(p.title), icon: p.icon || 'package' });
+      sigs?.set(p.id, src.length + ':' + src.slice(0, 64) + src.slice(-64));
     } catch (e) {
       console.warn(`[plugin] ${name} skipped:`, e);
     } finally { if (url) URL.revokeObjectURL(url); }
