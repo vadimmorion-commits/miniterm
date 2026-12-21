@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod db;
+mod keys;
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::{
     collections::HashMap,
@@ -210,6 +211,7 @@ fn spawn_shell(
     pair: &portable_pty::PtyPair,
     cwd: &Option<String>,
     hist_log: &Option<String>,
+    env: &[(String, String)],
 ) -> Result<Box<dyn Child + Send + Sync>, String> {
     let mut last = String::new();
     for exe in ["pwsh.exe", "powershell.exe"] {
@@ -229,6 +231,9 @@ fn spawn_shell(
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
         // the parent's environment must not turn colours off for the shell and the agents inside it
         cmd.env_remove("NO_COLOR");
         cmd.env_remove("FORCE_COLOR");
@@ -241,20 +246,21 @@ fn spawn_shell(
 }
 
 #[tauri::command]
-async fn pty_spawn(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || pty_spawn_blocking(app, id, cwd, cols, rows))
+async fn pty_spawn(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Option<Vec<keys::EnvKey>>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || pty_spawn_blocking(app, id, cwd, cols, rows, env_keys.unwrap_or_default()))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn pty_spawn_blocking(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16) -> Result<(), String> {
+fn pty_spawn_blocking(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Vec<keys::EnvKey>) -> Result<(), String> {
     let _t = track("pty_spawn");
     hlog(&format!("pty {id}: spawn {cols}x{rows} cwd={}", cwd.as_deref().unwrap_or("-")));
     let pair = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
     let hist_log = store_path(&app, "history.log").ok().map(|p| p.to_string_lossy().into_owned());
-    let mut child = spawn_shell(&pair, &cwd, &hist_log)?;
+    let env = keys::env_pairs(&env_keys)?; // secrets are read here; they are never logged
+    let mut child = spawn_shell(&pair, &cwd, &hist_log, &env)?;
     let killer = child.clone_killer();
     let gen = PTY_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // the exit event is sent once per shell (reader EOF or process end, whichever comes first) and only while this shell is still the registered one
@@ -1048,17 +1054,22 @@ fn ps_colors_write(app: AppHandle, text: String) -> Result<(), String> {
     std::fs::write(&p, text.as_bytes()).map_err(|e| e.to_string())
 }
 
+// async + spawn_blocking: a plain `fn` command runs on the window's main thread, so a disk that stalls for seconds froze the whole UI (hang.log: debug_log took 10 s, UI blocked 19 s)
 #[tauri::command]
-fn debug_log(app: AppHandle, text: String) -> Result<String, String> {
-    let _t = track("debug_log");
-    use std::io::Write;
-    let p = store_path(&app, "debug.log")?;
-    if std::fs::metadata(&p).map(|m| m.len() > 5_000_000).unwrap_or(false) {
-        let _ = std::fs::rename(&p, p.with_file_name("debug.old.log"));
-    }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|e| e.to_string())?;
-    f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(p.to_string_lossy().into_owned())
+async fn debug_log(app: AppHandle, text: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _t = track("debug_log");
+        use std::io::Write;
+        let p = store_path(&app, "debug.log")?;
+        if std::fs::metadata(&p).map(|m| m.len() > 5_000_000).unwrap_or(false) {
+            let _ = std::fs::rename(&p, p.with_file_name("debug.old.log"));
+        }
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|e| e.to_string())?;
+        f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        Ok(p.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -1072,10 +1083,17 @@ fn store_read(app: AppHandle, name: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn store_write(app: AppHandle, name: String, text: String) -> Result<(), String> {
-    let _t = track("store_write");
-    let p = store_path(&app, &name)?;
-    std::fs::write(p, text).map_err(|e| e.to_string())
+async fn store_write(app: AppHandle, name: String, text: String) -> Result<(), String> {
+    // one writer at a time (they used to run one after another on the main thread): two overlapping writes must not interleave in a file
+    static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _t = track("store_write");
+        let p = store_path(&app, &name)?;
+        let _g = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::fs::write(p, text).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 // ---------------- generic file helpers for plugins: extract, copy a tree, compare folders ----------------
@@ -1644,6 +1662,37 @@ fn path_exists(path: String) -> bool {
     Path::new(&path).exists()
 }
 
+/// Gives the window an explicit BIG icon (the taskbar uses it) and the same icon as its class icon (what Explorer falls back to when the window
+/// does not answer WM_GETICON, e.g. while the UI thread is stuck). tao only sets the small one, so update.log always showed big=false.
+#[cfg(windows)]
+fn apply_big_icon(h: isize, ic: &tauri::image::Image<'_>) -> bool {
+    use std::sync::atomic::{AtomicIsize, Ordering};
+    static LAST: AtomicIsize = AtomicIsize::new(0);
+    extern "system" {
+        fn CreateIcon(inst: isize, w: i32, h: i32, planes: u8, bpp: u8, and_bits: *const u8, xor_bits: *const u8) -> isize;
+        fn DestroyIcon(i: isize) -> i32;
+        fn SendMessageTimeoutW(h: isize, msg: u32, wp: usize, lp: isize, flags: u32, ms: u32, res: *mut usize) -> isize;
+        fn SetClassLongPtrW(h: isize, idx: i32, v: isize) -> usize;
+    }
+    let mut px = ic.rgba().to_vec();
+    let mut mask: Vec<u8> = Vec::with_capacity(px.len() / 4);
+    for p in px.chunks_exact_mut(4) {
+        mask.push(p[3].wrapping_sub(255)); // inverted alpha, the same way tao builds its icons
+        p.swap(0, 2);                      // RGBA -> BGRA
+    }
+    unsafe {
+        let icon = CreateIcon(0, ic.width() as i32, ic.height() as i32, 1, 32, mask.as_ptr(), px.as_ptr());
+        if icon == 0 { return false; }
+        let mut r = 0usize;
+        // WM_SETICON, ICON_BIG; SMTO_ABORTIFHUNG so a stuck UI thread cannot block this watcher
+        if SendMessageTimeoutW(h, 0x0080, 1, icon, 2, 500, &mut r) == 0 { return false; } // not sent: the handle is left alone (it may still be delivered)
+        SetClassLongPtrW(h, -14, icon); // GCLP_HICON
+        let old = LAST.swap(icon, Ordering::Relaxed);
+        if old != 0 { DestroyIcon(old); } // the window and the class use the new one now
+    }
+    true
+}
+
 /// Writes to update.log the window's icon handles (WM_GETICON small/big/small2) and the exe's size/mtime at start and whenever the state changes
 /// (checked every 20 s). If a handle becomes 0 the window lost its icon; if the handles stay set while the taskbar is blank, it is Explorer's cache.
 #[cfg(windows)]
@@ -1667,7 +1716,7 @@ fn icon_watch(w: tauri::WebviewWindow, ic: tauri::image::Image<'static>) {
             if st != last || n % 90 == 0 { ulog(&format!("icon: {st}")); }
             // the taskbar sometimes loses the icon under heavy load (Explorer's cache): give the window its icon again whenever its state
             // changes (minimise / restore / show) and every 5 minutes; the same icon again is invisible when nothing was lost
-            if st != last || n % 15 == 14 { let _ = w.set_icon(ic.clone()); }
+            if st != last || n % 15 == 14 { let _ = w.set_icon(ic.clone()); apply_big_icon(h, &ic); }
             last = st;
         }
         n += 1;
@@ -1733,7 +1782,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_scan_file, keys::key_import_file, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

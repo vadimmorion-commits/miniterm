@@ -9,6 +9,11 @@ export interface PluginApi {
   t(ru: string, vars?: Record<string, string | number>): string;
   /** Translate a message that came from the Rust side. */
   tErr(msg: unknown): string;
+  /** Opens a new tab whose shell gets the listed keys (variable name + key id; the secret is read in Rust) and types `command` into it.
+   *  `label` is shown permanently in that pane so it is clear the agent was started from the provider pool. */
+  launch(o: { cwd?: string; command: string; env: { var: string; key_id: string; value?: string }[]; label: string; tag?: string }): Promise<void>;
+  /** Restarts the shell of the tab launched with this tag (new env, command typed again); false when that tab is gone. */
+  relaunch(o: { cwd?: string; command: string; env: { var: string; key_id: string; value?: string }[]; label: string; tag: string }): Promise<boolean>;
   /** A section in the left sidebar, below the chat tabs; shown only while this tool is open. */
   sidebar?(): HTMLElement;
 }

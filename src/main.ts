@@ -134,6 +134,8 @@ type Pane = {
   sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; lastData: number;
   boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
+  /** Provider keys given to this pane's shell, and the label shown in the pane when the agent was started from the provider pool. */
+  envKeys?: EnvKey[]; pool?: string; poolTag?: string; relaunchUntil?: number;
 };
 
 const STORE_KEY = 'miniterm.layout.v1';
@@ -147,7 +149,9 @@ const $tabq = document.getElementById('tabq') as HTMLInputElement;
 const $main = document.getElementById('main')!;
 
 // ---------- persistence ----------
-type AgentRec = { key: string; cmd: string; cwd: string };
+/** Keys handed to a shell as environment variables: only names and ids, never the secret (it is read in Rust). */
+type EnvKey = { var: string; key_id: string; value?: string };
+type AgentRec = { key: string; cmd: string; cwd: string; env?: EnvKey[]; pool?: string; tag?: string };
 type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
 type SState = { tabs: { root: SNode; active: number }[]; activeTab: number };
 
@@ -259,7 +263,7 @@ function termState(t: Terminal) {
 window.setInterval(() => { void invoke('js_beat', { note: null }).catch(() => {}); }, 1000);
 try {
   new PerformanceObserver(list => {
-    for (const e of list.getEntries()) if (e.duration > 400) void invoke('js_beat', { note: `long task ${Math.round(e.duration)} ms` }).catch(() => {});
+    for (const e of list.getEntries()) if (e.duration > 150) void invoke('js_beat', { note: `long task ${Math.round(e.duration)} ms` }).catch(() => {});
   }).observe({ entryTypes: ['longtask'] });
 } catch { /* not supported */ }
 window.addEventListener('error', e => { void invoke('js_beat', { note: `error: ${e.message}` }).catch(() => {}); });
@@ -331,7 +335,9 @@ const AGENTS: { key: string; bins: string[]; resume: (cmd: string, picker: boole
   claudeLike('claude'), claudeLike('mlai'), claudeLike('codebuddy'), claudeLike('qodercli'),
   { key: 'codex', bins: ['codex'], resume: (cmd, picker) => hasRe(cmd, /\sresume\s/) ? cmd : picker ? 'codex resume' : 'codex resume --last' },
   { key: 'gemini', bins: ['gemini'], resume: cmd => hasRe(cmd, /\s(--resume|-r)(\s|=)/) ? cmd : cmd + ' --resume' },
-  { key: 'opencode', bins: ['opencode'], resume: cmd => hasRe(cmd, /\s(--continue|-c|--session|-s)(\s|=)/) ? cmd : cmd + ' --continue' },
+  // `opencode run ... | ...` is a one-shot command (it may even hang at its free limit): appending a flag after a pipe breaks the line,
+  // so such a record is resumed as the plain interactive `opencode --continue`
+  { key: 'opencode', bins: ['opencode'], resume: cmd => hasRe(cmd, /\s(--continue|-c|--session|-s)(\s|=)/) ? cmd : /\s(run|serve|web|export|import)\s|[|<>;&]/.test(' ' + cmd + ' ') ? 'opencode --continue' : cmd + ' --continue' },
   { key: 'free-pi', bins: ['free-pi-cli'], resume: cmd => hasRe(cmd, /\s--continue\s/) ? cmd : cmd + ' --continue' },
 ];
 const exeName = (t: string) => t.replace(/^["']|["']$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/(\.exe|\.cmd|\.ps1|@latest)$/, '');
@@ -510,6 +516,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = '11';
   const pane: Pane = { id, term, fit, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0 };
+  if (opts.agent?.pool) { pane.envKeys = opts.agent.env; pane.pool = opts.agent.pool; pane.poolTag = opts.agent.tag; showPoolBadge(pane); }
   panes.set(id, pane);
 
   term.open(el);
@@ -569,7 +576,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     if (d === '\r') noteCommand(pane);
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
-    if (ui.debug) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
+    if (ui.debug && !/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(d)) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
   });
   if (ui.debug) {
     let curTimer = 0;
@@ -640,7 +647,7 @@ async function spawnPane(pane: Pane) {
   startBoot(pane, 'shell');
   await invoke('pty_spawn', {
     id: pane.id, cwd: pane.cwd || null,
-    cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5),
+    cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5), envKeys: pane.envKeys,
   });
   if (pane.pendingResume) void runResume(pane);
 }
@@ -649,6 +656,7 @@ async function spawnPane(pane: Pane) {
  *  -> start a fresh shell in the same pane and folder and bring the agent that was running back to its conversation. */
 async function onShellExit(p: Pane) {
   if (!panes.has(p.id)) return;
+  if (p.relaunchUntil !== undefined && Date.now() < p.relaunchUntil) return;   // the exit caused by relaunchPooled itself
   if (p.exitTyped || (p.respawnedAt !== undefined && Date.now() - p.respawnedAt < 15_000)) { closePane(p.id, true); return; }
   p.respawnedAt = Date.now();
   const ag = p.agent ?? (p.lastAgent && Date.now() - p.lastAgent.at < 120_000 ? p.lastAgent.rec : undefined);
@@ -659,7 +667,7 @@ async function onShellExit(p: Pane) {
   if (!panes.has(p.id)) return;
   p.lastData = 0;
   try {
-    await invoke('pty_spawn', { id: p.id, cwd: ag?.cwd || p.cwd || null, cols: Math.max(p.term.cols, 20), rows: Math.max(p.term.rows, 5) });
+    await invoke('pty_spawn', { id: p.id, cwd: ag?.cwd || p.cwd || null, cols: Math.max(p.term.cols, 20), rows: Math.max(p.term.rows, 5), envKeys: p.envKeys });
   } catch { closePane(p.id, true); return; }
   if (ag) {
     const picker = [...panes.values()].some(o => o !== p && o.agent && o.agent.key === ag.key && o.agent.cwd.toLowerCase() === ag.cwd.toLowerCase());
@@ -946,6 +954,56 @@ function focusPane(id: number) {
   updateTabTitles(); save();
 }
 
+/** Permanent mark in a pane whose agent was started from the provider pool (not plain `claude`/`codex`): which profile, provider and key. */
+function showPoolBadge(p: Pane) {
+  p.el.querySelector('.poolbadge')?.remove();
+  if (!p.pool) return;
+  const b = document.createElement('div'); b.className = 'poolbadge';
+  b.textContent = '🔑 ' + t('Пул провайдеров') + ': ' + p.pool;
+  b.title = t('Агент запущен из плагина «Провайдеры» с ключом из хранилища. Сам ключ в терминал и историю не попадает.');
+  p.el.appendChild(b);
+  requestAnimationFrame(() => { try { fitPane(p); } catch { /* pane not shown yet: fitAll runs on show */ } });
+}
+/** Opens a new tab whose shell gets the given keys as environment variables, then types the agent command into it. */
+async function launchPooled(o: { cwd?: string; command: string; env: EnvKey[]; label: string; tag?: string }): Promise<void> {
+  const cmd = o.command.trim();
+  if (!cmd) throw new Error(t('Пустая команда запуска'));
+  const cwd = o.cwd || panes.get(tabs[activeTab]?.active ?? -1)?.cwd || '';
+  const id = await createPane(cwd);
+  const p = panes.get(id)!;
+  p.envKeys = o.env; p.pool = o.label; p.poolTag = o.tag; showPoolBadge(p);
+  const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
+  const def = AGENTS.find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
+  if (def) p.agent = { key: def.key, cmd, cwd, env: o.env, pool: o.label, tag: o.tag };
+  p.pendingResume = cmd; // typed once the shell prompt is up
+  tabs.push({ root: { t: 'leaf', id }, active: id });
+  activeTab = tabs.length - 1;
+  render(); save();
+}
+
+/** "Switch key": the tab of a pooled agent gets a fresh shell with the new key in its environment and the agent is typed again (with --continue, so the conversation goes on). */
+async function relaunchPooled(o: { cwd?: string; command: string; env: EnvKey[]; label: string; tag: string }): Promise<boolean> {
+  const p = [...panes.values()].find(x => x.poolTag === o.tag && x.spawned);
+  if (!p) return false;
+  const cmd = o.command.trim();
+  if (!cmd) throw new Error(t('Пустая команда запуска'));
+  p.relaunchUntil = Date.now() + 8000;
+  p.term.write('\r\n\x1b[33m── ' + t('меняю ключ: агент перезапускается и продолжает беседу') + ' ──\x1b[0m\r\n');
+  p.envKeys = o.env; p.pool = o.label; showPoolBadge(p);
+  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined;
+  await invoke('pty_kill', { id: p.id });
+  if (!panes.has(p.id)) return true;
+  p.lastData = 0;
+  await invoke('pty_spawn', { id: p.id, cwd: o.cwd || p.cwd || null, cols: Math.max(p.term.cols, 20), rows: Math.max(p.term.rows, 5), envKeys: p.envKeys });
+  const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
+  const def = AGENTS.find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
+  if (def) p.agent = { key: def.key, cmd, cwd: o.cwd || p.cwd || '', env: o.env, pool: o.label, tag: o.tag };
+  p.pendingResume = cmd;
+  void runResume(p);
+  save();
+  return true;
+}
+
 async function newTab(cwd?: string) {
   const id = await createPane(cwd ?? panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '');
   tabs.push({ root: { t: 'leaf', id }, active: id });
@@ -955,8 +1013,18 @@ async function newTab(cwd?: string) {
 
 function switchTab(i: number) {
   if (i < 0 || i >= tabs.length || i === activeTab) return;
+  const t0 = performance.now();
   activeTab = i; render(true); save();
+  // measuring: how long the switch takes until the next painted frame (memory pressure shows up here)
+  requestAnimationFrame(() => requestAnimationFrame(() => { const ms = Math.round(performance.now() - t0); if (ms > 120) void invoke('js_beat', { note: `tab switch took ${ms} ms` }).catch(() => {}); }));
 }
+// measuring (temporary): what the page itself holds, every 30 s - JS heap, panes, WebGL contexts, scrollback lines
+window.setInterval(() => {
+  const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
+  let gl = 0, lines = 0, spawned = 0;
+  for (const p of panes.values()) { if (p.gl) gl++; if (p.spawned) spawned++; lines += p.term.buffer.normal.length; }
+  void invoke('js_beat', { note: `mem: js heap ${m ? Math.round(m.usedJSHeapSize / 1048576) : '?'} MB, panes ${panes.size} (running ${spawned}), webgl ${gl}, scrollback lines ${lines}` }).catch(() => {});
+}, 30_000);
 
 // ---------- confirm dialog ----------
 let confirmOpen = false;
@@ -1610,7 +1678,11 @@ void invoke<{ version: string; channel: string; built: number }>('app_info').the
   b.title = i.channel === 'dev' ? t('Сборка для разработки (отдельные данные)') : t('Рабочая сборка');
   document.title = `MiniTerm ${i.channel === 'dev' ? '[DEV] ' : ''}v${i.version}`;
   appChannel = i.channel;
-  if (i.channel === 'prod') window.setTimeout(() => void checkUpdate(false), 4000);
+  if (i.channel === 'prod') {
+    window.setTimeout(() => void checkUpdate(false), 4000);
+    // Then simply every 2 hours.
+    window.setInterval(() => { if (!pendingUpd) void checkUpdate(false); }, 2 * 3600 * 1000);
+  }
 }).catch(() => { /* not in tauri */ });
 
 // ---------- self-update from GitHub ----------
@@ -1730,6 +1802,8 @@ const pluginApi: PluginApi = {
   invoke: <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args),
   ui: { h: domH as PluginApi['ui']['h'], btn: domBtn },
   t, tErr,
+  launch: launchPooled,
+  relaunch: relaunchPooled,
 };
 const mounted = new Map<string, { pane: HTMLElement; handle: PluginHandle | void }>();
 
@@ -1744,15 +1818,30 @@ function selectTool(id: string) {
   }
   for (const [pid, m] of mounted) m.pane.hidden = pid !== pl.id;
   $ttabs.querySelectorAll('.ttab').forEach(b => b.classList.toggle('on', (b as HTMLElement).dataset.id === pl.id));
+  // narrow panel: the strip of tools scrolls sideways; the chosen one is always brought into view
+  ($ttabs.querySelector('.ttab.on') as HTMLElement | null)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  updateToolFades();
   updateSideSections();
   saveUi();
 }
+/** Fades at the ends of the tool strip show that more tools are hidden to the left / right. */
+function updateToolFades() {
+  const max = $ttabs.scrollWidth - $ttabs.clientWidth;
+  $ttabs.classList.toggle('fade-l', $ttabs.scrollLeft > 2);
+  $ttabs.classList.toggle('fade-r', $ttabs.scrollLeft < max - 2);
+}
+$ttabs.addEventListener('scroll', updateToolFades, { passive: true });
+$ttabs.addEventListener('wheel', e => {   // a mouse wheel scrolls the strip sideways
+  if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $ttabs.scrollWidth > $ttabs.clientWidth) { $ttabs.scrollLeft += e.deltaY; e.preventDefault(); }
+}, { passive: false });
+new ResizeObserver(updateToolFades).observe($ttabs);
 function addToolTab(pl: { id: string; icon: string; title: string }) {
   const b = document.createElement('button');
   b.className = 'ttab'; b.dataset.id = pl.id; b.innerHTML = ic(pl.icon, 14);
   const bl = document.createElement('span'); bl.textContent = pl.title; b.append(bl);
   b.onclick = () => selectTool(pl.id);
   $ttabs.appendChild(b);
+  updateToolFades();
 }
 for (const pl of plugins) addToolTab(pl);
 // plugins from the plugins folder join after the start; the tool that was open last time is restored if it is one of them

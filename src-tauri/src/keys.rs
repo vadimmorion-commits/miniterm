@@ -1,0 +1,285 @@
+//! API keys of LLM providers (for the Providers plugin).
+//! The secret lives in the Windows Credential Manager (`miniterm/key/<id>`), never in a file. The page only ever sees a masked hint
+//! ("sk-a…x9Qz"); a request that needs the key (`key_probe`) is made here in Rust, so the key does not travel to the page.
+
+#[cfg(windows)]
+mod cred {
+    use windows_sys::Win32::Security::Credentials::{
+        CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+    };
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    pub fn write(id: &str, secret: &str) -> Result<(), String> {
+        let target = wide(&format!("miniterm/key/{id}"));
+        let user = wide("miniterm");
+        let blob = secret.as_bytes();
+        let mut c: CREDENTIALW = unsafe { std::mem::zeroed() };
+        c.Type = CRED_TYPE_GENERIC;
+        c.TargetName = target.as_ptr() as *mut u16;
+        c.UserName = user.as_ptr() as *mut u16;
+        c.CredentialBlobSize = blob.len() as u32;
+        c.CredentialBlob = blob.as_ptr() as *mut u8;
+        c.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        if unsafe { CredWriteW(&c, 0) } == 0 {
+            return Err("не удалось сохранить ключ в диспетчере учётных данных Windows".into());
+        }
+        Ok(())
+    }
+    pub fn read(id: &str) -> Option<String> {
+        let target = wide(&format!("miniterm/key/{id}"));
+        let mut p: *mut CREDENTIALW = std::ptr::null_mut();
+        if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut p) } == 0 || p.is_null() {
+            return None;
+        }
+        unsafe {
+            let c = &*p;
+            let bytes = if c.CredentialBlob.is_null() || c.CredentialBlobSize == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize).to_vec()
+            };
+            CredFree(p as *const core::ffi::c_void);
+            String::from_utf8(bytes).ok()
+        }
+    }
+    pub fn delete(id: &str) {
+        let target = wide(&format!("miniterm/key/{id}"));
+        unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    }
+}
+#[cfg(not(windows))]
+mod cred {
+    pub fn write(_: &str, _: &str) -> Result<(), String> { Err("только Windows".into()) }
+    pub fn read(_: &str) -> Option<String> { None }
+    pub fn delete(_: &str) {}
+}
+
+fn check_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
+        return Err("недопустимый идентификатор ключа".into());
+    }
+    Ok(())
+}
+
+/// A key to hand to a launched shell as an environment variable: only the variable name and the key id travel from the page,
+/// the secret itself is read here and never reaches the page, the terminal or the history.
+#[derive(serde::Deserialize, Clone)]
+pub struct EnvKey {
+    pub var: String,
+    #[serde(default)]
+    pub key_id: String,
+    /// A plain (non-secret) value, e.g. which model the agent should start with. Used instead of a stored key when set.
+    #[serde(default)]
+    pub value: Option<String>,
+}
+
+/// Resolves the list into (name, value) pairs for the child process.
+pub fn env_pairs(list: &[EnvKey]) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for e in list {
+        let ok = !e.var.is_empty()
+            && e.var.len() <= 64
+            && !e.var.chars().next().unwrap().is_ascii_digit()
+            && e.var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !ok {
+            return Err(format!("недопустимое имя переменной: {}", e.var));
+        }
+        if let Some(v) = &e.value {
+            if v.len() > 4096 || v.contains('\0') {
+                return Err(format!("недопустимое значение переменной {}", e.var));
+            }
+            out.push((e.var.clone(), v.clone()));
+            continue;
+        }
+        check_id(&e.key_id)?;
+        let v = cred::read(&e.key_id).ok_or_else(|| format!("ключ {} не найден в хранилище", e.key_id))?;
+        out.push((e.var.clone(), v));
+    }
+    Ok(out)
+}
+
+/// What may be shown of a key afterwards: the first and the last characters (fewer for a short key).
+fn hint_of(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let n = c.len();
+    let (a, b) = if n >= 16 { (4, 4) } else if n >= 10 { (2, 2) } else { (0, 1) };
+    if n <= a + b {
+        return "…".into();
+    }
+    let head: String = c[..a].iter().collect();
+    let tail: String = c[n - b..].iter().collect();
+    format!("{head}…{tail}")
+}
+
+/// Stores (or, when `secret` is empty, deletes) the key; returns the hint to show.
+#[tauri::command]
+pub fn key_set(id: String, secret: String) -> Result<String, String> {
+    check_id(&id)?;
+    let secret = secret.trim().to_string();
+    if secret.is_empty() {
+        cred::delete(&id);
+        return Ok(String::new());
+    }
+    cred::write(&id, &secret)?;
+    Ok(hint_of(&secret))
+}
+
+/// The hint of a stored key, or None when there is no key.
+#[tauri::command]
+pub fn key_hint(id: String) -> Option<String> {
+    if check_id(&id).is_err() {
+        return None;
+    }
+    cred::read(&id).map(|s| hint_of(&s))
+}
+
+#[tauri::command]
+pub fn key_del(id: String) {
+    if check_id(&id).is_ok() {
+        cred::delete(&id);
+    }
+}
+
+// ---------- import from a file (.env or an auth.json) ----------
+/// (name, value) pairs of a `.env` (NAME=value) or of a JSON object whose values are strings or `{ "key": "..." }` (OpenCode's auth.json).
+fn read_secrets(path: &str) -> Result<Vec<(String, String)>, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("не удалось открыть файл: {e}"))?;
+    if !meta.is_file() || meta.len() > 1_000_000 {
+        return Err("это не файл или он слишком большой".into());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| format!("не удалось прочитать файл: {e}"))?;
+    let text = text.trim_start_matches('\u{feff}');
+    let mut out: Vec<(String, String)> = Vec::new();
+    if path.to_lowercase().ends_with(".json") {
+        let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("файл не похож на JSON: {e}"))?;
+        if let Some(o) = v.as_object() {
+            for (k, val) in o {
+                let s = val.get("key").and_then(|x| x.as_str()).or_else(|| val.as_str());
+                if let Some(s) = s.map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    out.push((k.clone(), s.to_string()));
+                }
+            }
+        }
+    } else {
+        for line in text.lines() {
+            let l = line.trim();
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            let l = l.strip_prefix("export ").unwrap_or(l);
+            if let Some((k, v)) = l.split_once('=') {
+                let v = v.trim().trim_matches('"').trim_matches('\'');
+                if !k.trim().is_empty() && !v.is_empty() {
+                    out.push((k.trim().to_string(), v.to_string()));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(serde::Serialize)]
+pub struct FileEntry {
+    pub name: String,
+    pub hint: String,
+}
+
+/// Names and masked hints of the secrets found in a file; the values themselves stay here.
+#[tauri::command]
+pub fn key_scan_file(path: String) -> Result<Vec<FileEntry>, String> {
+    Ok(read_secrets(&path)?.into_iter().map(|(name, v)| FileEntry { name, hint: hint_of(&v) }).collect())
+}
+
+/// Stores the secret called `name` from the file as key `id`; returns its hint.
+#[tauri::command]
+pub fn key_import_file(path: String, name: String, id: String) -> Result<String, String> {
+    check_id(&id)?;
+    let v = read_secrets(&path)?.into_iter().find(|(n, _)| *n == name).map(|(_, v)| v).ok_or("в файле нет такой записи")?;
+    cred::write(&id, &v)?;
+    Ok(hint_of(&v))
+}
+
+#[derive(serde::Deserialize)]
+pub struct ProbeReq {
+    pub url: String,
+    /// GET (default) or POST
+    pub method: Option<String>,
+    pub body: Option<String>,
+    /// the stored key to send; none = an unauthenticated request
+    pub key_id: Option<String>,
+    /// header that carries the key, e.g. "Authorization" or "x-goog-api-key"
+    pub header: Option<String>,
+    /// text put before the key in that header, e.g. "Bearer "
+    pub scheme: Option<String>,
+    pub extra: Option<Vec<(String, String)>>,
+}
+
+#[derive(serde::Serialize)]
+pub struct ProbeRes {
+    /// HTTP status; 0 = no answer (see `error`)
+    pub status: u16,
+    pub ms: u64,
+    pub body: String,
+    pub error: Option<String>,
+}
+
+fn url_ok(u: &str) -> bool {
+    u.starts_with("https://") || u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1")
+}
+
+fn probe(req: ProbeReq) -> Result<ProbeRes, String> {
+    if !url_ok(&req.url) {
+        return Err("адрес должен начинаться с https://".into());
+    }
+    let key = match req.key_id.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => {
+            check_id(id)?;
+            Some(cred::read(id).ok_or("ключ не найден в хранилище")?)
+        }
+        None => None,
+    };
+    let t0 = std::time::Instant::now();
+    let post = req.method.as_deref().map(|m| m.eq_ignore_ascii_case("POST")).unwrap_or(false);
+    let timeout = Some(std::time::Duration::from_secs(20));
+    let res = if post {
+        let mut b = ureq::post(&req.url).header("User-Agent", "Mozilla/5.0 (MiniTerm)").header("Content-Type", "application/json");
+        if let (Some(k), Some(h)) = (&key, req.header.as_deref().filter(|s| !s.is_empty())) {
+            b = b.header(h, &format!("{}{}", req.scheme.as_deref().unwrap_or(""), k));
+        }
+        for (n, v) in req.extra.iter().flatten() {
+            b = b.header(n.as_str(), v.as_str());
+        }
+        b.config().http_status_as_error(false).timeout_global(timeout).build().send(req.body.clone().unwrap_or_else(|| "{}".into()))
+    } else {
+        let mut b = ureq::get(&req.url).header("User-Agent", "Mozilla/5.0 (MiniTerm)");
+        if let (Some(k), Some(h)) = (&key, req.header.as_deref().filter(|s| !s.is_empty())) {
+            b = b.header(h, &format!("{}{}", req.scheme.as_deref().unwrap_or(""), k));
+        }
+        for (n, v) in req.extra.iter().flatten() {
+            b = b.header(n.as_str(), v.as_str());
+        }
+        b.config().http_status_as_error(false).timeout_global(timeout).build().call()
+    };
+    let redact = |s: String| -> String {
+        match &key {
+            Some(k) if !k.is_empty() => s.replace(k.as_str(), "***"),
+            _ => s,
+        }
+    };
+    match res {
+        Ok(mut r) => {
+            let status = r.status().as_u16();
+            let text = r.body_mut().read_to_string().unwrap_or_default();
+            let body: String = text.chars().take(2_000_000).collect();
+            Ok(ProbeRes { status, ms: t0.elapsed().as_millis() as u64, body: redact(body), error: None })
+        }
+        Err(e) => Ok(ProbeRes { status: 0, ms: t0.elapsed().as_millis() as u64, body: String::new(), error: Some(redact(e.to_string())) }),
+    }
+}
+
+/// One HTTP request to a provider with the stored key attached on this side. Never returns the key.
+#[tauri::command]
+pub async fn key_probe(req: ProbeReq) -> Result<ProbeRes, String> {
+    tauri::async_runtime::spawn_blocking(move || probe(req)).await.map_err(|e| e.to_string())?
+}

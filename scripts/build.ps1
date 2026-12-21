@@ -12,6 +12,15 @@ $ver    = (Get-Content (Join-Path $repo 'src-tauri\tauri.conf.json') -Raw | Conv
 $env:RUSTFLAGS = '--remap-path-prefix=C:\Users\vadym.zub=C:\home --remap-path-prefix=C:\Work=C:\src'
 $env:CARGO_TARGET_DIR = $target
 
+# a build must not squeeze the rest of the machine out of memory (the window and the browser start paging and everything lags):
+# run at below-normal priority (children inherit it) and limit parallel rustc jobs to what the free memory allows (~1.5 GB each)
+(Get-Process -Id $PID).PriorityClass = 'BelowNormal'
+$freeGb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+$cores  = [Environment]::ProcessorCount
+$jobs   = [Math]::Max(2, [Math]::Min([Math]::Floor($cores / 2), [Math]::Floor($freeGb / 1.5)))
+if (-not $env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = "$jobs" }
+Write-Host ("build: {0} parallel jobs (cores {1}, free RAM {2:N1} GB), below-normal priority" -f $env:CARGO_BUILD_JOBS, $cores, $freeGb)
+
 # never build over a running exe from the target folder
 Get-Process miniterm -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target*" } | ForEach-Object { throw "miniterm from $target is running (pid $($_.Id)); close it first" }
 

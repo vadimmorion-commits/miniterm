@@ -61,6 +61,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.28', date: '21.12.2026', items: [
+      'Инструменты в узкой панели: лента вкладок листается колёсиком и жестом, у края видно затухание, выбранный инструмент всегда в зоне видимости.',
+      'Агенты из пула провайдеров: метка «Пул провайдеров» в отдельной полосе над терминалом, кнопка «Сменить ключ» перезапускает агента с следующим ключом и продолжает беседу, ключи агента можно отмечать по одному, OpenCode запускается с выбранной ★ моделью.',
+    ] },
     { v: '0.7.4', date: '18.12.2026', items: [
       'Оформление и праздники: однотонные рисунки по краям окна (снег, сердечки…), цвет берётся из темы, не мешают работе и не ловят клики. Наборы — файлы .js в папке плагинов; кнопка «Скачать наборы…» берёт их из каталога на GitHub; в списке «Показывать» выбирается одно: авто по праздникам, ничего, набор или питомец (кошка, собака, паучок гуляют у нижнего/верхнего края; в режиме «Грызёт косточку / Пьёт молоко / Сидит в паутине» занимаются своим делом); у набора режим статика / движение; плюс прозрачность, скорость, плотность и цвет (⚙ → Внешний вид).',
       'Настройки → Темы: «Фон терминала» (как в теме, чёрный, белый, цвета палитры темы или свой) и ползунок «Гамма фона» (затемнить / осветлить); MiniTerm отвечает программам на запрос цвета фона, поэтому в светлых темах Claude Code не рисует тёмные полосы (в нём /theme → auto). Диктовка: кнопка ▾ сворачивает настройки аккаунта (скрывает Account ID и ключ), галочка отключает аккаунт; исправлена ошибка языка у Cloudflare.',
@@ -175,6 +179,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.28', date: '21.12.2026', items: [
+      'Інструменти у вузькій панелі: стрічка вкладок гортається коліщатком і жестом, біля краю видно згасання, обраний інструмент завжди в зоні видимості.',
+      'Агенти з пулу провайдерів: мітка «Пул провайдерів» в окремій смузі над терміналом, кнопка «Змінити ключ» перезапускає агента з наступним ключем і продовжує розмову, ключі агента можна позначати по одному, OpenCode запускається з обраною ★ моделлю.',
+    ] },
     { v: '0.7.4', date: '18.12.2026', items: [
       'Оформлення та свята: одноколірні малюнки по краях вікна (сніг, сердечка…), колір береться з теми, не заважають роботі й не ловлять кліки. Набори — файли .js у теці плагінів; кнопка «Завантажити набори…» бере їх із каталогу на GitHub; у списку «Показувати» обирається одне: авто за святами, нічого, набір або улюбленець (кішка, собака, павучок ходять уздовж краю вікна); набір — статика / рух; плюс прозорість, швидкість, щільність і колір (⚙ → Зовнішній вигляд).',
       'Налаштування → Теми: «Фон термінала» (як у темі, чорний, білий, кольори палітри теми або свій) і повзунок «Гамма фону» (затемнити / освітлити); MiniTerm відповідає програмам на запит кольору фону, тому у світлих темах Claude Code не малює темні смуги (у ньому /theme → auto). Диктування: кнопка ▾ згортає налаштування акаунта (ховає Account ID і ключ), прапорець вимикає акаунт; виправлено помилку мови у Cloudflare.',
@@ -289,6 +297,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.28', date: '2026-12-21', items: [
+      'Tools in a narrow panel: the tab strip scrolls with the wheel or a swipe, fades show hidden tabs at the edges, the chosen tool is always scrolled into view.',
+      'Agents from the provider pool: the "Provider pool" label sits in its own strip above the terminal, a "Switch key" button restarts the agent with the next key and continues the chat, the agent\'s keys can be ticked one by one, OpenCode starts with the ★ model.',
+    ] },
     { v: '0.7.4', date: '2026-12-18', items: [
       'Decorations and holidays: single-colour drawings along the window edges (snow, hearts…), coloured from the theme, never in the way and click-through. Packs are .js files in the plugins folder; the “Download packs…” button fetches them from the GitHub catalogue; pick one thing in the «Show» list: auto by holidays, nothing, a pack or a pet (cat, dog, spider walk along the window edge; a special mode makes them gnaw a bone, drink milk or catch flies in a web); a pack can be static or moving; plus opacity, speed, density and colour (⚙ → Appearance).',
       'Settings → Themes: «Terminal background» (as in theme, black, white, theme palette colours or your own) and a «Background gamma» slider (darken / lighten); MiniTerm answers programs’ background-colour query, so Claude Code no longer paints dark bars in light themes (set /theme → auto there). Dictation: the ▾ button collapses an account’s settings (hides the Account ID and key), the checkbox disables an account; fixed the Cloudflare language error.',

@@ -7,6 +7,7 @@ export const D: Dict = {
   'Очистить экран': { uk: 'Очистити екран', en: 'Clear screen' },
   'В конец (Ctrl+Shift+End)': { uk: 'У кінець (Ctrl+Shift+End)', en: 'To bottom (Ctrl+Shift+End)' },
   'предыдущая сессия': { uk: 'попередня сесія', en: 'previous session' },
+  'меняю ключ: агент перезапускается и продолжает беседу': { uk: 'змінюю ключ: агент перезапускається і продовжує бесіду', en: 'switching key: the agent restarts and continues the conversation' },
   'оболочка была завершена извне, запускаю заново': { uk: 'оболонку було завершено ззовні, запускаю знову', en: 'the shell was terminated from outside, restarting it' },
   'Закрыть вкладку (Ctrl+W)': { uk: 'Закрити вкладку (Ctrl+W)', en: 'Close tab (Ctrl+W)' },
   'Отмена': { uk: 'Скасувати', en: 'Cancel' },
