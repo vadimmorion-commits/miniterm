@@ -66,7 +66,8 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWindow, availableMonitors } from '@tauri-apps/api/window';
+import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
 import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, themeMainColor, themeAccent, psReadLineScript, type ThemeId } from './themes';
@@ -1760,6 +1761,37 @@ async function fixMaxOvershoot() {
   void invoke('js_beat', { note: `maximize pad ${pad.join(',')} (screenY ${window.screenY}, outerH ${window.outerHeight}, availH ${screen.availHeight})` }).catch(() => {});
 }
 window.addEventListener('resize', () => { window.clearTimeout(fixMaxT); fixMaxT = window.setTimeout(() => void fixMaxOvershoot(), 120); });
+
+// Window placement is remembered: size, position and "maximized" are restored at the next start.
+const WIN_KEY = 'miniterm.win';
+type WinState = { x: number; y: number; w: number; h: number; max: boolean };
+let winSaveT = 0;
+async function saveWinState() {
+  try {
+    const old: WinState | null = JSON.parse(localStorage.getItem(WIN_KEY) ?? 'null');
+    const max = await win.isMaximized();
+    if (max || await win.isMinimized()) { if (old) { old.max = max; localStorage.setItem(WIN_KEY, JSON.stringify(old)); } else if (max) localStorage.setItem(WIN_KEY, JSON.stringify({ x: 0, y: 0, w: 0, h: 0, max })); return; }
+    const p = await win.outerPosition(), z = await win.innerSize();
+    if (p.x < -10000 || z.width < 200) return;
+    localStorage.setItem(WIN_KEY, JSON.stringify({ x: p.x, y: p.y, w: z.width, h: z.height, max: false }));
+  } catch { /* ignore */ }
+}
+const saveWinSoon = () => { window.clearTimeout(winSaveT); winSaveT = window.setTimeout(() => void saveWinState(), 400); };
+void win.onResized(saveWinSoon); void win.onMoved(saveWinSoon);
+void (async () => {
+  try {
+    const st: WinState | null = JSON.parse(localStorage.getItem(WIN_KEY) ?? 'null');
+    if (!st) return;
+    if (st.w >= 400 && st.h >= 300) {
+      const mons = await availableMonitors();
+      // the saved corner must still be on a screen (a monitor may have been unplugged)
+      const ok = mons.some(m => st.x >= m.position.x - 50 && st.x < m.position.x + m.size.width - 100 && st.y >= m.position.y - 10 && st.y < m.position.y + m.size.height - 100);
+      await win.setSize(new PhysicalSize(st.w, st.h));
+      if (ok) await win.setPosition(new PhysicalPosition(st.x, st.y));
+    }
+    if (st.max) await win.maximize();
+  } catch { /* ignore */ }
+})();
 
 void win.onCloseRequested(async ev => {
   ev.preventDefault();
