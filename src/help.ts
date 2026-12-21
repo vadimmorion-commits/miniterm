@@ -360,6 +360,74 @@ const EN: Pack = {
   ],
 };
 
+
+/** Plugin guides: shown in their own "Plugins" tab. A plugin that is not installed still has its guide, marked as not installed. */
+type PlugDoc = { id: string; h: string; items: string[]; how?: string };
+const PLUG: Record<Lang, PlugDoc[]> = {
+  ru: [
+    { id: 'providers', h: 'Провайдеры (ключи агентов и LLM)', how: 'Плагин внутренний: файл `providers.plugin.js` кладётся в папку плагинов (кнопка ниже), затем перезапустите MiniTerm. Ключи при этом остаются в диспетчере учётных данных Windows.', items: [
+      'Хранит API-ключи провайдеров (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen и др.) в диспетчере учётных данных Windows; на диск и в экран ключ целиком не попадает, видны только начало и конец.',
+      'Карточка провайдера: вкладки «Ключи» (проверка, замена, участие в ротации), «Модели» (список модели тарифа, роли ○ ● ★ ▽, проба ▶) и «API» (адрес и формат, если провайдер что-то изменил).',
+      'Роли моделей: ★ основная, ● в ротации, ▽ запасная (берётся, только если остальные не отвечают), ○ выключена.',
+      '«+ Агент» создаёт запуск в три шага: провайдер, какой агент (OpenCode, Claude и т. д.), как брать ключ. «Запустить» открывает новую вкладку и передаёт ключ только этой вкладке; «Сменить ключ» перезапускает агента со следующим ключом и продолжает беседу.',
+      'Лимиты считаются на ключ или аккаунт, а не на программу: другой агент с тем же ключом лимит не увеличит.',
+    ] },
+    { id: 'install', h: 'Установления (сборки и обновления)', how: 'Плагин внутренний: файл `install.plugin.js` кладётся в папку плагинов, затем перезапустите MiniTerm.', items: [
+      'Ставит выбранную версию из архивов в папке загрузок, показывает, что изменится перед обновлением, и убирает устаревшее.',
+      'Пути и режимы настраиваются в самом плагине.',
+    ] },
+    { id: 'json', h: 'JSON', items: ['Просмотр и форматирование JSON деревом и текстом; вставьте текст или откройте файл.'] },
+    { id: 'jsondiff', h: 'Сравнение JSON', items: ['Показывает различия двух JSON: вставьте левую и правую часть.'] },
+    { id: 'parquet', h: 'Parquet', items: ['Открывает файлы `.parquet` как таблицу.'] },
+    { id: 'time', h: 'Unix-время', items: ['Переводит Unix-время в дату и обратно.'] },
+    { id: 'http', h: 'HTTP (тест API)', items: ['Собирает запрос (метод, адрес, параметры, заголовки, тело), отправляет и показывает ответ; запросы можно сохранять.'] },
+    { id: 'db', h: 'БД', items: ['SQLite и PostgreSQL: дерево баз, таблицы и SQL-вкладки, сохранённые запросы, экспорт в CSV.'] },
+  ],
+  uk: [
+    { id: 'providers', h: 'Провайдери (ключі агентів і LLM)', how: 'Плагін внутрішній: файл `providers.plugin.js` кладеться в теку плагінів (кнопка нижче), потім перезапустіть MiniTerm. Ключі при цьому лишаються в диспетчері облікових даних Windows.', items: [
+      'Зберігає API-ключі провайдерів (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen тощо) у диспетчері облікових даних Windows; на диск і на екран ключ повністю не потрапляє, видно лише початок і кінець.',
+      'Картка провайдера: вкладки «Ключі» (перевірка, заміна, участь у ротації), «Моделі» (список моделей тарифу, ролі ○ ● ★ ▽, проба ▶) і «API» (адреса й формат, якщо провайдер щось змінив).',
+      'Ролі моделей: ★ основна, ● у ротації, ▽ запасна (береться, лише коли решта не відповідає), ○ вимкнена.',
+      '«+ Агент» створює запуск у три кроки: провайдер, який агент (OpenCode, Claude тощо), як брати ключ. «Запустити» відкриває нову вкладку і передає ключ лише їй; «Змінити ключ» перезапускає агента з наступним ключем і продовжує розмову.',
+      'Ліміти рахуються на ключ чи акаунт, а не на програму: інший агент з тим самим ключем ліміт не збільшить.',
+    ] },
+    { id: 'install', h: 'Встановлення (збірки й оновлення)', how: 'Плагін внутрішній: файл `install.plugin.js` кладеться в теку плагінів, потім перезапустіть MiniTerm.', items: [
+      'Ставить обрану версію з архівів у теці завантажень, показує, що зміниться перед оновленням, і прибирає застаріле.',
+      'Шляхи та режими налаштовуються в самому плагіні.',
+    ] },
+    { id: 'json', h: 'JSON', items: ['Перегляд і форматування JSON деревом і текстом; вставте текст або відкрийте файл.'] },
+    { id: 'jsondiff', h: 'Порівняння JSON', items: ['Показує відмінності двох JSON: вставте ліву й праву частину.'] },
+    { id: 'parquet', h: 'Parquet', items: ['Відкриває файли `.parquet` як таблицю.'] },
+    { id: 'time', h: 'Unix-час', items: ['Переводить Unix-час у дату і навпаки.'] },
+    { id: 'http', h: 'HTTP (тест API)', items: ['Збирає запит (метод, адреса, параметри, заголовки, тіло), надсилає і показує відповідь; запити можна зберігати.'] },
+    { id: 'db', h: 'БД', items: ['SQLite і PostgreSQL: дерево баз, таблиці й SQL-вкладки, збережені запити, експорт у CSV.'] },
+  ],
+  en: [
+    { id: 'providers', h: 'Providers (agent and LLM keys)', how: 'An internal plugin: put `providers.plugin.js` into the plugins folder (button below) and restart MiniTerm. Your keys stay in the Windows Credential Manager.', items: [
+      'Keeps provider API keys (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen and others) in the Windows Credential Manager; a whole key never reaches the disk or the screen, only its start and end are shown.',
+      'Provider card: tabs "Keys" (check, replace, rotation), "Models" (models of the plan, roles ○ ● ★ ▽, probe ▶) and "API" (address and format if the provider changed something).',
+      'Model roles: ★ main, ● in rotation, ▽ reserve (used only when the others do not answer), ○ off.',
+      '"+ Agent" creates a launcher in three steps: provider, which agent (OpenCode, Claude…), how to take the key. "Launch" opens a new tab and gives the key to that tab only; "Switch key" restarts the agent with the next key and continues the chat.',
+      'Limits are counted per key or account, not per program: another agent with the same key does not add quota.',
+    ] },
+    { id: 'install', h: 'Installs (builds and updates)', how: 'An internal plugin: put `install.plugin.js` into the plugins folder and restart MiniTerm.', items: [
+      'Installs the chosen version from the archives in the downloads folder, shows what will change before an update and cleans up stale files.',
+      'Paths and modes are set inside the plugin.',
+    ] },
+    { id: 'json', h: 'JSON', items: ['View and format JSON as a tree or text; paste text or open a file.'] },
+    { id: 'jsondiff', h: 'JSON compare', items: ['Shows the differences between two JSON documents: paste the left and the right one.'] },
+    { id: 'parquet', h: 'Parquet', items: ['Opens `.parquet` files as a table.'] },
+    { id: 'time', h: 'Unix time', items: ['Converts Unix time to a date and back.'] },
+    { id: 'http', h: 'HTTP (API test)', items: ['Builds a request (method, address, parameters, headers, body), sends it and shows the answer; requests can be saved.'] },
+    { id: 'db', h: 'DB', items: ['SQLite and PostgreSQL: database tree, table and SQL tabs, saved queries, CSV export.'] },
+  ],
+};
+const PLUG_UI: Record<Lang, { on: string; off: string; open: string; deco: string }> = {
+  ru: { on: 'установлен', off: 'не установлен', open: 'Открыть папку плагинов', deco: 'Праздники и питомцы: наборы скачиваются в ⚙ → «Праздники и питомцы» → «Скачать наборы…».' },
+  uk: { on: 'встановлено', off: 'не встановлено', open: 'Відкрити теку плагінів', deco: 'Свята й улюбленці: набори завантажуються в ⚙ → «Свята й улюбленці» → «Завантажити набори…».' },
+  en: { on: 'installed', off: 'not installed', open: 'Open plugins folder', deco: 'Holidays and pets: packs are downloaded in ⚙ → "Holidays and pets" → "Download packs…".' },
+};
+
 const PACKS: Record<Lang, Pack> = { ru: RU, uk: UK, en: EN };
 
 /** `code` -> <code>, everything else as text */
@@ -374,11 +442,12 @@ function list(items: string[]): HTMLElement {
   return ul;
 }
 
-export function initHelp(opts: { version: () => string; onClose: () => void }) {
+export function initHelp(opts: { version: () => string; onClose: () => void; installed: () => string[]; openDir: () => void }) {
   const ov = document.getElementById('help')!;
   const pack = PACKS[lang] ?? RU;
   const guide = document.getElementById('help-guide')!;
   const rel = document.getElementById('help-rel')!;
+  const plug = document.getElementById('help-plug')!;
   const nav = document.createElement('div'); nav.className = 'hnav';
   const secs: HTMLDetailsElement[] = [];
   const body = document.createElement('div'); body.className = 'hbody';
@@ -404,8 +473,28 @@ export function initHelp(opts: { version: () => string; onClose: () => void }) {
     const d = document.createElement('span'); d.className = 'dimtxt'; d.textContent = r.date;
     h.append(v, d); sec.append(h, list(r.items)); rel.append(sec);
   }
+  const buildPlugins = () => {
+    const ui = PLUG_UI[lang] ?? PLUG_UI.ru, have = new Set(opts.installed());
+    plug.replaceChildren();
+    for (const d of PLUG[lang] ?? PLUG.ru) {
+      const ok = have.has(d.id);
+      const sec = document.createElement('details'); sec.className = 'hsec'; sec.open = !ok;
+      const h = document.createElement('summary'); h.className = 'ksec'; h.textContent = d.h;
+      const st = document.createElement('span'); st.className = 'dimtxt'; st.textContent = ' · ' + (ok ? ui.on : ui.off);
+      if (!ok) st.style.color = 'var(--warning)';
+      h.append(st); sec.append(h);
+      if (!ok) {
+        const note = document.createElement('div'); note.className = 'dimtxt'; inline(note, d.how ?? ui.deco);
+        const b = document.createElement('button'); b.className = 'field'; b.textContent = ui.open; b.onclick = () => opts.openDir();
+        sec.append(note, b);
+      }
+      sec.append(list(d.items)); plug.append(sec);
+    }
+    const dn = document.createElement('div'); dn.className = 'dimtxt'; dn.textContent = ui.deco; plug.append(dn);
+  };
   const open = (v: boolean) => {
     ov.hidden = !v;
+    if (v) buildPlugins();
     if (v) ver.textContent = t('Установлена версия') + ': ' + (opts.version() || '—'); else opts.onClose();
   };
   ov.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
@@ -413,6 +502,7 @@ export function initHelp(opts: { version: () => string; onClose: () => void }) {
       ov.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x === tb));
       guide.hidden = tb.dataset.tab !== 'guide';
       rel.hidden = tb.dataset.tab !== 'rel';
+      plug.hidden = tb.dataset.tab !== 'plug';
     };
   });
   document.getElementById('helpClose')!.onclick = () => open(false);

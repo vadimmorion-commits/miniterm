@@ -1667,7 +1667,7 @@ initStt({
 });
 
 let appVersion = '';
-initHelp({ version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
+initHelp({ installed: () => plugins.map(p => p.id), openDir: () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); }, version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
 // build badge: dev / prod, version, build time
 void invoke<{ version: string; channel: string; built: number }>('app_info').then(i => {
   appVersion = `${i.channel.toUpperCase()} v${i.version}`;
