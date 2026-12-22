@@ -120,7 +120,7 @@ function num(label: string, v: number, min: number, max: number, set: (n: number
 }
 
 /** Fills the "Agents" settings section. `known` = names of the built-in agents (they cannot be removed). */
-export function mountAgentSettings(host: HTMLElement, known: string[], onChange: () => void) {
+export function mountAgentSettings(host: HTMLElement, known: string[], onChange: () => void, diag?: () => DiagRow[]) {
   host.replaceChildren();
   const intro = el('div', 'dimtxt', t('Когда агент молчит и на экране вопрос вида y/n, вкладка получает метку, окно мигает на панели задач. Включите уведомления для тех агентов, от которых их ждёте.'));
   host.append(intro);
@@ -191,4 +191,69 @@ export function mountAgentSettings(host: HTMLElement, known: string[], onChange:
     check(t('Записывать последние строки экрана, когда агент ждёт'), cfg.journal, v => { cfg.journal = v; }, t('Файл waits.json в папке данных, до 50 записей. В нём может оказаться что угодно с экрана: просмотрите перед отправкой.')),
     el('div', 'dimtxt', t('Нужен, чтобы подобрать шаблоны к вашим агентам. Файл waits.json лежит в папке данных, никуда не отправляется.')),
   );
+  if (diag) mountDiag(host, diag, onChange);
+}
+
+
+// ======================================================================================================
+// TEMPORARY DIAGNOSTICS (added 2026-12-22) — remove together with `diagRows()` in main.ts and the `diag` argument above
+// once the agent prompts of the owner's real agents (mlai, kilo, …) are known to be recognised.
+// It only READS what the watcher already sees; it changes nothing except the pattern text the owner adds on purpose.
+// ======================================================================================================
+export type DiagRow = {
+  label: string; key: string; watched: boolean; reason: string; matched: string; wst: string; quietSec: number; tail: string[];
+};
+
+/** A regex line for a screen line: escaped, digits and runs of spaces generalised (timers, counters), anchored on the text itself. */
+function patternOfLine(line: string): string {
+  const esc = line.trim().replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+  return esc.replace(/\d+/g, '\\d+').replace(/ +/g, '\\s+');
+}
+function addPatternFromLine(key: string, line: string) {
+  const a = (cfg.agents[key] ??= { watch: false, silence: 0, patterns: '' });
+  // an empty field means "the standard patterns": keep them when the first own line is added
+  const base = a.patterns.trim() || DEFAULT_PATTERNS;
+  a.patterns = base + '\n' + patternOfLine(line);
+  saveCfg();
+}
+
+function mountDiag(host: HTMLElement, rows: () => DiagRow[], onChange: () => void) {
+  const hd = el('div', 'lbl2', t('Диагностика (временная)')); hd.style.marginTop = '14px'; host.append(hd);
+  host.append(el('div', 'dimtxt', t('Что приложение видит в каждой панели прямо сейчас и почему оно сообщает или не сообщает об ожидании. Нажмите «+ шаблон» у строки с вопросом агента, чтобы добавить её в шаблоны этого агента. Раздел временный.')));
+  const box = el('div'); box.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:6px';
+  host.append(box);
+  const draw = (force = false) => {
+    if (!host.isConnected) { window.clearInterval(timer); return; }
+    // do not rebuild under the mouse: a click on «+ шаблон» would be lost
+    if (!force && box.matches(':hover')) return;
+    box.replaceChildren();
+    const list = rows();
+    if (!list.length) { box.append(el('div', 'dimtxt', t('Нет открытых панелей'))); return; }
+    for (const r of list) {
+      const card = el('div', 'card'); card.style.cssText = 'flex-direction:column;align-items:stretch;gap:4px';
+      const top = el('div', 'row2');
+      top.append(el('b', '', r.label), el('span', 'dimtxt', r.key ? `· ${r.key}` : `· ${t('не агент')}`), el('span', 'dimtxt', `· ${r.wst || '—'} · ${t('тишина')} ${r.quietSec} ${t('с')}`));
+      const why = el('div', '', r.reason); why.style.cssText = 'font-weight:600;color:' + (r.matched ? 'var(--accent)' : 'var(--text-secondary)');
+      card.append(top, why);
+      if (r.matched) card.append(el('div', 'dimtxt', t('Сработавшая строка') + ': ' + r.matched));
+      const pre = el('div', 'mono'); pre.style.cssText = 'font-size:12px;line-height:1.5;white-space:pre-wrap;word-break:break-all';
+      if (!r.tail.length) pre.append(el('div', 'dimtxt', t('Экран пуст')));
+      for (const l of r.tail) {
+        const line = el('div'); line.style.cssText = 'display:flex;gap:6px;align-items:baseline';
+        const tx = el('span', '', l); tx.style.flex = '1';
+        line.append(tx);
+        if (r.key) {
+          const b = el('button', 'btn', t('+ шаблон')); b.style.cssText = 'padding:0 6px;font-size:11px';
+          b.title = t('Считать такую строку вопросом агента «{k}»', { k: r.key });
+          b.onclick = () => { addPatternFromLine(r.key, l); onChange(); b.textContent = '✓'; b.disabled = true; window.setTimeout(() => draw(true), 400); };
+          line.append(b);
+        }
+        pre.append(line);
+      }
+      card.append(pre);
+      box.append(card);
+    }
+  };
+  const timer = window.setInterval(() => draw(), 1000);
+  draw();
 }

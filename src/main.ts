@@ -1747,7 +1747,36 @@ const $setQ = document.getElementById('setQ') as HTMLInputElement;
 let setTab = 'appearance';
 const paneOf = (id: string) => document.getElementById('pane-' + id)!;
 const paneItems = (pane: HTMLElement) => Array.from(((pane.querySelector('[data-items]') as HTMLElement | null) ?? pane).children).filter(c => !c.classList.contains('sechd')) as HTMLElement[];
-function mountAgents() { aw.mountAgentSettings(document.getElementById('tab-agents')!, AGENTS.map(a => a.key), () => renderTabs()); }
+// TEMPORARY diagnostics (2026-12-22): what the agent watcher sees per pane and why it does or does not alert. Remove with aw.mountDiag.
+function diagRows(): aw.DiagRow[] {
+  const now = Date.now();
+  const out: aw.DiagRow[] = [];
+  tabs.forEach((tb, ti) => {
+    const nm = tb.name || basename(panes.get(tb.active)?.cwd ?? '') || 'shell';
+    for (const l of leaves(tb.root)) {
+      const p = panes.get(l.id); if (!p) continue;
+      const key = p.agent?.key ?? '';
+      const tail = screenTail(p, 10);
+      const matched = key ? aw.findQuestion(key, tail) : '';
+      const quiet = p.lastData ? Math.round((now - p.lastData) / 1000) : 0;
+      const watched = !!tabs[activeTab] && tabs[activeTab].active === p.id && document.hasFocus();
+      let reason: string;
+      if (!key) reason = t('Не агент: вкладка запущена не через список агентов, слежения нет');
+      else if (!p.spawned) reason = t('Панель ещё не запущена');
+      else if (p.boot) reason = t('Агент запускается');
+      else if (p.hold || resumeStarting(p)) reason = t('Ждёт возобновления разговора');
+      else if (atShellPrompt(p.term)) reason = t('На экране приглашение оболочки: агент не работает');
+      else if (!aw.watchOn(key)) reason = t('Агент не включён в наблюдение (галка в списке выше)');
+      else if (!matched) reason = t('Вопрос не найден: ни один шаблон не подошёл к последним строкам');
+      else if (watched) reason = t('Вопрос найден, но вы смотрите на эту панель: оповещение не нужно');
+      else if (!p.qSince || now - p.qSince < 2000) reason = t('Вопрос найден, ждём 2 секунды, что он не исчезнет');
+      else reason = t('Вопрос найден: оповещение отправлено');
+      out.push({ label: `${ti + 1}. ${nm}`, key, watched, reason, matched, wst: p.wst ?? '', quietSec: quiet, tail });
+    }
+  });
+  return out;
+}
+function mountAgents() { aw.mountAgentSettings(document.getElementById('tab-agents')!, AGENTS.map(a => a.key), () => renderTabs(), diagRows); }
 function sttMounted() { const h = document.getElementById('tab-stt')!; if (!h.childElementCount) mountSttSettings(h); }
 function showSetTab(id: string) {
   setTab = id;

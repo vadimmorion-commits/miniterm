@@ -153,3 +153,55 @@ test('внешние плагины подгружаются после перв
   expect(order.spawn).toBeGreaterThanOrEqual(0);
   expect(order.spawn).toBeLessThan(order.plugins);
 });
+
+// ---------- ВРЕМЕННАЯ диагностика агентов (удалить вместе с ней) ----------
+const diagLayout = (key: string) => ({ activeTab: 0, tabs: [
+  { root: { t: 'leaf', cwd: 'C:\\e2e' }, active: 0 },
+  { root: { t: 'leaf', cwd: 'C:\\e2e\\agent', agent: { key, cmd: key, cwd: 'C:\\e2e\\agent' } }, active: 0 },
+] });
+async function diagOpen(page: any, key: string, text?: string) {
+  const errors = await openApp(page, { ui: { webgl: false, resumeMode: 'off' }, layout: diagLayout(key) });
+  await page.locator('#tablist .tab').nth(1).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('pty_spawn'))).toBe(2);
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  if (text) await page.evaluate(([i, t]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, t), [id, text]);
+  await page.locator('#tablist .tab').nth(0).click();
+  await page.locator('#btnSet').click();
+  await page.locator('.mtab[data-tab="agents"]').click();
+  return errors;
+}
+
+test('диагностика агентов: показывает строки экрана, найденный вопрос и причину оповещения', async ({ page }) => {
+  const errors = await diagOpen(page, 'mlai', 'thinking\r\nWaiting for your approval\r\n[y]es [n]o [a]lways\r\n');
+  const d = page.locator('#tab-agents');
+  await expect(d).toContainText('Диагностика (временная)');
+  await expect(d).toContainText('Waiting for your approval', { timeout: 8000 });
+  await expect(d).toContainText('Сработавшая строка');
+  await expect(d).toContainText(/Вопрос найден: оповещение отправлено|ждём 2 секунды/, { timeout: 10_000 });
+  expect(errors).toEqual([]);
+});
+
+test('диагностика агентов: вопрос не распознан — причина названа, «+ шаблон» добавляет строку и после этого вопрос находится', async ({ page }) => {
+  await diagOpen(page, 'mlai', 'Proceed with deleting 3 files? Ответ: пожалуйста\r\n');
+  const d = page.locator('#tab-agents');
+  await expect(d).toContainText('Вопрос не найден', { timeout: 8000 });
+  const line = d.locator('.mono div', { hasText: 'Proceed with deleting' });
+  await line.getByRole('button', { name: '+ шаблон' }).click();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('miniterm.watch.v1') || '{}').agents.mlai.patterns as string);
+  expect(saved).toContain('Proceed\\s+with\\s+deleting\\s+\\d+\\s+files');   // стандартные шаблоны сохранены, цифры обобщены
+  expect(saved).toContain('y\\s*/\\s*n');   // стандартные шаблоны на месте
+  await expect(d).toContainText(/Вопрос найден/, { timeout: 8000 });
+});
+
+test('диагностика агентов: вкладка без агента — «Не агент», кнопки «+ шаблон» нет', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  await page.locator('#btnSet').click();
+  await page.locator('.mtab[data-tab="agents"]').click();
+  await expect(page.locator('#tab-agents')).toContainText('Не агент');
+  await expect(page.locator('#tab-agents').getByRole('button', { name: '+ шаблон' })).toHaveCount(0);
+});
+
+test('диагностика агентов: агент не включён в наблюдение — причина названа (claude по умолчанию выключен)', async ({ page }) => {
+  await diagOpen(page, 'claude', 'Apply? (y/n)\r\n');
+  await expect(page.locator('#tab-agents')).toContainText('не включён в наблюдение', { timeout: 8000 });
+});
