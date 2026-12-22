@@ -123,10 +123,73 @@ pub fn db_cred_set(id: String, secret: String) -> Result<(), String> {
 pub fn db_cred_has(id: String) -> bool {
     cred::read(&id).is_some()
 }
-/// Only for the encrypted connection export.
+/// The secret of a stored credential for use INSIDE Rust only (a request made on behalf of the page); it is never handed to the page.
+pub fn cred_secret(id: &str) -> Option<String> {
+    cred::read(id)
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.len() % 2 != 0 || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
+}
+
+/// Encrypted export of the saved passwords of the given connections: read, packed and encrypted here (AES-256-GCM, PBKDF2 600 000),
+/// the page only receives the encrypted text.
 #[tauri::command]
-pub fn db_cred_get(id: String) -> Option<String> {
-    cred::read(&id)
+pub async fn db_export_secrets(ids: Vec<String>, pass: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if pass.chars().count() < 8 {
+            return Err("пароль короче 8 символов".to_string());
+        }
+        let mut m = std::collections::BTreeMap::new();
+        for id in ids {
+            if let Some(s) = cred::read(&id) {
+                m.insert(id, s);
+            }
+        }
+        let json = serde_json::to_vec(&m).map_err(|e| e.to_string())?;
+        Ok(hex(&crate::keys::seal(&json, &pass)?))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+static UNPACKED: std::sync::Mutex<Vec<(String, std::collections::HashMap<String, String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Opens an encrypted export; the passwords stay here under a one-time token, the page gets only the token and the connection ids.
+#[tauri::command]
+pub async fn db_import_secrets(blob: String, pass: String) -> Result<(String, Vec<String>), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = unhex(&blob).ok_or("файл повреждён")?;
+        let m: std::collections::HashMap<String, String> = serde_json::from_slice(&crate::keys::open_sealed(&data, &pass)?).map_err(|_| "содержимое файла не распознано".to_string())?;
+        let ids: Vec<String> = m.keys().cloned().collect();
+        let token = format!("{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        let mut g = UNPACKED.lock().unwrap_or_else(|e| e.into_inner());
+        g.truncate(3); // at most a few unfinished imports are kept
+        g.push((token.clone(), m));
+        Ok((token, ids))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes the password that was exported under `from` as the saved password of connection `to`.
+#[tauri::command]
+pub fn db_cred_apply(token: String, from: String, to: String) -> Result<(), String> {
+    let g = UNPACKED.lock().unwrap_or_else(|e| e.into_inner());
+    let secret = g.iter().find(|(t, _)| *t == token).and_then(|(_, m)| m.get(&from)).ok_or("пароль не найден в файле")?.clone();
+    drop(g);
+    cred::write(&to, &secret)
+}
+
+#[tauri::command]
+pub fn db_import_done(token: String) {
+    UNPACKED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(t, _)| *t != token);
 }
 #[tauri::command]
 pub fn db_cred_del(id: String) {
@@ -419,8 +482,36 @@ fn run_sqlite(c: &Connection, sql: &str, max_rows: usize) -> Result<QueryResult,
     Ok(res)
 }
 
+/// The statement as one plain SELECT/WITH/TABLE/VALUES text (no trailing `;`), or None when it is something else or several statements.
+fn single_select(sql: &str) -> Option<String> {
+    let mut t = sql.trim();
+    loop {
+        if t.starts_with("--") {
+            t = t.split_once('\n').map(|x| x.1).unwrap_or("").trim_start();
+        } else if t.starts_with("/*") {
+            t = t[t.find("*/")? + 2..].trim_start();
+        } else {
+            break;
+        }
+    }
+    let t = t.trim_end_matches(|c: char| c == ';' || c.is_whitespace());
+    // a `;` inside means several statements (or a text containing one): not touched; a trailing `-- comment` would swallow the closing bracket
+    if t.is_empty() || t.contains(';') || t.lines().last().map(|l| l.contains("--")).unwrap_or(false) {
+        return None;
+    }
+    let first = t.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("").to_ascii_lowercase();
+    matches!(first.as_str(), "select" | "with" | "table" | "values").then(|| t.to_string())
+}
+
 fn run_pg(cl: &mut Client, sql: &str, max_rows: usize) -> Result<QueryResult, String> {
-    let msgs = cl.simple_query(sql).map_err(pg_err)?;
+    // simple_query keeps EVERY row in memory before max_rows is applied: a SELECT * of a big table could use gigabytes.
+    // A plain SELECT is therefore asked for max_rows + 1 rows only; if the server refuses the wrapped form (FOR UPDATE, a data-modifying
+    // WITH, ...) the statement runs as it was written.
+    let wrapped = single_select(sql).and_then(|q| cl.simple_query(&format!("SELECT * FROM (\n{q}\n) AS _miniterm LIMIT {}", max_rows + 1)).ok());
+    let msgs = match wrapped {
+        Some(m) => m,
+        None => cl.simple_query(sql).map_err(pg_err)?,
+    };
     let mut res = QueryResult::default();
     let mut cur_cols: Vec<String> = Vec::new();
     let mut cur_rows: Vec<Vec<Option<String>>> = Vec::new();
@@ -546,4 +637,27 @@ pub fn read_file_bytes(path: String) -> Result<Vec<u8>, String> {
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 5 * 1024 * 1024 { return Err("file is larger than 5 MB".into()); }
     std::fs::read(&path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hex_roundtrip() {
+        let d = [0u8, 1, 15, 16, 255];
+        assert_eq!(unhex(&hex(&d)).unwrap(), d);
+        assert!(unhex("abc").is_none());
+        assert!(unhex("zz").is_none());
+    }
+    #[test]
+    fn single_select_cases() {
+        assert_eq!(single_select("select 1;").as_deref(), Some("select 1"));
+        assert_eq!(single_select("-- c\n  WITH a AS (select 1) select * from a ; ").as_deref(), Some("WITH a AS (select 1) select * from a"));
+        assert_eq!(single_select("/* x */ table t").as_deref(), Some("table t"));
+        assert!(single_select("select 1; select 2").is_none());
+        assert!(single_select("delete from t").is_none());
+        assert!(single_select("select 1 -- tail").is_none());
+        assert!(single_select("").is_none());
+        assert!(single_select("   ;").is_none());
+    }
 }

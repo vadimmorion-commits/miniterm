@@ -216,7 +216,7 @@ fn derive(password: &str, salt: &[u8]) -> [u8; 32] {
     k
 }
 
-fn seal(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn seal(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
     use aes_gcm::aead::{rand_core::RngCore, Aead, KeyInit, OsRng};
     let mut salt = [0u8; 16];
     let mut nonce = [0u8; 12];
@@ -231,7 +231,7 @@ fn seal(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn open_sealed(data: &[u8], password: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn open_sealed(data: &[u8], password: &str) -> Result<Vec<u8>, String> {
     use aes_gcm::aead::{Aead, KeyInit};
     if data.len() < MAGIC.len() + 16 + 12 + 16 || &data[..MAGIC.len()] != MAGIC {
         return Err("это не файл ключей MiniTerm (.mtkeys) или он повреждён".into());

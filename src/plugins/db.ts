@@ -62,11 +62,6 @@ async function aesKey(pass: string, salt: Uint8Array, usage: KeyUsage[]) {
   const km = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt as BufferSource, iterations: 200_000, hash: 'SHA-256' }, km, { name: 'AES-GCM', length: 256 }, false, usage);
 }
-async function encryptJson(obj: unknown, pass: string) {
-  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, await aesKey(pass, salt, ['encrypt']), new TextEncoder().encode(JSON.stringify(obj))));
-  return { salt: b64(salt), iv: b64(iv), data: b64(data) };
-}
 async function decryptJson(box: { salt: string; iv: string; data: string }, pass: string): Promise<Record<string, string>> {
   const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) as BufferSource }, await aesKey(pass, unb64(box.salt), ['decrypt']), unb64(box.data));
   return JSON.parse(new TextDecoder().decode(buf)) as Record<string, string>;
@@ -494,31 +489,32 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
     async function doExport() {
       try {
         if (!st.conns.length) { say(_t('Нет подключений для экспорта'), true); return; }
-        const out: { miniterm: string; v: number; conns: Conn[]; secrets?: unknown } = { miniterm: 'db-connections', v: 1, conns: st.conns };
+        const out: { miniterm: string; v: number; conns: Conn[]; secrets?: unknown; secrets2?: string } = { miniterm: 'db-connections', v: 1, conns: st.conns };
         if (withPass.checked) {
-          if (pass.value.length < 4) { say(_t('Для паролей нужна парольная фраза (от 4 символов)'), true); return; }
-          const sec: Record<string, string> = {};
-          for (const c of st.conns) { const p = await api.invoke<string | null>('db_cred_get', { id: c.id }); if (p) sec[c.id] = p; }
-          out.secrets = await encryptJson(sec, pass.value);
+          if (pass.value.length < 8) { say(_t('Для паролей нужна парольная фраза (от 8 символов)'), true); return; }
+          // the passwords are read and encrypted on the Rust side: only the encrypted text comes back to the page
+          out.secrets2 = await api.invoke<string>('db_export_secrets', { ids: st.conns.map(c => c.id), pass: pass.value });
         }
         const path = await api.invoke<string>('write_downloads', { name: 'miniterm-db-connections.json', text: JSON.stringify(out, null, 2) });
         say(_t('Сохранено ({n}): {path}', { n: st.conns.length, path }) + '\n' + (withPass.checked ? _t('Пароли зашифрованы вашей фразой — без неё файл их не раскроет.') : _t('Без паролей — их придётся ввести при первом подключении.')));
       } catch (e) { say(errText(e), true); }
     }
-    async function addConns(list: Conn[], secrets: Record<string, string> = {}) {
+    /** token = passwords held by Rust after opening a new-format export: they are applied by id, never read by the page. */
+    async function addConns(list: Conn[], secrets: Record<string, string> = {}, token = '') {
+      const put = (from: string, to: string) => token ? api.invoke('db_cred_apply', { token, from, to }) : api.invoke('db_cred_set', { id: to, secret: secrets[from] });
       const have = new Set(st.conns.map(connKey)); let added = 0, dup = 0, upd = 0;
       for (const c of list) {
         if (c.kind === 'postgres' && c.user) {
           const e = st.conns.find(x => x.kind === 'postgres' && !x.user && (x.host || '').toLowerCase() === (c.host || '').toLowerCase() && (x.port || 5432) === (c.port || 5432) && (x.database || '').toLowerCase() === (c.database || '').toLowerCase());
           if (e) {
             e.user = c.user; e.folder = c.folder; e.name = c.name; upd++;
-            if (secrets[c.id]) await api.invoke('db_cred_set', { id: e.id, secret: secrets[c.id] });
+            if (secrets[c.id]) await put(c.id, e.id);
             have.add(connKey(e)); continue;
           }
         }
         if (have.has(connKey(c))) { dup++; continue; }
         const oldId = c.id; c.id = uid(); have.add(connKey(c));
-        if (secrets[oldId]) await api.invoke('db_cred_set', { id: c.id, secret: secrets[oldId] });
+        if (secrets[oldId]) await put(oldId, c.id);
         st.conns.push(c); added++;
       }
       save(); renderTree(); renderBar();
@@ -527,18 +523,24 @@ export function mountDb(root: HTMLElement, api: PluginApi): PluginHandle {
     async function doImportFile() {
       try {
         const f = file.files?.[0]; if (!f) { say(_t('Выберите файл .json'), true); return; }
-        const j = JSON.parse((await f.text()).replace(/^\uFEFF/, '')) as { miniterm?: string; conns?: Conn[]; secrets?: { salt: string; iv: string; data: string } };
+        const j = JSON.parse((await f.text()).replace(/^\uFEFF/, '')) as { miniterm?: string; conns?: Conn[]; secrets?: { salt: string; iv: string; data: string }; secrets2?: string };
         if (j.miniterm !== 'db-connections' || !Array.isArray(j.conns)) {
           if ((j as { connections?: unknown }).connections) { const d = fromDbeaver(JSON.stringify(j)); const r = await addConns(d.conns); say(_t('DBeaver: добавлено {added}, дополнено {upd}, уже были {dup}, пропущено (другие СУБД) {skipped}.', { added: r.added, upd: r.upd, dup: r.dup, skipped: d.skipped }) + ' ' + _t('Логины и пароли из файла не читаются — используйте «Найти и импортировать».')); return; }
           say(_t('Это не файл экспорта MiniTerm и не data-sources.json DBeaver'), true); return;
         }
         let secrets: Record<string, string> = {};
-        if (j.secrets) {
+        let token = '';
+        if (j.secrets2) {
           if (!ipass.value) { say(_t('В файле есть пароли: введите парольную фразу'), true); return; }
-          try { secrets = await decryptJson(j.secrets, ipass.value); } catch { say(_t('Неверная парольная фраза'), true); return; }
+          try { const [tk, ids] = await api.invoke<[string, string[]]>('db_import_secrets', { blob: j.secrets2, pass: ipass.value }); token = tk; for (const id of ids) secrets[id] = '1'; }
+          catch { say(_t('Неверная парольная фраза'), true); return; }
+        } else if (j.secrets) {
+          if (!ipass.value) { say(_t('В файле есть пароли: введите парольную фразу'), true); return; }
+          try { secrets = await decryptJson(j.secrets, ipass.value); } catch { say(_t('Неверная парольная фраза'), true); return; }   // older files (made before 0.7.36)
         }
-        const r = await addConns(j.conns, secrets);
-        say(_t('Добавлено {added}, уже были {dup}.', { added: r.added, dup: r.dup }) + (j.secrets ? ' ' + _t('Паролей перенесено: {n}.', { n: Object.keys(secrets).length }) : ' ' + _t('Пароли в файле не передавались.')));
+        const r = await addConns(j.conns, secrets, token);
+        if (token) void api.invoke('db_import_done', { token }).catch(() => {});
+        say(_t('Добавлено {added}, уже были {dup}.', { added: r.added, dup: r.dup }) + ((j.secrets || j.secrets2) ? ' ' + _t('Паролей перенесено: {n}.', { n: Object.keys(secrets).length }) : ' ' + _t('Пароли в файле не передавались.')));
       } catch (e) { say(errText(e), true); }
     }
     async function doDbeaver() {

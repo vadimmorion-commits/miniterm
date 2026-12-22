@@ -40,4 +40,9 @@ export const D: Dict = {
   'это не файл или он слишком большой': { uk: 'це не файл або він завеликий', en: 'not a file, or too large' },
   'это не файл ключей MiniTerm (.mtkeys) или он повреждён': { uk: 'це не файл ключів MiniTerm (.mtkeys) або його пошкоджено', en: 'not a MiniTerm key file (.mtkeys) or it is damaged' },
   'содержимое файла не распознано': { uk: 'вміст файлу не розпізнано', en: 'the file content is not recognised' },
+  'неверная ссылка на ключ': { uk: 'хибне посилання на ключ', en: 'invalid key reference' },
+  'нет ключа': { uk: 'немає ключа', en: 'no key' },
+  'файл повреждён': { uk: 'файл пошкоджено', en: 'the file is damaged' },
+  'пароль не найден в файле': { uk: 'пароль не знайдено у файлі', en: 'the password was not found in the file' },
+  'в корзину нельзя: сетевой или съёмный диск либо слишком длинный путь (используйте «Удалить навсегда»)': { uk: 'до кошика не можна: мережевий або знімний диск чи надто довгий шлях (використайте «Видалити назавжди»)', en: 'cannot use the recycle bin: a network or removable drive or a path that is too long (use «Delete permanently»)' },
 };

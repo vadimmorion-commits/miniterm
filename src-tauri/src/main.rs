@@ -1083,12 +1083,36 @@ struct SttReq {
 async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
     tauri::async_runtime::spawn_blocking(move || -> Result<(u16, String), String> {
         use ureq::{http, Agent};
+        // `{{cred:stt-<id>}}` in the address / headers / fields stands for a saved key: the secret is put in HERE, the page never holds it
+        let mut secrets: Vec<String> = Vec::new();
+        let mut subst = |s: &str| -> Result<String, String> {
+            let mut out = String::new();
+            let mut rest = s;
+            while let Some(i) = rest.find("{{cred:") {
+                out.push_str(&rest[..i]);
+                let after = &rest[i + 7..];
+                let j = after.find("}}").ok_or("неверная ссылка на ключ")?;
+                let id = &after[..j];
+                if !id.starts_with("stt-") || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+                    return Err("неверная ссылка на ключ".into());
+                }
+                let k = db::cred_secret(id).ok_or("нет ключа")?;
+                out.push_str(&k);
+                secrets.push(k);
+                rest = &after[j + 2..];
+            }
+            out.push_str(rest);
+            Ok(out)
+        };
+        let url = subst(&req.url)?;
+        let headers: Vec<(String, String)> = req.headers.iter().map(|(k, v)| Ok((k.clone(), subst(v)?))).collect::<Result<_, String>>()?;
+        let fields: Vec<(String, String)> = req.fields.iter().map(|(k, v)| Ok((k.clone(), subst(v)?))).collect::<Result<_, String>>()?;
         let audio = b64_decode(&req.audio_b64)?;
         let boundary = format!("----miniterm{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
         let mut body: Vec<u8> = Vec::with_capacity(audio.len() + 1024);
         // quotes and line breaks in a field or file NAME would break the part header (or inject another one)
         let esc = |s: &str| s.replace('"', "%22").replace(['\r', '\n'], " ");
-        for (k, v) in &req.fields {
+        for (k, v) in &fields {
             body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{v}\r\n", esc(k)).as_bytes());
         }
         body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", esc(req.file_field.as_deref().unwrap_or("file")), esc(&req.file_name)).as_bytes());
@@ -1099,14 +1123,19 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
             .timeout_global(Some(std::time::Duration::from_secs(req.timeout_s.max(1))))
             .build()
             .into();
-        let mut b = http::Request::builder().method("POST").uri(req.url.as_str()).header("Content-Type", format!("multipart/form-data; boundary={boundary}"));
-        for (k, v) in &req.headers {
+        let mut b = http::Request::builder().method("POST").uri(url.as_str()).header("Content-Type", format!("multipart/form-data; boundary={boundary}"));
+        for (k, v) in &headers {
             b = b.header(k.as_str(), v.as_str());
         }
         let request = b.body(body).map_err(|e| e.to_string())?;
-        let mut resp = agent.run(request).map_err(|e| e.to_string())?;
+        let mut resp = agent.run(request).map_err(|e| { let mut m = e.to_string(); for k in &secrets { if !k.is_empty() { m = m.replace(k.as_str(), "***"); } } m })?;
         let status = resp.status().as_u16();
-        let text = resp.body_mut().with_config().limit(5 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
+        let mut text = resp.body_mut().with_config().limit(5 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
+        for k in &secrets {
+            if !k.is_empty() {
+                text = text.replace(k.as_str(), "***");   // an error text must never echo the key back to the page
+            }
+        }
         Ok((status, text))
     })
     .await
@@ -1896,7 +1925,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_cred_get, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

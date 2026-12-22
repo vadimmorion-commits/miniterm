@@ -107,7 +107,8 @@ const hintText = (a: Acc) => PROVS[a.prov].hint + (lastMsg.get(a.id) ? ' · ' + 
 function setMsg(a: Acc, m: string) { lastMsg.set(a.id, m); const e = hintEls.get(a.id); if (e?.isConnected) e.textContent = hintText(a); }
 let rr = 0;
 
-async function keyOf(a: Acc): Promise<string> { return (await invoke<string | null>('db_cred_get', { id: 'stt-' + a.id })) ?? ''; }
+/** A reference, not the key: Rust puts the saved key in when it makes the request (stt_post), so the key never reaches the page. */
+async function keyOf(a: Acc): Promise<string> { return (await invoke<boolean>('db_cred_has', { id: 'stt-' + a.id })) ? `{{cred:stt-${a.id}}}` : ''; }
 
 async function candidates(): Promise<Acc[]> {
   const on: Acc[] = [];

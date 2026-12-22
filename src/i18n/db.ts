@@ -175,4 +175,5 @@ export const D: Dict = {
   'Не удалять': { uk: 'Не видаляти', en: 'Keep row' },
   'Удалить строку': { uk: 'Видалити рядок', en: 'Delete row' },
   '\\N = NULL; Enter — принять; Esc — отмена': { uk: '\\N = NULL; Enter — прийняти; Esc — скасувати', en: '\\N = NULL; Enter — accept; Esc — cancel' },
+  'Для паролей нужна парольная фраза (от 8 символов)': { uk: 'Для паролів потрібна парольна фраза (від 8 символів)', en: 'A passphrase is needed for the passwords (8+ characters)' },
 };
