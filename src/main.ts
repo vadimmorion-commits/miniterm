@@ -146,7 +146,7 @@ type Pane = {
   spawnErr?: boolean;
   /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
   /** Screen text cached for saveScreens: a pane whose output has not changed is not read again (scrData = lastData at that read). */
-  scrData?: number; scrText?: string;
+  scrData?: number; scrText?: string; qSince?: number;
   wst?: 'busy' | 'quiet' | 'ask'; wq?: string; wAt?: number; wRemind?: number;
 };
 
@@ -453,12 +453,13 @@ window.setInterval(() => {
     const key = p.agent?.key;
     if (key && p.spawned && !p.boot && !p.hold && !resumeStarting(p) && !atShellPrompt(p.term)) {
       const quiet = p.lastData ? now - p.lastData : 0;
-      if (quiet < 1500) st = 'busy';
-      else {
-        q = aw.findQuestion(key, screenTail(p));
-        if (q) st = 'ask';
-        else st = quiet >= aw.silenceMs(key) ? 'quiet' : 'busy';
-      }
+      // a visible question counts even while the screen keeps repainting (a "Working 9m 58s" timer ticks every second): it must stay on screen for 2 s
+      q = aw.findQuestion(key, screenTail(p));
+      if (q) { p.qSince ??= now; } else p.qSince = undefined;
+      if (q && now - p.qSince! >= 2000) st = 'ask';
+      else if (quiet < 1500) st = 'busy';
+      else st = quiet >= aw.silenceMs(key) ? 'quiet' : 'busy';
+      if (st !== 'ask') q = '';
     }
     // somebody is looking at this very pane: nothing to announce
     const watched = !!cur && cur.active === p.id && document.hasFocus();

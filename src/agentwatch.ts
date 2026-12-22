@@ -22,6 +22,10 @@ export const DEFAULT_PATTERNS = [
   String.raw`do you want to (proceed|continue|allow|make this edit)`,
   String.raw`\ballow (once|always)\b`,
   String.raw`press enter to continue`,
+  String.raw`waiting for your approval`,
+  String.raw`answer y or n`,
+  String.raw`\[y\]es\s+\[n\]o`,
+  String.raw`^\W*\?\s*y\s*/\s*n\s*$`,
 ].join('\n');
 
 const KEY = 'miniterm.watch.v1';
