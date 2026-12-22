@@ -87,3 +87,69 @@ test('агент ждёт ответа: точка на вкладке, заго
   await expect(page.locator('#tablist .wdot.ask')).toHaveCount(0, { timeout: 10_000 });
   expect(errors).toEqual([]);
 });
+
+// ---------- оповещения агентов: варианты ----------
+const ag = (key: string, cmd = key) => ({ activeTab: 0, tabs: [
+  { root: { t: 'leaf', cwd: 'C:\\e2e' }, active: 0 },
+  { root: { t: 'leaf', cwd: 'C:\\e2e\\agent', agent: { key, cmd, cwd: 'C:\\e2e\\agent' } }, active: 0 },
+] });
+async function agentSays(page: any, key: string, text: string, watch?: unknown) {
+  if (watch) await page.addInitScript((w: unknown) => localStorage.setItem('miniterm.watch.v1', JSON.stringify(w)), watch);
+  await openApp(page, { ui: { webgl: false, resumeMode: 'off' }, layout: ag(key) });
+  await page.locator('#tablist .tab').nth(1).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('pty_spawn'))).toBe(2);
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  await page.evaluate(([i, t]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, t), [id, text]);
+  await page.locator('#tablist .tab').nth(0).click();
+}
+
+for (const [name, text] of [
+  ['y/n', 'Apply the patch? (y/n)'],
+  ['y/n/a', 'Run command? (y/n/a)'],
+  ['do you want to proceed', 'Do you want to proceed?'],
+  ['press enter', 'Press enter to continue'],
+] as const) {
+  test(`агент mlai: вопрос «${name}» даёт ожидание`, async ({ page }) => {
+    await agentSays(page, 'mlai', `working\r\n${text}\r\n`);
+    await expect(page.locator('#tablist .wdot')).toHaveCount(1, { timeout: 10_000 });
+  });
+}
+
+test('агент mlai: обычный вывод без вопроса ожидания не вызывает', async ({ page }) => {
+  await agentSays(page, 'mlai', 'compiling...\r\nall good\r\n');
+  await page.waitForTimeout(3500);
+  await expect(page.locator('#tablist .wdot.ask')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
+});
+
+test('агент не из списка наблюдения (claude выключен по умолчанию): вопрос не вызывает оповещения', async ({ page }) => {
+  await agentSays(page, 'claude', 'Apply? (y/n)\r\n');
+  await page.waitForTimeout(3500);
+  expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
+});
+
+test('оповещение выключено в настройках (flash=false): запроса внимания нет, точка есть', async ({ page }) => {
+  const cfg = { watch: { mlai: true }, flash: false, sound: false, title: true, remindMin: 5, quiet: false, silence: 20, journal: false, patterns: {} };
+  await agentSays(page, 'mlai', 'Apply? (y/n)\r\n', cfg);
+  await expect(page.locator('#tablist .wdot')).toHaveCount(1, { timeout: 10_000 });
+  expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
+});
+
+// ---------- запуск с включённым WebGL (ленивое создание для фоновых вкладок) ----------
+test('WebGL включён: старт с несколькими вкладками и переключение между ними без ошибок', async ({ page }) => {
+  const layout = { activeTab: 0, tabs: [0, 1, 2].map(i => ({ root: { t: 'leaf', cwd: `C:\\e2e\\t${i}` }, active: 0 })) };
+  const errors = await openApp(page, { ui: { webgl: true }, layout });
+  await expect(page.locator('#tablist .tab')).toHaveCount(3);
+  for (const i of [1, 2, 0, 2]) { await page.locator('#tablist .tab').nth(i).click(); await page.waitForTimeout(250); }
+  await expect(page.locator('.xterm:visible')).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('внешние плагины подгружаются после первой отрисовки: окно с терминалом уже есть, когда приходит plugins_read', async ({ page }) => {
+  await page.addInitScript(() => { (window as any).__t0 = performance.now(); });
+  await openApp(page, { ui: { webgl: false } });
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('plugins_read'))).toBeGreaterThan(0);
+  const order = await page.evaluate(() => { const c = (window as any).__mt.calls.map((x: any) => x.cmd); return { spawn: c.indexOf('pty_spawn'), plugins: c.indexOf('plugins_read') }; });
+  expect(order.spawn).toBeGreaterThanOrEqual(0);
+  expect(order.spawn).toBeLessThan(order.plugins);
+});
