@@ -126,7 +126,27 @@ pub fn key_set(id: String, secret: String) -> Result<String, String> {
         return Ok(String::new());
     }
     cred::write(&id, &secret)?;
+    cred::delete(&format!("host/{id}"));   // a new key: it is bound to the host of its first request again
     Ok(hint_of(&secret))
+}
+
+/// A key is bound to the host of its FIRST request; a request for the same key to another host is refused.
+pub fn bind_host(id: &str, url: &str) -> Result<(), String> {
+    let host = host_of(url).ok_or("недопустимый адрес")?;
+    let bind = format!("host/{id}");
+    match cred::read(&bind) {
+        Some(h) if h != host => Err("ключ привязан к другому адресу: смените адрес провайдера в его настройках".into()),
+        Some(_) => Ok(()),
+        None => { let _ = cred::write(&bind, &host); Ok(()) }
+    }
+}
+
+/// Forgets which host a key is bound to (the owner changed the provider's address): the next request binds it afresh.
+#[tauri::command]
+pub fn key_unbind(id: String) {
+    if check_id(&id).is_ok() {
+        cred::delete(&format!("host/{id}"));
+    }
 }
 
 /// The hint of a stored key, or None when there is no key.
@@ -141,6 +161,7 @@ pub fn key_hint(id: String) -> Option<String> {
 #[tauri::command]
 pub fn key_del(id: String) {
     if check_id(&id).is_ok() {
+        cred::delete(&format!("host/{id}"));
         cred::delete(&id);
     }
 }
@@ -352,6 +373,12 @@ mod tests {
         assert_eq!(hint_of("short"), "…t");
     }
     #[test]
+    fn hosts() {
+        assert_eq!(host_of("https://API.Example.com:8443/v1?x=1").as_deref(), Some("api.example.com"));
+        assert_eq!(host_of("http://localhost:11434/api").as_deref(), Some("localhost"));
+        assert_eq!(host_of("ftp://x"), None);
+    }
+    #[test]
     fn urls() {
         assert!(url_ok("https://api.example.com/v1/models"));
         assert!(url_ok("http://localhost:11434/api"));
@@ -403,6 +430,14 @@ pub struct ProbeRes {
 
 /// The address must be https://host, or plain http only for the local machine. The host is compared exactly: a prefix check let
 /// `http://localhost.evil.com` through, and `user@host` tricks are refused.
+/// The host part of an address that passed `url_ok` (lower case, without port).
+fn host_of(u: &str) -> Option<String> {
+    let rest = u.strip_prefix("https://").or_else(|| u.strip_prefix("http://"))?;
+    let auth = rest.split(|c| c == '/' || c == '?' || c == '#').next()?;
+    let host = if auth.starts_with('[') { auth.split(']').next()?.trim_start_matches('[') } else { auth.split(':').next()? };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
 fn url_ok(u: &str) -> bool {
     let (https, rest) = if let Some(r) = u.strip_prefix("https://") { (true, r) } else if let Some(r) = u.strip_prefix("http://") { (false, r) } else { return false };
     let auth = rest.split(|c| c == '/' || c == '?' || c == '#').next().unwrap_or("");
@@ -423,6 +458,8 @@ fn probe(req: ProbeReq) -> Result<ProbeRes, String> {
     let key = match req.key_id.as_deref().filter(|s| !s.is_empty()) {
         Some(id) => {
             check_id(id)?;
+            // a key goes only to the host of its first request: a page cannot send it to an address of its own choosing
+            bind_host(id, &req.url)?;
             Some(cred::read(id).ok_or("ключ не найден в хранилище")?)
         }
         None => None,

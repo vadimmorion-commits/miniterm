@@ -336,11 +336,11 @@ export function mountSttSettings(host: HTMLElement) {
       mbox.append(model); syncModel();
       const key = el('input', 'field mono'); key.type = 'password'; key.autocomplete = 'off'; key.placeholder = a.prov === 'custom' ? t('ключ (если нужен)') : t('API-ключ');
       void invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }).then(h => { if (h) key.placeholder = '•••••••• ' + t('сохранён'); });
-      key.onchange = () => { void invoke('db_cred_set', { id: 'stt-' + a.id, secret: key.value.trim() }).then(() => { key.value = ''; key.placeholder = '•••••••• ' + t('сохранён'); cool.delete(a.id); }).catch(e => { key.placeholder = tErr(e); }); };
+      key.onchange = () => { void invoke('key_unbind', { id: 'stt-' + a.id }).catch(() => {}); void invoke('db_cred_set', { id: 'stt-' + a.id, secret: key.value.trim() }).then(() => { key.value = ''; key.placeholder = '•••••••• ' + t('сохранён'); cool.delete(a.id); }).catch(e => { key.placeholder = tErr(e); }); };
       g.append(lab(t('Модель'), mbox), lab(t('Ключ'), key));
       card.prepend(top, g);
       if (a.prov === 'custom' || a.prov === 'cloudflare' || a.prov === 'azure') {
-        const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); };
+        const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); void invoke('key_unbind', { id: 'stt-' + a.id }).catch(() => {}); };
         if (a.prov === 'cloudflare') b.placeholder = '32-символьный Account ID'; else if (a.prov === 'azure') b.placeholder = 'my-speech или westeurope';
         let bw: HTMLElement = b;
         if (a.prov === 'cloudflare') { // the Account ID is semi-secret: hidden until the eye is pressed

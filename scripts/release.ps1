@@ -57,7 +57,14 @@ try {
   git -C $root merge-base --is-ancestor $sha origin/main 2>$null
   if ($LASTEXITCODE -ne 0) { throw "HEAD $sha is not pushed to origin/main yet: push first" }
   if (-not $Notes) { $Notes = "MiniTerm $tag" }
-  gh release create $tag $exe --repo $repo --target $sha --title "MiniTerm $tag" --notes $Notes
+  # the SHA-256 of the exe is published next to it: running copies check the download against it before swapping
+  $sumDir = Join-Path ([IO.Path]::GetTempPath()) ("mt-rel-" + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory $sumDir | Out-Null
+  $sumFile = Join-Path $sumDir 'miniterm.exe.sha256'
+  $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+  [IO.File]::WriteAllText($sumFile, "$hash  miniterm.exe`n")
+  try { gh release create $tag $exe $sumFile --repo $repo --target $sha --title "MiniTerm $tag" --notes $Notes }
+  finally { Remove-Item $sumDir -Recurse -Force -ErrorAction SilentlyContinue }
   Write-Host "Released $tag"
 } finally {
   $env:GH_TOKEN = $prevToken

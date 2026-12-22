@@ -3,6 +3,7 @@
   "plugins": [
     {
       "file": "decor-womens-day.js",
+      "sha256": "cefdc1d315e9e8165ad771babb0aa288ffa2c78503f0a365124ad037b59cb6a8",
       "kind": "decor",
       "id": "womens-day",
       "title": "8 Марта",
@@ -16,6 +17,7 @@
     },
     {
       "file": "decor-valentine.js",
+      "sha256": "81f2dfa250b429da1f3094191177f2bddc8c4ad053672c1d2ceef396e2dd7649",
       "kind": "decor",
       "id": "valentine",
       "title": "День Святого Валентина",
@@ -29,6 +31,7 @@
     },
     {
       "file": "decor-new-year.js",
+      "sha256": "3df60b1ba61b34ab3df74f1b3b43c9df966204819ad0583aba5e7005fb22665c",
       "kind": "decor",
       "id": "new-year",
       "title": "Новый год",
@@ -42,6 +45,7 @@
     },
     {
       "file": "decor-winter-holidays.js",
+      "sha256": "a4b0461c8932e1c99543f40105bed24489fde07c771de4a03c23bff265e4bfcd",
       "kind": "decor",
       "id": "winter-holidays",
       "title": "Рождество и Новый год",
@@ -55,6 +59,7 @@
     },
     {
       "file": "decor-halloween.js",
+      "sha256": "0250fa488447c8d2d522245d5ad9bae3cb724df65264ea2a02eded0c46495f89",
       "kind": "decor",
       "id": "halloween",
       "title": "Хэллоуин",
@@ -68,6 +73,7 @@
     },
     {
       "file": "decor-mountains.js",
+      "sha256": "946ff3e9b36555d4f19f75c2d0b5d049b3836e32e99a073f3f8c350daa4677f9",
       "kind": "decor",
       "id": "mountains",
       "title": "Горы (день / ночь)",
@@ -78,6 +84,7 @@
     },
     {
       "file": "decor-jungle.js",
+      "sha256": "fbe8bb79b4641d6f270d5faaac5a5885c106dd87bdf366fb44c5e43b91cb4015",
       "kind": "decor",
       "id": "jungle",
       "title": "Джунгли",
@@ -88,6 +95,7 @@
     },
     {
       "file": "decor-ribbons.js",
+      "sha256": "52bce3bea7d91aeea14479bbd6bf956051dc342d23a4d5b41d73e22d8d3a6181",
       "kind": "decor",
       "id": "ribbons",
       "title": "Ленточки",
@@ -98,6 +106,7 @@
     },
     {
       "file": "decor-deciduous-forest.js",
+      "sha256": "77e23c40c175397eb39e1b564fe2e59c89f0725d215473648e0e971f2dfd4063",
       "kind": "decor",
       "id": "deciduous-forest",
       "title": "Лиственный лес",
@@ -108,6 +117,7 @@
     },
     {
       "file": "decor-sea-waves.js",
+      "sha256": "35d6079942b52d8c15570fdeae9ff04d257d14a69118aca6a5ad54caff66b379",
       "kind": "decor",
       "id": "sea-waves",
       "title": "Морские волны",
@@ -118,6 +128,7 @@
     },
     {
       "file": "decor-fireworks.js",
+      "sha256": "c514439f0a83fbc8c54148baeaae216633f82c944b173b45102a9585c253f851",
       "kind": "decor",
       "id": "fireworks",
       "title": "Салют",
@@ -128,6 +139,7 @@
     },
     {
       "file": "decor-calm.js",
+      "sha256": "3652fa92101bf57e5374c8df4a2e2b7c66d1cf90764472cd92e4038d7c744ba0",
       "kind": "decor",
       "id": "calm",
       "title": "Спокойное",
@@ -138,6 +150,7 @@
     },
     {
       "file": "decor-pine-forest.js",
+      "sha256": "f58098b749c6fa93cef21763131ebf104a40512819b1a522f5f20555866745e4",
       "kind": "decor",
       "id": "pine-forest",
       "title": "Хвойный лес",
@@ -148,6 +161,7 @@
     },
     {
       "file": "decor-flowers.js",
+      "sha256": "979993411483be3fc67695761e5b26c3d58a8d455d0261c8b7087637a2e89877",
       "kind": "decor",
       "id": "flowers",
       "title": "Цветы",

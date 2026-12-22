@@ -1096,6 +1096,7 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
                 if !id.starts_with("stt-") || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
                     return Err("неверная ссылка на ключ".into());
                 }
+                keys::bind_host(id, &req.url)?;   // an STT key goes only to the host it was first used with
                 let k = db::cred_secret(id).ok_or("нет ключа")?;
                 out.push_str(&k);
                 secrets.push(k);
@@ -1529,6 +1530,12 @@ async fn plugin_install(app: AppHandle, file: String) -> Result<String, String> 
         if !listed { return Err("такого плагина нет в каталоге".to_string()); }
         let src = catalog_get(&format!("decor/{file}"), 300_000)?;
         if !src.contains("export default") { return Err("файл не похож на плагин".to_string()); }
+        // the catalogue carries the SHA-256 of every file: a file that was changed after the catalogue was written is refused
+        if let Some(want) = idx["plugins"].as_array().and_then(|a| a.iter().find(|p| p["file"].as_str() == Some(file.as_str()))).and_then(|p| p["sha256"].as_str()) {
+            use sha2::{Digest, Sha256};
+            let got: String = Sha256::digest(src.replace("\r\n", "\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+            if !got.eq_ignore_ascii_case(want) { return Err("контрольная сумма плагина не совпала с каталогом".to_string()); }
+        }
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join(&file), &src).map_err(|e| e.to_string())?;
         Ok(src)
@@ -1706,9 +1713,34 @@ async fn check_update(app: AppHandle) -> Result<UpdInfo, String> {
 
 /// Downloads the new exe next to the current one and starts a detached helper that waits for this
 /// process to exit, swaps the files and starts the new version. The caller then closes the app normally.
+/// The published SHA-256 of a release file: Ok(None) when the release has no such file (older releases), Err when it cannot be read.
+fn fetch_sha256(url: &str) -> Result<Option<String>, String> {
+    let mut resp = ureq::get(url)
+        .header("User-Agent", "MiniTerm-updater")
+        .config()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .call()
+        .map_err(|e| format!("не удалось получить контрольную сумму: {e}"))?;
+    let st = resp.status().as_u16();
+    if st == 404 {
+        return Ok(None);
+    }
+    if !(200..300).contains(&st) {
+        return Err(format!("не удалось получить контрольную сумму (HTTP {st})"));
+    }
+    let text = resp.body_mut().with_config().limit(4096).read_to_string().map_err(|e| e.to_string())?;
+    let h = text.split_whitespace().next().unwrap_or("").to_string();
+    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) { Ok(Some(h)) } else { Err("файл контрольной суммы повреждён".into()) }
+}
+
 fn do_apply_update(asset_url: String) -> Result<(), String> {
     if is_dev_build() { return Err("dev-сборка не обновляется с GitHub (она пересобирается из исходников)".into()); }
-    if !asset_url.starts_with("https://github.com/") { return Err("неожиданный адрес обновления".into()); }
+    // only a file of OUR repository's releases: any other address (also from a plugin or a hijacked page) is refused
+    if !asset_url.starts_with(&format!("https://github.com/{UPDATE_REPO}/releases/download/")) || asset_url.contains("..") || asset_url.contains('@') {
+        return Err("неожиданный адрес обновления".into());
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let new = exe.with_file_name("miniterm.update.exe");
     let old = exe.with_file_name("miniterm.exe.old");
@@ -1730,6 +1762,24 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
     if !ok {
         let _ = std::fs::remove_file(&new);
         return Err("скачанный файл не похож на exe".into());
+    }
+    // integrity: a release that carries `<asset>.sha256` is checked against it (a damaged download or a swapped file is refused)
+    match fetch_sha256(&format!("{asset_url}.sha256")) {
+        Ok(Some(want)) => {
+            use sha2::{Digest, Sha256};
+            let got: String = Sha256::digest(std::fs::read(&new).map_err(|e| e.to_string())?).iter().map(|b| format!("{b:02x}")).collect();
+            if !got.eq_ignore_ascii_case(&want) {
+                ulog(&format!("SHA-256 mismatch: file {got}, published {want}"));
+                let _ = std::fs::remove_file(&new);
+                return Err("контрольная сумма скачанного файла не совпала с опубликованной".into());
+            }
+            ulog("SHA-256 verified");
+        }
+        Ok(None) => ulog("no .sha256 published for this release: integrity not verified"),
+        Err(e) => {
+            let _ = std::fs::remove_file(&new);
+            return Err(e);
+        }
     }
     // Windows lets a running exe be renamed, so the swap is done right here, synchronously: even if the
     // helper below never runs, the next manual start already launches the new version.
@@ -1925,7 +1975,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

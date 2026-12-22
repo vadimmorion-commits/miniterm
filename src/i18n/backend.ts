@@ -45,4 +45,11 @@ export const D: Dict = {
   'файл повреждён': { uk: 'файл пошкоджено', en: 'the file is damaged' },
   'пароль не найден в файле': { uk: 'пароль не знайдено у файлі', en: 'the password was not found in the file' },
   'в корзину нельзя: сетевой или съёмный диск либо слишком длинный путь (используйте «Удалить навсегда»)': { uk: 'до кошика не можна: мережевий або знімний диск чи надто довгий шлях (використайте «Видалити назавжди»)', en: 'cannot use the recycle bin: a network or removable drive or a path that is too long (use «Delete permanently»)' },
+  'ключ привязан к другому адресу: смените адрес провайдера в его настройках': { uk: 'ключ прив’язаний до іншої адреси: змініть адресу провайдера в його налаштуваннях', en: 'the key is bound to another address: change the provider address in its settings' },
+  'недопустимый адрес': { uk: 'недопустима адреса', en: 'invalid address' },
+  'контрольная сумма скачанного файла не совпала с опубликованной': { uk: 'контрольна сума завантаженого файлу не збіглася з опублікованою', en: 'the checksum of the downloaded file does not match the published one' },
+  'контрольная сумма плагина не совпала с каталогом': { uk: 'контрольна сума плагіна не збіглася з каталогом', en: 'the plugin checksum does not match the catalogue' },
+  'не удалось получить контрольную сумму: {e}': { uk: 'не вдалося отримати контрольну суму: {e}', en: 'could not get the checksum: {e}' },
+  'не удалось получить контрольную сумму (HTTP {st})': { uk: 'не вдалося отримати контрольну суму (HTTP {st})', en: 'could not get the checksum (HTTP {st})' },
+  'файл контрольной суммы повреждён': { uk: 'файл контрольної суми пошкоджено', en: 'the checksum file is damaged' },
 };
