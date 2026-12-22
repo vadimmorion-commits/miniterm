@@ -419,8 +419,12 @@ struct Entry {
     dir: bool,
 }
 
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn list_dir(path: String) -> Result<Vec<Entry>, String> {
+async fn list_dir(path: String) -> Result<Vec<Entry>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_dir_blocking(path)).await.map_err(|e| e.to_string())?
+}
+fn list_dir_blocking(path: String) -> Result<Vec<Entry>, String> {
     let _t = track("list_dir");
     let mut out: Vec<Entry> = std::fs::read_dir(&path)
         .map_err(|e| e.to_string())?
@@ -450,8 +454,12 @@ fn ms(t: std::io::Result<std::time::SystemTime>) -> i64 {
     t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn list_dir_meta(path: String) -> Result<Vec<EntryMeta>, String> {
+async fn list_dir_meta(path: String) -> Result<Vec<EntryMeta>, String> {
+    tauri::async_runtime::spawn_blocking(move || list_dir_meta_blocking(path)).await.map_err(|e| e.to_string())?
+}
+fn list_dir_meta_blocking(path: String) -> Result<Vec<EntryMeta>, String> {
     let _t = track("list_dir_meta");
     let out = std::fs::read_dir(&path)
         .map_err(|e| e.to_string())?
@@ -566,8 +574,12 @@ fn copy_any(src: &Path, dst: &Path) -> Result<(), String> {
 }
 
 /// Copy (`mv` = false) or move the paths into `dest`. Returns the new paths. A name clash gets " (2)", nothing is overwritten.
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn fs_transfer(srcs: Vec<String>, dest: String, mv: bool) -> Result<Vec<String>, String> {
+async fn fs_transfer(srcs: Vec<String>, dest: String, mv: bool) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || fs_transfer_blocking(srcs, dest, mv)).await.map_err(|e| e.to_string())?
+}
+fn fs_transfer_blocking(srcs: Vec<String>, dest: String, mv: bool) -> Result<Vec<String>, String> {
     let _t = track("fs_transfer");
     let d = PathBuf::from(&dest);
     if !d.is_dir() {
@@ -697,8 +709,12 @@ fn open_default(path: String) -> Result<(), String> {
 }
 
 /// Permanent delete (Shift+Del); the explorer asks first.
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn fs_delete(paths: Vec<String>) -> Result<(), String> {
+async fn fs_delete(paths: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || fs_delete_blocking(paths)).await.map_err(|e| e.to_string())?
+}
+fn fs_delete_blocking(paths: Vec<String>) -> Result<(), String> {
     let _t = track("fs_delete");
     for p in paths {
         let pp = Path::new(&p);
@@ -752,8 +768,12 @@ fn split_csv_line(l: &str, d: char) -> Vec<String> {
 }
 
 /// First part of a file for the explorer preview: text, csv/tsv and Excel (xlsx/xls/ods) as a table.
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn preview_file(path: String) -> Result<FilePreview, String> {
+async fn preview_file(path: String) -> Result<FilePreview, String> {
+    tauri::async_runtime::spawn_blocking(move || preview_file_blocking(path)).await.map_err(|e| e.to_string())?
+}
+fn preview_file_blocking(path: String) -> Result<FilePreview, String> {
     use std::io::Read;
     let _t = track("preview_file");
     let p = Path::new(&path);
@@ -845,7 +865,10 @@ struct Found {
 
 /// Breadth-first name search under `root` (depth <= 6, <= 80 hits), skipping heavy folders.
 #[tauri::command]
-fn search_paths(root: String, query: String) -> Vec<Found> {
+async fn search_paths(root: String, query: String) -> Result<Vec<Found>, String> {
+    tauri::async_runtime::spawn_blocking(move || search_paths_blocking(root, query)).await.map_err(|e| e.to_string())
+}
+fn search_paths_blocking(root: String, query: String) -> Vec<Found> {
     let _t = track("search_paths");
     let q = query.to_lowercase();
     let skip = ["node_modules", ".git", "target", "$RECYCLE.BIN", "System Volume Information", "__pycache__"];
@@ -897,8 +920,12 @@ fn git_branch(cwd: String) -> Option<String> {
 }
 
 /// Read a text file (<= 50 MB) for the JSON tools.
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn read_text_file(path: String) -> Result<String, String> {
+async fn read_text_file(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || read_text_file_blocking(path)).await.map_err(|e| e.to_string())?
+}
+fn read_text_file_blocking(path: String) -> Result<String, String> {
     let _t = track("read_text_file");
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 50 * 1024 * 1024 {
@@ -915,8 +942,12 @@ struct ParquetInfo {
 }
 
 /// Schema, total row count and the first `limit` rows of a Parquet file.
+/// Runs on a worker thread: a big folder, a 50 MB file or a slow disk no longer freezes the whole window (every caller already awaits and drops stale answers).
 #[tauri::command]
-fn parquet_read(path: String, limit: usize) -> Result<ParquetInfo, String> {
+async fn parquet_read(path: String, limit: usize) -> Result<ParquetInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || parquet_read_blocking(path, limit)).await.map_err(|e| e.to_string())?
+}
+fn parquet_read_blocking(path: String, limit: usize) -> Result<ParquetInfo, String> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
     let reader = SerializedFileReader::new(file).map_err(|e| e.to_string())?;
