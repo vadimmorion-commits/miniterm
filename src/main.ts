@@ -608,7 +608,7 @@ function setWebgl(p: Pane, on: boolean) {
   } catch { /* DOM renderer fallback */ }
 }
 
-async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec } = {}): Promise<number> {
+async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec; lazyGl?: boolean } = {}): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
   el.className = 'pane';
@@ -661,7 +661,8 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     const clean = opts.screen.replace(/\x1b\[\?[0-9;]*[hl]/g, '');
     if (clean.trim()) pane.restore = clean; // written in spawnPane, after the first fit (the row count is final only then)
   }
-  setWebgl(pane, ui.webgl);
+  // restored panes of tabs that are not on screen get their WebGL context when the tab is first shown (resyncPane): creating all of them at start-up cost hundreds of ms
+  if (!opts.lazyGl) setWebgl(pane, ui.webgl);
 
   // "jump to the end" button: shown only while the view is scrolled up from the bottom (Ctrl+Shift+End does the same)
   const toBottom = document.createElement('button');
@@ -737,8 +738,9 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     return true;
   });
 
-  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); ptyEv++; ptyBytes += e.payload.length; if (pane.boot) pane.boot.bytes += e.payload.length; term.write(e.payload); }));
-  pane.unlisten.push(await listen(`pty-exit-${id}`, () => { void onShellExit(pane); }));
+  const lData = listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); ptyEv++; ptyBytes += e.payload.length; if (pane.boot) pane.boot.bytes += e.payload.length; term.write(e.payload); });
+  const lExit = listen(`pty-exit-${id}`, () => { void onShellExit(pane); });
+  pane.unlisten.push(...(await Promise.all([lData, lExit])));   // both registered at once
   return id;
 }
 
@@ -2100,7 +2102,8 @@ async function reloadPlugins(): Promise<{ added: number; updated: number; remove
   return { added, updated, removed };
 }
 const wantTool = ui.tool;
-void reloadPlugins().then(() => { mark('plugins'); if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
+// external plugins are read and imported AFTER the first tab is on screen (startPlugins is called from the start-up code below)
+const startPlugins = () => void reloadPlugins().then(() => { mark('plugins'); if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
 document.getElementById('tReload')!.onclick = () => { void reloadPlugins().catch(() => { /* a broken file is skipped by the loader */ }); };
 function toggleTools(force?: boolean) {
   ui.tools = force ?? !ui.tools;
@@ -2317,14 +2320,14 @@ $fq.addEventListener('input', () => { clearTimeout(fqTimer); fqTimer = window.se
 
 // ---------- boot ----------
 let savedScreens: Record<string, string> = {};
-async function restoreNode(s: SNode, ids: number[]): Promise<Node> {
+async function restoreNode(s: SNode, ids: number[], lazyGl = false): Promise<Node> {
   if (s.t === 'leaf') {
-    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent });
+    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent, lazyGl });
     ids.push(id);
     return { t: 'leaf', id };
   }
-  const a = await restoreNode(s.a, ids);
-  const b = await restoreNode(s.b, ids);
+  const a = await restoreNode(s.a, ids, lazyGl);
+  const b = await restoreNode(s.b, ids, lazyGl);
   return { t: 'split', dir: s.dir, a, b, r: s.r };
 }
 
@@ -2418,18 +2421,20 @@ mark('module');
   try { savedScreens = JSON.parse(await invoke<string>('store_read', { name: 'screens.json' }) || '{}'); } catch { savedScreens = {}; }
   mark('screens');
   if (st) {
-    for (const t of st.tabs) {
+    for (const [ti, t] of st.tabs.entries()) {
       const ids: number[] = [];
-      const root = await restoreNode(t.root, ids);
+      const root = await restoreNode(t.root, ids, ti !== st.activeTab);
       tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0], name: cleanName(t.name) });
     }
     mark('panes');
     activeTab = Math.min(st.activeTab, tabs.length - 1);
     render();
     mark('render');
+    window.setTimeout(startPlugins, 100);
     void offerResume();
   } else {
     await newTab('');
+    window.setTimeout(startPlugins, 100);
   }
 })();
 
