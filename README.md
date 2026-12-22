@@ -83,3 +83,8 @@ To publish: bump `version` in `src-tauri/tauri.conf.json`, `npx tauri build --no
 
 ## License
 MIT
+
+## E2E-тесты интерфейса (Playwright)
+`npm run e2e` — настоящий фронтенд (vite) в Chromium, команды Tauri подменены (`e2e/mock.ts`: `invoke`/`listen`, состояние в sessionStorage).
+Проверяют вкладки, переименование, поиск в выводе, настройки «Агенты», оповещения агента «ждёт ответа». Rust-часть проверяют `cargo test --release` в `src-tauri`.
+Браузер Chromium общий с другими проектами (`%LOCALAPPDATA%\ms-playwright`), отдельно скачивать не нужно, если версия Playwright та же (1.61).

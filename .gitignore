@@ -3,3 +3,6 @@ dist
 src-tauri/target
 src-tauri/gen
 *.log
+e2e/.results
+test-results
+playwright-report
