@@ -1,6 +1,6 @@
 [package]
 name = "miniterm"
-version = "0.7.32"
+version = "0.7.33"
 edition = "2021"
 
 [build-dependencies]
@@ -17,6 +17,9 @@ postgres = "0.19"
 postgres-native-tls = "0.5"
 native-tls = "0.2"
 calamine = "0.32"
+aes-gcm = "0.10"
+pbkdf2 = "0.12"
+sha2 = "0.10"
 parquet = { version = "57", default-features = false, features = ["json", "snap", "flate2-rust_backened", "zstd"] }
 
 [target.'cfg(windows)'.dependencies]

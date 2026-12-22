@@ -200,6 +200,136 @@ pub fn key_import_file(path: String, name: String, id: String) -> Result<String,
     Ok(hint_of(&v))
 }
 
+// ---------- encrypted export / import of keys between computers (.mtkeys) ----------
+// File = "MTKEYS1\n" + salt(16) + nonce(12) + AES-256-GCM(JSON). The key is PBKDF2-HMAC-SHA256(password, salt, 600 000).
+// Secrets are read and written here only: they never reach the page, the page gets ids, hints and its own settings text.
+const MAGIC: &[u8] = b"MTKEYS1\n";
+const ITER: u32 = 600_000;
+
+fn derive(password: &str, salt: &[u8]) -> [u8; 32] {
+    let mut k = [0u8; 32];
+    pbkdf2::pbkdf2_hmac::<sha2::Sha256>(password.as_bytes(), salt, ITER, &mut k);
+    k
+}
+
+fn seal(plain: &[u8], password: &str) -> Result<Vec<u8>, String> {
+    use aes_gcm::aead::{rand_core::RngCore, Aead, KeyInit, OsRng};
+    let mut salt = [0u8; 16];
+    let mut nonce = [0u8; 12];
+    OsRng.fill_bytes(&mut salt);
+    OsRng.fill_bytes(&mut nonce);
+    let c = aes_gcm::Aes256Gcm::new_from_slice(&derive(password, &salt)).map_err(|e| e.to_string())?;
+    let ct = c.encrypt(aes_gcm::Nonce::from_slice(&nonce), plain).map_err(|_| "не удалось зашифровать")?;
+    let mut out = MAGIC.to_vec();
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+fn open_sealed(data: &[u8], password: &str) -> Result<Vec<u8>, String> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    if data.len() < MAGIC.len() + 16 + 12 + 16 || &data[..MAGIC.len()] != MAGIC {
+        return Err("это не файл ключей MiniTerm (.mtkeys) или он повреждён".into());
+    }
+    let b = &data[MAGIC.len()..];
+    let c = aes_gcm::Aes256Gcm::new_from_slice(&derive(password, &b[..16])).map_err(|e| e.to_string())?;
+    c.decrypt(aes_gcm::Nonce::from_slice(&b[16..28]), &b[28..]).map_err(|_| "неверный пароль или файл повреждён".into())
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PackKey {
+    id: String,
+    secret: String,
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Pack {
+    keys: Vec<PackKey>,
+    /// the page's own settings text (providers.json): labels, agents, which key belongs to which agent; no secrets in it
+    meta: String,
+}
+
+/// Writes the chosen keys plus the page's settings into an encrypted file; returns how many keys went in.
+#[tauri::command]
+pub async fn keys_export(ids: Vec<String>, password: String, path: String, meta: String) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if password.chars().count() < 8 {
+            return Err("пароль короче 8 символов".to_string());
+        }
+        if !path.to_lowercase().ends_with(".mtkeys") {
+            return Err("имя файла должно заканчиваться на .mtkeys".into());
+        }
+        if std::path::Path::new(&path).exists() {
+            return Err("такой файл уже есть, выберите другое имя".into());
+        }
+        let mut keys = Vec::new();
+        for id in ids {
+            check_id(&id)?;
+            if let Some(secret) = cred::read(&id) {
+                keys.push(PackKey { id, secret });
+            }
+        }
+        let n = keys.len();
+        let json = serde_json::to_vec(&Pack { keys, meta }).map_err(|e| e.to_string())?;
+        std::fs::write(&path, seal(&json, &password)?).map_err(|e| format!("не удалось записать файл: {e}"))?;
+        Ok(n)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize)]
+pub struct Unpacked {
+    pub meta: String,
+    /// (id, hint) of the keys written into the Windows store
+    pub added: Vec<(String, String)>,
+    /// ids that were already here and were left alone
+    pub kept: Vec<String>,
+}
+
+/// Decrypts the file and stores its keys (ids already present are not overwritten); returns the settings text for the page to merge.
+#[tauri::command]
+pub async fn keys_import(password: String, path: String) -> Result<Unpacked, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let md = std::fs::metadata(&path).map_err(|e| format!("не удалось открыть файл: {e}"))?;
+        if !md.is_file() || md.len() > 10_000_000 {
+            return Err("это не файл или он слишком большой".to_string());
+        }
+        let data = std::fs::read(&path).map_err(|e| format!("не удалось прочитать файл: {e}"))?;
+        let pack: Pack = serde_json::from_slice(&open_sealed(&data, &password)?).map_err(|_| "содержимое файла не распознано".to_string())?;
+        let (mut added, mut kept) = (Vec::new(), Vec::new());
+        for k in pack.keys {
+            check_id(&k.id)?;
+            if cred::read(&k.id).is_some() {
+                kept.push(k.id);
+                continue;
+            }
+            cred::write(&k.id, &k.secret)?;
+            added.push((k.id, hint_of(&k.secret)));
+        }
+        Ok(Unpacked { meta: pack.meta, added, kept })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn roundtrip_and_wrong_password() {
+        let f = seal(b"{\"keys\":[]}", "correct horse").unwrap();
+        assert_eq!(open_sealed(&f, "correct horse").unwrap(), b"{\"keys\":[]}");
+        assert!(open_sealed(&f, "wrong password").is_err());
+        let mut bad = f.clone();
+        let n = bad.len() - 1;
+        bad[n] ^= 1;
+        assert!(open_sealed(&bad, "correct horse").is_err());
+        assert!(open_sealed(b"junk", "x").is_err());
+        assert_ne!(seal(b"x", "pw123456").unwrap(), seal(b"x", "pw123456").unwrap());
+    }
+}
+
 #[derive(serde::Deserialize)]
 pub struct ProbeReq {
     pub url: String,

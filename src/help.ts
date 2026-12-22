@@ -64,6 +64,7 @@ const RU: Pack = {
     { v: '0.7.29', date: '21.12.2026', items: [
       'Справка: новая вкладка «Плагины» — инструкция по каждому плагину; если плагина нет, инструкция всё равно видна с пометкой «не установлен» и кнопкой папки плагинов.',
       'Окно запоминает размер, положение и «развёрнуто» и открывается таким же.',
+      'Провайдеры: перенос ключей и настроек на другой компьютер одним зашифрованным файлом (экспорт/импорт в меню плагина).',
     ] },
     { v: '0.7.28', date: '21.12.2026', items: [
       'Инструменты в узкой панели: лента вкладок листается колёсиком и жестом, у края видно затухание, выбранный инструмент всегда в зоне видимости.',
@@ -186,6 +187,7 @@ const UK: Pack = {
     { v: '0.7.29', date: '21.12.2026', items: [
       'Довідка: нова вкладка «Плагіни» — інструкція до кожного плагіна; якщо плагіна немає, інструкція все одно видна з позначкою «не встановлено» і кнопкою теки плагінів.',
       'Вікно запам’ятовує розмір, положення і «розгорнуто» та відкривається таким самим.',
+      'Провайдери: перенесення ключів і налаштувань на інший комп’ютер одним зашифрованим файлом (експорт/імпорт у меню плагіна).',
     ] },
     { v: '0.7.28', date: '21.12.2026', items: [
       'Інструменти у вузькій панелі: стрічка вкладок гортається коліщатком і жестом, біля краю видно згасання, обраний інструмент завжди в зоні видимості.',
@@ -308,6 +310,7 @@ const EN: Pack = {
     { v: '0.7.29', date: '2026-12-21', items: [
       'Help: a new "Plugins" tab with a guide for every plugin; a missing plugin still shows its guide marked "not installed" with a plugins-folder button.',
       'The window remembers its size, position and maximized state and opens the same way.',
+      'Providers: keys and settings move to another computer in one encrypted file (export/import in the plugin menu).',
     ] },
     { v: '0.7.28', date: '2026-12-21', items: [
       'Tools in a narrow panel: the tab strip scrolls with the wheel or a swipe, fades show hidden tabs at the edges, the chosen tool is always scrolled into view.',
@@ -383,6 +386,7 @@ const PLUG: Record<Lang, PlugDoc[]> = {
       'Роли моделей: ★ основная, ● в ротации, ▽ запасная (берётся, только если остальные не отвечают), ○ выключена.',
       '«+ Агент» создаёт запуск в три шага: провайдер, какой агент (OpenCode, Claude и т. д.), как брать ключ. «Запустить» открывает новую вкладку и передаёт ключ только этой вкладке; «Сменить ключ» перезапускает агента со следующим ключом и продолжает беседу.',
       'Лимиты считаются на ключ или аккаунт, а не на программу: другой агент с тем же ключом лимит не увеличит.',
+      'Перенос на другой компьютер: меню «⋯» → «Экспорт ключей в файл» собирает ключи и настройки (провайдеры, агенты, ключи агентов) в один файл `.mtkeys`, зашифрованный паролем (AES-256, не короче 8 символов). На другом компьютере: «Импорт из зашифрованного файла». Пароль передавайте отдельно от файла, после импорта файл удалите. Нужна версия MiniTerm с этой функцией на обоих компьютерах.',
     ] },
     { id: 'install', h: 'Установления (сборки и обновления)', how: 'Плагин внутренний: файл `install.plugin.js` кладётся в папку плагинов, затем перезапустите MiniTerm.', items: [
       'Ставит выбранную версию из архивов в папке загрузок, показывает, что изменится перед обновлением, и убирает устаревшее.',
@@ -402,6 +406,7 @@ const PLUG: Record<Lang, PlugDoc[]> = {
       'Ролі моделей: ★ основна, ● у ротації, ▽ запасна (береться, лише коли решта не відповідає), ○ вимкнена.',
       '«+ Агент» створює запуск у три кроки: провайдер, який агент (OpenCode, Claude тощо), як брати ключ. «Запустити» відкриває нову вкладку і передає ключ лише їй; «Змінити ключ» перезапускає агента з наступним ключем і продовжує розмову.',
       'Ліміти рахуються на ключ чи акаунт, а не на програму: інший агент з тим самим ключем ліміт не збільшить.',
+      'Перенесення на інший комп’ютер: меню «⋯» → «Експорт ключів у файл» збирає ключі й налаштування (провайдери, агенти, ключі агентів) в один файл `.mtkeys`, зашифрований паролем (AES-256, не коротший за 8 символів). На іншому комп’ютері: «Імпорт із зашифрованого файлу». Пароль передавайте окремо від файлу, після імпорту файл видаліть. Потрібна версія MiniTerm із цією функцією на обох комп’ютерах.',
     ] },
     { id: 'install', h: 'Встановлення (збірки й оновлення)', how: 'Плагін внутрішній: файл `install.plugin.js` кладеться в теку плагінів, потім перезапустіть MiniTerm.', items: [
       'Ставить обрану версію з архівів у теці завантажень, показує, що зміниться перед оновленням, і прибирає застаріле.',
@@ -421,6 +426,7 @@ const PLUG: Record<Lang, PlugDoc[]> = {
       'Model roles: ★ main, ● in rotation, ▽ reserve (used only when the others do not answer), ○ off.',
       '"+ Agent" creates a launcher in three steps: provider, which agent (OpenCode, Claude…), how to take the key. "Launch" opens a new tab and gives the key to that tab only; "Switch key" restarts the agent with the next key and continues the chat.',
       'Limits are counted per key or account, not per program: another agent with the same key does not add quota.',
+      'Moving to another computer: menu «⋯» → «Export keys to a file» packs the keys and settings (providers, agents, agent keys) into one `.mtkeys` file encrypted with a password (AES-256, at least 8 characters). On the other computer use «Import from an encrypted file». Send the password separately from the file and delete the file after importing. Both computers need a MiniTerm version with this feature.',
     ] },
     { id: 'install', h: 'Installs (builds and updates)', how: 'An internal plugin: put `install.plugin.js` into the plugins folder and restart MiniTerm.', items: [
       'Installs the chosen version from the archives in the downloads folder, shows what will change before an update and cleans up stale files.',
