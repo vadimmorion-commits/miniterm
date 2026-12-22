@@ -64,9 +64,12 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
+import { SearchAddon } from '@xterm/addon-search';
+import { WebLinksAddon } from '@xterm/addon-web-links';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { getCurrentWindow, availableMonitors } from '@tauri-apps/api/window';
+import { getCurrentWindow, availableMonitors, UserAttentionType } from '@tauri-apps/api/window';
+import * as aw from './agentwatch';
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
@@ -85,7 +88,7 @@ import { initStt, mountSttSettings } from './stt';
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
 const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
-  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, scrollback: 10000, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
 if (!/^#[0-9a-f]{6}$/i.test(ui.bgColor)) ui.bgColor = '';
@@ -128,15 +131,19 @@ function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } ca
 type Leaf = { t: 'leaf'; id: number };
 type Split = { t: 'split'; dir: 'row' | 'col'; a: Node; b: Node; r: number };
 type Node = Leaf | Split;
-type Tab = { root: Node; active: number };
+type Tab = { root: Node; active: number; name?: string };
 type Pane = {
-  id: number; term: Terminal; fit: FitAddon; el: HTMLElement; cwd: string;
+  id: number; term: Terminal; fit: FitAddon; search: SearchAddon; el: HTMLElement; cwd: string;
   unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
   sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; lastData: number;
   boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
   /** Provider keys given to this pane's shell, and the label shown in the pane when the agent was started from the provider pool. */
   envKeys?: EnvKey[]; pool?: string; poolTag?: string; relaunchUntil?: number;
+  /** The shell could not be started: the pane says why and Enter tries again. */
+  spawnErr?: boolean;
+  /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
+  wst?: 'busy' | 'quiet' | 'ask'; wq?: string; wAt?: number; wRemind?: number;
 };
 
 const STORE_KEY = 'miniterm.layout.v1';
@@ -154,7 +161,7 @@ const $main = document.getElementById('main')!;
 type EnvKey = { var: string; key_id: string; value?: string };
 type AgentRec = { key: string; cmd: string; cwd: string; env?: EnvKey[]; pool?: string; tag?: string };
 type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
-type SState = { tabs: { root: SNode; active: number }[]; activeTab: number };
+type SState = { tabs: { root: SNode; active: number; name?: string }[]; activeTab: number };
 
 function ser(n: Node, activeId: number, out: { idx: number }): SNode {
   if (n.t === 'leaf') {
@@ -173,6 +180,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = window.setTimeout(saveNow, 400);
 }
+const cleanName = (n: unknown) => (typeof n === 'string' && n.trim() ? n.trim().slice(0, 60) : undefined);
 function snapshot(): SState {
   return {
     activeTab,
@@ -180,7 +188,7 @@ function snapshot(): SState {
       leafOrder = 0;
       const out = { idx: 0 };
       const root = ser(t.root, t.active, out);
-      return { root, active: out.idx };
+      return { root, active: out.idx, name: t.name || undefined };
     }),
   };
 }
@@ -341,6 +349,13 @@ const AGENTS: { key: string; bins: string[]; resume: (cmd: string, picker: boole
   { key: 'opencode', bins: ['opencode'], resume: cmd => hasRe(cmd, /\s(--continue|-c|--session|-s)(\s|=)/) ? cmd : /\s(run|serve|web|export|import)\s|[|<>;&]/.test(' ' + cmd + ' ') ? 'opencode --continue' : cmd + ' --continue' },
   { key: 'free-pi', bins: ['free-pi-cli'], resume: cmd => hasRe(cmd, /\s--continue\s/) ? cmd : cmd + ' --continue' },
 ];
+/** Built-in agents plus the ones added in Settings -> Agents (a program name and, optionally, the flag that brings its conversation back). */
+function agentDefs(): typeof AGENTS {
+  return [...AGENTS, ...aw.cfg.custom.filter(c => !AGENTS.some(a => a.key === c.key)).map(c => ({
+    key: c.key, bins: [c.bin],
+    resume: (cmd: string) => (c.flag && !(' ' + cmd + ' ').includes(' ' + c.flag + ' ') ? cmd + ' ' + c.flag : cmd),
+  }))];
+}
 const exeName = (t: string) => t.replace(/^["']|["']$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/(\.exe|\.cmd|\.ps1|@latest)$/, '');
 /** Called on Enter: read the command line from the screen (works for typed, pasted and recalled commands). */
 function noteCommand(p: Pane) {
@@ -354,7 +369,7 @@ function noteCommand(p: Pane) {
   const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
   // only the program being started counts (not `echo claude`); behind npx/pnpx any argument may be the package
   const cands = ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks : [toks[0]];
-  const def = AGENTS.find(a => cands.some(t => a.bins.includes(exeName(t))));
+  const def = agentDefs().find(a => cands.some(t => a.bins.includes(exeName(t))));
   if (!def) return;
   p.agent = { key: def.key, cmd: cmd.replace(/^&\s*/, ''), cwd };
   startBoot(p, 'agent');
@@ -380,6 +395,75 @@ window.setInterval(() => {
   const sig = tabs.map(t => tabAgent(panes.get(t.active))).join(',');
   if (sig !== tabSig) { tabSig = sig; renderTabs(); }
 }, 2000);
+
+// ---------- agent status: busy / silent / waiting for an answer (tab dot, taskbar flash, title counter) ----------
+const WIN_TITLE = 'MiniTerm';
+/** Lines at the bottom of the visible screen that are not empty (where a question to the user sits). */
+function screenTail(p: Pane, n = 8): string[] {
+  const b = p.term.buffer.active;
+  const out: string[] = [];
+  for (let y = b.baseY + p.term.rows - 1; y >= b.baseY && out.length < n; y--) {
+    const l = b.getLine(y)?.translateToString(true).trim();
+    if (l) out.unshift(l);
+  }
+  return out;
+}
+/** Worst status among the panes of a tab. */
+function tabWait(tb: Tab): { st: 'busy' | 'quiet' | 'ask'; q: string } | null {
+  let best: { st: 'busy' | 'quiet' | 'ask'; q: string } | null = null;
+  const rank = { busy: 1, quiet: 2, ask: 3 };
+  for (const l of leaves(tb.root)) {
+    const p = panes.get(l.id);
+    if (p?.wst && (!best || rank[p.wst] > rank[best.st])) best = { st: p.wst, q: p.wq ?? '' };
+  }
+  return best;
+}
+let waitSig = '', shownCount = -1;
+function alertWaiting(p: Pane) {
+  p.wRemind = Date.now();
+  if (aw.cfg.flash) void getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
+  if (aw.cfg.sound) aw.beep();
+}
+window.setInterval(() => {
+  const now = Date.now();
+  const cur = tabs[activeTab];
+  let waiting = 0;
+  for (const p of panes.values()) {
+    let st: Pane['wst'];
+    let q = '';
+    const key = p.agent?.key;
+    if (key && p.spawned && !p.boot && !p.hold && !resumeStarting(p) && !atShellPrompt(p.term)) {
+      const quiet = p.lastData ? now - p.lastData : 0;
+      if (quiet < 1500) st = 'busy';
+      else {
+        q = aw.findQuestion(key, screenTail(p));
+        if (q) st = 'ask';
+        else st = quiet >= aw.silenceMs(key) ? 'quiet' : 'busy';
+      }
+    }
+    // somebody is looking at this very pane: nothing to announce
+    const watched = !!cur && cur.active === p.id && document.hasFocus();
+    const wants = !!key && aw.watchOn(key) && (st === 'ask' || (st === 'quiet' && aw.cfg.quiet));
+    if (st !== p.wst || (st === 'ask' && q !== p.wq)) {
+      const was = p.wst;
+      p.wst = st; p.wq = q; p.wAt = now;
+      if (wants && !watched && was !== st) {
+        alertWaiting(p);
+        aw.journalAdd(key!, st!, screenTail(p, 15), j => { void invoke('store_write', { name: 'waits.json', text: j }).catch(() => {}); });
+      }
+    } else if (wants && !watched && aw.cfg.remindMin > 0 && now - (p.wRemind ?? p.wAt ?? now) >= aw.cfg.remindMin * 60_000) {
+      alertWaiting(p);
+    }
+    if (wants && !watched) waiting++;
+    if (watched) p.wRemind = now;
+  }
+  const sig = tabs.map(tb => { const w = tabWait(tb); return w ? w.st[0] : '-'; }).join('');
+  if (sig !== waitSig) { waitSig = sig; renderTabs(); }
+  if (waiting !== shownCount) {
+    shownCount = waiting;
+    void getCurrentWindow().setTitle(aw.cfg.title && waiting ? `(${waiting}) ${WIN_TITLE}` : WIN_TITLE).catch(() => {});
+  }
+}, 1000);
 // ---------- boot indicator: shows that a shell / agent is still starting, and warns when it takes too long ----------
 const BOOT_WARN_MS = 20_000, BOOT_CAP_MS = 120_000, BOOT_AGENT_BYTES = 400;
 function startBoot(p: Pane, kind: 'shell' | 'agent') {
@@ -431,7 +515,7 @@ window.setInterval(() => {
   }
 }, 500);
 function resumeCommand(a: AgentRec, picker: boolean): string {
-  const def = AGENTS.find(x => x.key === a.key);
+  const def = agentDefs().find(x => x.key === a.key);
   return def ? def.resume(a.cmd, picker) : a.cmd;
 }
 async function runResume(p: Pane) {
@@ -505,7 +589,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     lineHeight: ui.lineHeight,
     cursorStyle: ui.cursorStyle,
     cursorBlink: ui.cursorBlink,
-    scrollback: 10000,
+    scrollback: ui.scrollback,
     allowProposedApi: true,
     // the shell sits behind ConPTY, which repaints/reflows on its own: tell xterm so it does not fight it
     windowsPty: { backend: 'conpty', buildNumber: 22631 },
@@ -516,7 +600,11 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   // default (Unicode 6) widths count emoji such as the star as 1 cell while the TUI counts 2: the rest of the line shifts and doubles letters
   term.loadAddon(new Unicode11Addon());
   term.unicode.activeVersion = '11';
-  const pane: Pane = { id, term, fit, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0 };
+  const search = new SearchAddon();
+  term.loadAddon(search);
+  // Ctrl+click opens a link (a plain click is for selecting text); only web addresses
+  term.loadAddon(new WebLinksAddon((ev, uri) => { if ((ev.ctrlKey || ev.metaKey) && /^https?:\/\//i.test(uri)) void invoke('open_default', { path: uri }).catch(() => {}); }));
+  const pane: Pane = { id, term, fit, search, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0 };
   if (opts.agent?.pool) { pane.envKeys = opts.agent.env; pane.pool = opts.agent.pool; pane.poolTag = opts.agent.tag; showPoolBadge(pane); }
   panes.set(id, pane);
 
@@ -574,6 +662,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     });
   }
   term.onData(d => {
+    if (pane.spawnErr) { if (d === '\r') { pane.spawnErr = false; void spawnPane(pane); } return; }
     if (d === '\r') noteCommand(pane);
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
@@ -646,10 +735,18 @@ async function spawnPane(pane: Pane) {
     pane.restore = undefined;
   }
   startBoot(pane, 'shell');
-  await invoke('pty_spawn', {
-    id: pane.id, cwd: pane.cwd || null,
-    cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5), envKeys: pane.envKeys,
-  });
+  try {
+    await invoke('pty_spawn', {
+      id: pane.id, cwd: pane.cwd || null,
+      cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5), envKeys: pane.envKeys,
+    });
+  } catch (e) {
+    // an empty dead pane told nothing: show the reason (no pwsh, a key missing from the store, ...) and let Enter try again
+    endBoot(pane);
+    pane.spawned = false; pane.spawnErr = true;
+    pane.term.write('\r\n\x1b[31m' + t('Не удалось запустить оболочку') + ': ' + tErr(e) + '\x1b[0m\r\n\x1b[2m' + t('Enter — повторить попытку') + '\x1b[0m\r\n');
+    return;
+  }
   if (pane.pendingResume) void runResume(pane);
 }
 
@@ -779,12 +876,16 @@ function refreshBranch(cwd: string) {
   }).catch(() => { /* ignore */ });
 }
 
+let renameIdx = -1;
+let lastTabClick = { i: -1, at: 0 };
+function startRename(i: number) { if (!tabs[i]) return; renameIdx = i; renderTabs(); }
 function renderTabs() {
+  if (renameIdx >= 0 && $tabs.querySelector('input.trename')) return; // do not tear the input down while it is being typed in
   $tabs.replaceChildren();
   const q = $tabq.value.trim().toLowerCase();
   tabs.forEach((tb, i) => {
     const cwd = panes.get(tb.active)?.cwd ?? '';
-    const name = basename(cwd) || 'shell';
+    const name = tb.name || basename(cwd) || 'shell';
     if (q && !(name + ' ' + cwd).toLowerCase().includes(q)) return;
     if (cwd && !branchCache.has(cwd)) { branchCache.set(cwd, ''); refreshBranch(cwd); }
     const branch = branchCache.get(cwd);
@@ -797,7 +898,19 @@ function renderTabs() {
     el.title = (ag ? ag + ' · ' : '') + name;
     const t1 = document.createElement('div'); t1.className = 't1';
     if (ag) { const b = document.createElement('span'); b.className = 'abadge'; b.dataset.a = ag; b.textContent = AGENT_GLYPH[ag] ?? ag[0].toUpperCase(); b.title = ag; t1.append(b); } else t1.innerHTML = ic('terminal', 14);
-    const t1s = document.createElement('span'); t1s.textContent = name; t1.append(t1s);
+    const ws = tabWait(tb);
+    if (ws) { const d = document.createElement('span'); d.className = 'wdot ' + ws.st; d.title = ws.st === 'ask' ? t('Ждёт ответа') + (ws.q ? ': ' + ws.q : '') : ws.st === 'quiet' ? t('Молчит, возможно ждёт') : t('Идёт вывод'); t1.append(d); }
+    if (i === renameIdx) {
+      const inp = document.createElement('input'); inp.className = 'trename field'; inp.value = tb.name ?? name; inp.maxLength = 60; inp.spellcheck = false;
+      inp.placeholder = basename(cwd) || 'shell';
+      let done = false;
+      const fin = (ok: boolean) => { if (done) return; done = true; renameIdx = -1; if (ok) { tb.name = cleanName(inp.value); save(); } renderTabs(); };
+      inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') fin(true); else if (ev.key === 'Escape') fin(false); };
+      inp.onblur = () => fin(true);
+      inp.onclick = ev => ev.stopPropagation(); inp.onmousedown = ev => ev.stopPropagation();
+      t1.append(inp);
+      window.setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    } else { const t1s = document.createElement('span'); t1s.textContent = name; t1.append(t1s); }
     const t2 = document.createElement('div'); t2.className = 't2';
     t2.textContent = branch ? branch : cwd;
     t2.title = cwd;
@@ -806,7 +919,13 @@ function renderTabs() {
     x.className = 'x'; x.title = t('Закрыть вкладку (Ctrl+W)'); x.innerHTML = ic('x', 12);
     x.onclick = ev => { ev.stopPropagation(); void askCloseTab(tabs[i]); };
     el.append(info, x);
-    el.onclick = () => { if (Date.now() < tabDragEnd) return; switchTab(i); };
+    el.onclick = () => {
+      if (Date.now() < tabDragEnd) return;
+      // two clicks on the same tab within 400 ms = rename (the row is rebuilt on the first click, so a native dblclick never arrives)
+      if (lastTabClick.i === i && Date.now() - lastTabClick.at < 400) { lastTabClick = { i: -1, at: 0 }; startRename(i); return; }
+      lastTabClick = { i, at: Date.now() };
+      switchTab(i);
+    };
     el.onauxclick = ev => { if (ev.button === 1) void askCloseTab(tabs[i]); };
     el.onmousedown = ev => { if (ev.button === 0 && !(ev.target as HTMLElement).closest('.x')) startTabDrag(ev, el, i); };
     $tabs.appendChild(el);
@@ -974,7 +1093,7 @@ async function launchPooled(o: { cwd?: string; command: string; env: EnvKey[]; l
   const p = panes.get(id)!;
   p.envKeys = o.env; p.pool = o.label; p.poolTag = o.tag; showPoolBadge(p);
   const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
-  const def = AGENTS.find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
+  const def = agentDefs().find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
   if (def) p.agent = { key: def.key, cmd, cwd, env: o.env, pool: o.label, tag: o.tag };
   p.pendingResume = cmd; // typed once the shell prompt is up
   tabs.push({ root: { t: 'leaf', id }, active: id });
@@ -997,7 +1116,7 @@ async function relaunchPooled(o: { cwd?: string; command: string; env: EnvKey[];
   p.lastData = 0;
   await invoke('pty_spawn', { id: p.id, cwd: o.cwd || p.cwd || null, cols: Math.max(p.term.cols, 20), rows: Math.max(p.term.rows, 5), envKeys: p.envKeys });
   const toks = cmd.replace(/^&\s*/, '').split(/\s+/);
-  const def = AGENTS.find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
+  const def = agentDefs().find(a => ['npx', 'pnpx'].includes(exeName(toks[0])) ? toks.some(x => a.bins.includes(exeName(x))) : a.bins.includes(exeName(toks[0])));
   if (def) p.agent = { key: def.key, cmd, cwd: o.cwd || p.cwd || '', env: o.env, pool: o.label, tag: o.tag };
   p.pendingResume = cmd;
   void runResume(p);
@@ -1282,6 +1401,36 @@ window.addEventListener('keydown', e => {
   if (favForm) { favForm = null; histRender(); $histq.focus(); } else histClose();
 }, true);
 
+// ---------- search in the output of a pane (Ctrl+Shift+F) ----------
+function openPaneSearch(id: number) {
+  const p = panes.get(id);
+  if (!p) return;
+  const have = p.el.querySelector<HTMLElement>('.psearch');
+  if (have) { const i = have.querySelector('input')!; i.focus(); i.select(); return; }
+  const bar = document.createElement('div'); bar.className = 'psearch';
+  const inp = document.createElement('input'); inp.className = 'field'; inp.placeholder = t('Найти в выводе…'); inp.spellcheck = false;
+  const cnt = document.createElement('span'); cnt.className = 'cnt';
+  const mk = (txt: string, title: string, run: () => void) => { const b = document.createElement('button'); b.textContent = txt; b.title = title; b.onmousedown = ev => ev.preventDefault(); b.onclick = run; return b; };
+  const dec = { decorations: { matchBackground: '#5a4a00', matchOverviewRuler: '#d29922', activeMatchBackground: '#a37800', activeMatchColorOverviewRuler: '#f0b429' } };
+  const next = () => { if (inp.value) p.search.findNext(inp.value, dec); };
+  const prev = () => { if (inp.value) p.search.findPrevious(inp.value, dec); };
+  const close = () => { p.search.clearDecorations(); sub.dispose(); bar.remove(); p.term.focus(); };
+  const sub = p.search.onDidChangeResults(r => { cnt.textContent = !inp.value ? '' : r.resultCount ? `${r.resultIndex + 1}/${r.resultCount}` : t('нет'); });
+  inp.oninput = () => { if (inp.value) p.search.findNext(inp.value, { ...dec, incremental: true }); else { p.search.clearDecorations(); cnt.textContent = ''; } };
+  inp.onkeydown = ev => {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') { ev.preventDefault(); if (ev.shiftKey) prev(); else next(); }
+    else if (ev.key === 'Escape') { ev.preventDefault(); close(); }
+  };
+  bar.onmousedown = ev => ev.stopPropagation();
+  bar.append(inp, cnt, mk('↑', t('Предыдущее (Shift+Enter)'), prev), mk('↓', t('Следующее (Enter)'), next), mk('×', t('Закрыть (Esc)'), close));
+  p.el.appendChild(bar);
+  const sel = p.term.getSelection();
+  if (sel && !sel.includes('\n') && sel.length < 80) inp.value = sel;
+  inp.focus(); inp.select();
+  if (inp.value) next();
+}
+
 // ---------- global shortcuts ----------
 window.addEventListener('keydown', e => {
   if (!$hist.hidden) return; // overlay handles its own keys
@@ -1304,6 +1453,7 @@ window.addEventListener('keydown', e => {
   else if (c && !a && e.code === 'Tab') { stop(); switchTab((activeTab + (s ? -1 : 1) + tabs.length) % tabs.length); }
   else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(Number(e.code.slice(5)) - 1); }
   else if (c && s && !a && e.code === 'End') { stop(); if (tab) { const t = panes.get(tab.active)?.term; t?.scrollToBottom(); t?.focus(); } }
+  else if (c && s && !a && e.code === 'KeyF') { stop(); if (tab) openPaneSearch(tab.active); }
   else if (c && s && e.code === 'KeyD') { stop(); void splitActive('row'); }
   else if (c && s && e.code === 'KeyE') { stop(); void splitActive('col'); }
   else if (a && !c && (e.code === 'ArrowLeft' || e.code === 'ArrowUp')) { stop(); moveFocus(-1); }
@@ -1510,10 +1660,10 @@ void Promise.all([document.fonts.load('13px "JetBrains Mono Variable"'), documen
 const KEYS: { sec: string; rows: [string, string][] }[] = [
   { sec: t('Вкладки и панели'), rows: [
     [t('Новая вкладка'), 'Ctrl+T'], [t('Закрыть панель / вкладку'), 'Ctrl+W'],
-    [t('Следующая / предыдущая вкладка'), 'Ctrl+Tab | Ctrl+Shift+Tab'], [t('Вкладка по номеру'), 'Ctrl+1 … 9'],
+    [t('Следующая / предыдущая вкладка'), 'Ctrl+Tab | Ctrl+Shift+Tab'], [t('Переименовать вкладку'), t('два клика по вкладке')], [t('Вкладка по номеру'), 'Ctrl+1 … 9'],
     [t('Разделить вправо / вниз'), 'Ctrl+Shift+D | Ctrl+Shift+E'], [t('Перейти между панелями'), 'Alt+← → ↑ ↓'] ] },
   { sec: t('Терминал и чат'), rows: [
-    [t('Перенос строки в чате (не отправлять)'), 'Shift+Enter'], [t('Прыжок в конец чата'), 'Ctrl+Shift+End'],
+    [t('Перенос строки в чате (не отправлять)'), 'Shift+Enter'], [t('Прыжок в конец чата'), 'Ctrl+Shift+End'], [t('Поиск в выводе панели'), 'Ctrl+Shift+F'], [t('Открыть ссылку в выводе'), 'Ctrl + клик'],
     [t('Копировать (при выделении)'), 'Ctrl+C'], [t('Копировать всегда'), 'Ctrl+Shift+C'], [t('Вставить'), 'Ctrl+V | Shift+Insert'],
     [t('Размер шрифта: больше / меньше / сброс'), 'Ctrl+= | Ctrl+- | Ctrl+0'] ] },
   { sec: t('Панели и поиск'), rows: [
@@ -1555,17 +1705,19 @@ document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden
 document.getElementById('setClose')!.onclick = () => openSettings(false);
 $settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && !$settings.hidden && document.activeElement === $setQ && $setQ.value) { e.preventDefault(); e.stopPropagation(); $setQ.value = ''; applySetSearch(); return; } if (e.key === 'Escape' && !$settings.hidden) { e.preventDefault(); e.stopPropagation(); openSettings(false); } }, true);
-const PANE_IDS = ['appearance', 'decor', 'term', 'tabs', 'stt', 'system'];
+const PANE_IDS = ['appearance', 'decor', 'term', 'tabs', 'agents', 'stt', 'system'];
 const $setQ = document.getElementById('setQ') as HTMLInputElement;
 let setTab = 'appearance';
 const paneOf = (id: string) => document.getElementById('pane-' + id)!;
 const paneItems = (pane: HTMLElement) => Array.from(((pane.querySelector('[data-items]') as HTMLElement | null) ?? pane).children).filter(c => !c.classList.contains('sechd')) as HTMLElement[];
+function mountAgents() { aw.mountAgentSettings(document.getElementById('tab-agents')!, AGENTS.map(a => a.key), () => renderTabs()); }
 function sttMounted() { const h = document.getElementById('tab-stt')!; if (!h.childElementCount) mountSttSettings(h); }
 function showSetTab(id: string) {
   setTab = id;
   $settings.querySelectorAll<HTMLElement>('.mtab').forEach(x => x.classList.toggle('on', x.dataset.tab === id));
   for (const p of PANE_IDS) paneOf(p).hidden = p !== id;
   if (id === 'stt') mountSttSettings(document.getElementById('tab-stt')!);
+  if (id === 'agents') mountAgents();
   if (id === 'decor') fillDecorBox();
 }
 /** The search box: filters the items of every section by their text; without a query it is the normal tabbed view again. */
@@ -1575,7 +1727,7 @@ function applySetSearch() {
   for (const p of PANE_IDS) for (const it of paneItems(paneOf(p))) it.style.display = '';
   document.getElementById('setNone')!.hidden = true;
   if (!q) { showSetTab(setTab); return; }
-  sttMounted(); fillDecorBox();
+  sttMounted(); fillDecorBox(); mountAgents();
   let any = false;
   for (const p of PANE_IDS) {
     const pane = paneOf(p); let hit = false;
@@ -1593,6 +1745,7 @@ $settings.querySelectorAll<HTMLElement>('.mtab').forEach(tb => { tb.onclick = ()
 const $lhSel = document.getElementById('lhSel') as HTMLSelectElement;
 const $blinkOn = document.getElementById('blinkOn') as HTMLInputElement;
 const $glOn = document.getElementById('glOn') as HTMLInputElement;
+const $scrollSel = document.getElementById('scrollSel') as HTMLSelectElement;
 const $csOn = document.getElementById('csOn') as HTMLInputElement;
 const $resumeSel = document.getElementById('resumeSel') as HTMLSelectElement;
 const $langSel = document.getElementById('langSel') as HTMLSelectElement;
@@ -1604,7 +1757,7 @@ $langSel.onchange = () => {
 };
 function syncLookUi() {
   { const fs = document.getElementById('fontSel') as HTMLSelectElement | null; if (fs) fs.value = ui.fontFamily; }
-  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink; $glOn.checked = ui.webgl; $csOn.checked = ui.copyOnSelect; $resumeSel.value = ui.resumeMode;
+  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink; $glOn.checked = ui.webgl; $scrollSel.value = String(ui.scrollback); $csOn.checked = ui.copyOnSelect; $resumeSel.value = ui.resumeMode;
   document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.cursorStyle));
   document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.density));
   $fsVal.textContent = String(ui.fontSize);
@@ -1654,6 +1807,7 @@ $uiFontSel.onchange = () => { ui.uiFont = $uiFontSel.value; applyUiFont(); saveU
 $lhSel.onchange = () => { ui.lineHeight = Number($lhSel.value) || 1.2; applyLook(); };
 $blinkOn.onchange = () => { ui.cursorBlink = $blinkOn.checked; applyLook(); };
 $glOn.onchange = () => { ui.webgl = $glOn.checked; applyLook(); };
+$scrollSel.onchange = () => { ui.scrollback = Number($scrollSel.value) || 10000; saveUi(); for (const p of panes.values()) p.term.options.scrollback = ui.scrollback; };
 $csOn.onchange = () => { ui.copyOnSelect = $csOn.checked; saveUi(); };
 $resumeSel.onchange = () => { ui.resumeMode = $resumeSel.value as typeof ui.resumeMode; saveUi(); };
 document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.onclick = () => { ui.cursorStyle = b.dataset.v as typeof ui.cursorStyle; applyLook(); }; });
@@ -2212,7 +2366,7 @@ $xtFile.onchange = async () => {
     for (const tb of j.state!.tabs) {
       const ids: number[] = [];
       const root = await restoreNode(tb.root, ids);
-      const nt = { root, active: ids[Math.min(tb.active, ids.length - 1)] ?? ids[0] };
+      const nt: Tab = { root, active: ids[Math.min(tb.active, ids.length - 1)] ?? ids[0], name: cleanName(tb.name) };
       tabs.push(nt); added.push(nt);
     }
     render(true); save();
@@ -2230,7 +2384,7 @@ if (ui.tools) selectTool(ui.tool);
     for (const t of st.tabs) {
       const ids: number[] = [];
       const root = await restoreNode(t.root, ids);
-      tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0] });
+      tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0], name: cleanName(t.name) });
     }
     activeTab = Math.min(st.activeTab, tabs.length - 1);
     render();

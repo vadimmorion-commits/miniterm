@@ -113,4 +113,7 @@ export const D: Dict = {
   'Язык интерфейса': { uk: 'Мова інтерфейсу', en: 'Interface language' },
   'Русский / Українська / English — по умолчанию язык Windows': { uk: 'Русский / Українська / English — за замовчуванням мова Windows', en: 'Русский / Українська / English — defaults to the Windows language' },
   'Язык изменится после перезапуска MiniTerm.': { uk: 'Мову буде змінено після перезапуску MiniTerm.', en: 'The language will change after MiniTerm is restarted.' },
+  'Агенты': { uk: 'Агенти', en: 'Agents' },
+  'История терминала (строк на панель)': { uk: 'Історія термінала (рядків на панель)', en: 'Terminal history (lines per pane)' },
+  'Больше строк — больше памяти при многих панелях. Применяется сразу.': { uk: 'Більше рядків — більше пам’яті при багатьох панелях. Застосовується одразу.', en: 'More lines use more memory with many panes. Applied at once.' },
 };

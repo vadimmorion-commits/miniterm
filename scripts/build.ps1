@@ -9,7 +9,7 @@ $out    = 'C:\Work\miniterm-builds'
 $ver    = (Get-Content (Join-Path $repo 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
 
 # privacy: no user name / local paths inside the exe
-$env:RUSTFLAGS = '--remap-path-prefix=C:\Users\vadym.zub=C:\home --remap-path-prefix=C:\Work=C:\src'
+$env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=C:\home --remap-path-prefix=C:\Work=C:\src"
 $env:CARGO_TARGET_DIR = $target
 
 # a build must not squeeze the rest of the machine out of memory (the window and the browser start paging and everything lags):

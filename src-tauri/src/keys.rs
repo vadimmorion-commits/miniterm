@@ -249,18 +249,34 @@ struct Pack {
     meta: String,
 }
 
+#[derive(serde::Serialize)]
+pub struct ExportDone {
+    pub n: usize,
+    pub path: String,
+}
+
 /// Writes the chosen keys plus the page's settings into an encrypted file; returns how many keys went in.
 #[tauri::command]
-pub async fn keys_export(ids: Vec<String>, password: String, path: String, meta: String) -> Result<usize, String> {
+pub async fn keys_export(ids: Vec<String>, password: String, path: String, meta: String) -> Result<ExportDone, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // "Copy as path" in Explorer brings the quotes along
+        let path = path.trim().trim_matches('"').trim().to_string();
         if password.chars().count() < 8 {
             return Err("пароль короче 8 символов".to_string());
         }
         if !path.to_lowercase().ends_with(".mtkeys") {
             return Err("имя файла должно заканчиваться на .mtkeys".into());
         }
-        if std::path::Path::new(&path).exists() {
-            return Err("такой файл уже есть, выберите другое имя".into());
+        // never overwrite: "name.mtkeys" taken -> "name (2).mtkeys", ...
+        let base = path.trim_end_matches(|c: char| c != '.').trim_end_matches('.').to_string();
+        let mut path = path.clone();
+        let mut n = 1;
+        while std::path::Path::new(&path).exists() {
+            n += 1;
+            if n > 999 {
+                return Err("не удалось подобрать свободное имя файла".into());
+            }
+            path = format!("{base} ({n}).mtkeys");
         }
         let mut keys = Vec::new();
         for id in ids {
@@ -271,8 +287,13 @@ pub async fn keys_export(ids: Vec<String>, password: String, path: String, meta:
         }
         let n = keys.len();
         let json = serde_json::to_vec(&Pack { keys, meta }).map_err(|e| e.to_string())?;
-        std::fs::write(&path, seal(&json, &password)?).map_err(|e| format!("не удалось записать файл: {e}"))?;
-        Ok(n)
+        {
+            use std::io::Write;
+            // create_new: fails instead of overwriting if the name was taken in the meantime
+            let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| format!("не удалось записать файл: {e}"))?;
+            f.write_all(&seal(&json, &password)?).map_err(|e| format!("не удалось записать файл: {e}"))?;
+        }
+        Ok(ExportDone { n, path })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -291,6 +312,7 @@ pub struct Unpacked {
 #[tauri::command]
 pub async fn keys_import(password: String, path: String) -> Result<Unpacked, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let path = path.trim().trim_matches('"').trim().to_string();
         let md = std::fs::metadata(&path).map_err(|e| format!("не удалось открыть файл: {e}"))?;
         if !md.is_file() || md.len() > 10_000_000 {
             return Err("это не файл или он слишком большой".to_string());
@@ -316,6 +338,18 @@ pub async fn keys_import(password: String, path: String) -> Result<Unpacked, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn urls() {
+        assert!(url_ok("https://api.example.com/v1/models"));
+        assert!(url_ok("http://localhost:11434/api"));
+        assert!(url_ok("http://127.0.0.1/x"));
+        assert!(!url_ok("http://localhost.evil.com/x"));
+        assert!(!url_ok("http://127.0.0.1.evil.com/x"));
+        assert!(!url_ok("http://example.com/x"));
+        assert!(!url_ok("https://good.com@evil.com/x"));
+        assert!(!url_ok("https:///x"));
+        assert!(!url_ok("ftp://x"));
+    }
     #[test]
     fn roundtrip_and_wrong_password() {
         let f = seal(b"{\"keys\":[]}", "correct horse").unwrap();
@@ -354,8 +388,19 @@ pub struct ProbeRes {
     pub error: Option<String>,
 }
 
+/// The address must be https://host, or plain http only for the local machine. The host is compared exactly: a prefix check let
+/// `http://localhost.evil.com` through, and `user@host` tricks are refused.
 fn url_ok(u: &str) -> bool {
-    u.starts_with("https://") || u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1")
+    let (https, rest) = if let Some(r) = u.strip_prefix("https://") { (true, r) } else if let Some(r) = u.strip_prefix("http://") { (false, r) } else { return false };
+    let auth = rest.split(|c| c == '/' || c == '?' || c == '#').next().unwrap_or("");
+    if auth.is_empty() || auth.contains('@') || auth.contains('\\') || auth.chars().any(|c| c.is_whitespace()) {
+        return false;
+    }
+    let host = if auth.starts_with('[') { auth.split(']').next().unwrap_or("").trim_start_matches('[') } else { auth.split(':').next().unwrap_or("") };
+    if host.is_empty() {
+        return false;
+    }
+    https || host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
 }
 
 fn probe(req: ProbeReq) -> Result<ProbeRes, String> {
@@ -380,7 +425,7 @@ fn probe(req: ProbeReq) -> Result<ProbeRes, String> {
         for (n, v) in req.extra.iter().flatten() {
             b = b.header(n.as_str(), v.as_str());
         }
-        b.config().http_status_as_error(false).timeout_global(timeout).build().send(req.body.clone().unwrap_or_else(|| "{}".into()))
+        b.config().http_status_as_error(false).max_redirects(0).timeout_global(timeout).build().send(req.body.clone().unwrap_or_else(|| "{}".into()))
     } else {
         let mut b = ureq::get(&req.url).header("User-Agent", "Mozilla/5.0 (MiniTerm)");
         if let (Some(k), Some(h)) = (&key, req.header.as_deref().filter(|s| !s.is_empty())) {
@@ -389,7 +434,7 @@ fn probe(req: ProbeReq) -> Result<ProbeRes, String> {
         for (n, v) in req.extra.iter().flatten() {
             b = b.header(n.as_str(), v.as_str());
         }
-        b.config().http_status_as_error(false).timeout_global(timeout).build().call()
+        b.config().http_status_as_error(false).max_redirects(0).timeout_global(timeout).build().call()
     };
     let redact = |s: String| -> String {
         match &key {

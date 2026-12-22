@@ -1079,7 +1079,30 @@ fn store_read(app: AppHandle, name: String) -> Result<String, String> {
     if !p.exists() {
         return Ok(String::new());
     }
-    std::fs::read_to_string(p).map_err(|e| e.to_string())
+    // an empty file is what an interrupted write used to leave: fall back to the previous version kept by write_atomic
+    match std::fs::read_to_string(&p) {
+        Ok(t) if t.trim().is_empty() => {
+            let bak = p.with_extension("bak");
+            Ok(std::fs::read_to_string(bak).unwrap_or(t))
+        }
+        r => r.map_err(|e| e.to_string()),
+    }
+}
+
+/// Writes next to the target and renames over it (rename replaces on Windows), so a crash or power loss never leaves a half-written
+/// file; the previous version stays as `<name>.bak`.
+fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = p.with_extension("tmp");
+    {
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        f.sync_all().map_err(|e| e.to_string())?;
+    }
+    if p.exists() {
+        let _ = std::fs::copy(p, p.with_extension("bak"));
+    }
+    std::fs::rename(&tmp, p).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1090,7 +1113,7 @@ async fn store_write(app: AppHandle, name: String, text: String) -> Result<(), S
         let _t = track("store_write");
         let p = store_path(&app, &name)?;
         let _g = STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        std::fs::write(p, text).map_err(|e| e.to_string())
+        write_atomic(&p, &text)
     })
     .await
     .map_err(|e| e.to_string())?

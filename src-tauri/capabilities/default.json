@@ -16,6 +16,8 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-destroy",
-    "core:window:allow-start-dragging"
+    "core:window:allow-start-dragging",
+    "core:window:allow-request-user-attention",
+    "core:window:allow-set-title"
   ]
 }

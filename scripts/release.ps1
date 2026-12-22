@@ -8,7 +8,8 @@ param([string]$Notes = '', [string]$Bump = '')
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $conf = Join-Path $root 'src-tauri\tauri.conf.json'
-$exe  = Join-Path $root 'src-tauri\target\release\miniterm.exe'
+# the one build folder used by scripts\build.ps1 (never src-tauri\target: it may hold an old or foreign build)
+$exe  = 'C:\Work\miniterm-target\release\miniterm.exe'
 $repo = 'vadimmorion-commits/miniterm'
 $ver  = (Get-Content $conf -Raw | ConvertFrom-Json).version
 $tag  = "v$ver"
@@ -43,9 +44,17 @@ try {
     return
   }
 
-  if (-not (Test-Path $exe)) { throw "Build first: npx tauri build --no-bundle" }
+  if (-not (Test-Path $exe)) { throw "Build first: scripts\build.ps1" }
+  # the exe must be the build of THIS version (a stale exe would be published under a new tag)
+  $fv = (Get-Item $exe).VersionInfo.FileVersion
+  if ($fv -and -not $fv.StartsWith($ver)) { throw "The exe is version $fv but the release is $ver: rebuild with scripts\build.ps1" }
+  # the tag must point at the commit that is pushed, not at whatever the remote head is
+  $sha = (git -C $root rev-parse HEAD).Trim()
+  git -C $root fetch origin main --quiet 2>$null
+  git -C $root merge-base --is-ancestor $sha origin/main 2>$null
+  if ($LASTEXITCODE -ne 0) { throw "HEAD $sha is not pushed to origin/main yet: push first" }
   if (-not $Notes) { $Notes = "MiniTerm $tag" }
-  gh release create $tag $exe --repo $repo --title "MiniTerm $tag" --notes $Notes
+  gh release create $tag $exe --repo $repo --target $sha --title "MiniTerm $tag" --notes $Notes
   Write-Host "Released $tag"
 } finally {
   if ($prev -and $prev -ne 'vadimmorion-commits') { gh auth switch --user $prev | Out-Null }

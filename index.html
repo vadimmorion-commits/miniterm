@@ -103,6 +103,7 @@
           <button class="mtab" data-tab="term">Терминал</button>
           <div class="sgsep"></div>
           <button class="mtab" data-tab="tabs">Вкладки и панели</button>
+          <button class="mtab" data-tab="agents">Агенты</button>
           <button class="mtab" data-tab="stt">Диктовка</button>
           <button class="mtab" data-tab="system">Система</button>
         </nav>
@@ -139,6 +140,7 @@
             </div>
           </div>
         </div>
+        <label><span class="lbl2">История терминала (строк на панель)</span><select id="scrollSel" class="field"><option value="2000">2 000</option><option value="5000">5 000</option><option value="10000">10 000</option><option value="20000">20 000</option><option value="50000">50 000</option></select><span class="dimtxt">Больше строк — больше памяти при многих панелях. Применяется сразу.</span></label>
         <label class="icb" title="Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите"><input type="checkbox" id="glOn"><span>Ускоренная отрисовка (WebGL)</span></label>
         <label class="icb" title="Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется)."><input type="checkbox" id="csOn"><span>Копировать при выделении</span></label>
           </div>
@@ -154,6 +156,10 @@
           </div>
         </div>
         <div class="row2"><span class="dimtxt">Вернуть вкладки и панели по умолчанию</span><button class="btn" id="resetLayout">Сбросить раскладку</button></div>
+          </div>
+          <div class="mbody" id="pane-agents" hidden>
+            <div class="sechd">Агенты</div>
+            <div id="tab-agents" class="sgrp" data-items></div>
           </div>
           <div class="mbody" id="pane-stt" hidden>
             <div class="sechd">Диктовка</div>
