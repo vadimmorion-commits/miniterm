@@ -1,6 +1,6 @@
 [package]
 name = "miniterm"
-version = "0.7.38"
+version = "0.7.39"
 edition = "2021"
 
 [build-dependencies]
@@ -29,5 +29,5 @@ windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse",
 opt-level = "s"
 lto = true
 codegen-units = 1
-panic = "abort"
+panic = "unwind"
 strip = true
