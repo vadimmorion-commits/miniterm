@@ -62,18 +62,30 @@ fn ulog(msg: &str) {
     }
 }
 
+/// hang.log lines go through a channel to one writer thread: the callers (the page's js_beat, every tracked command) never wait for the disk.
 fn hlog(msg: &str) {
-    use std::io::Write;
+    static TX: std::sync::OnceLock<std::sync::mpsc::Sender<String>> = std::sync::OnceLock::new();
     let Some(p) = HANG_LOG.get() else { return };
-    if std::fs::metadata(p).map(|m| m.len() > 2_000_000).unwrap_or(false) {
-        let _ = std::fs::rename(p, p.with_file_name("hang.old.log"));
-    }
     let ms = epoch_ms();
     let s = ms / 1000 % 86400;
     let line = format!("{:02}:{:02}:{:02}.{:03} UTC {}\n", s / 3600, s / 60 % 60, s % 60, ms % 1000, msg);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = f.write_all(line.as_bytes());
-    }
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let p = p.clone();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            for line in rx {
+                if std::fs::metadata(&p).map(|m| m.len() > 2_000_000).unwrap_or(false) {
+                    let _ = std::fs::rename(&p, p.with_file_name("hang.old.log"));
+                }
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+                    let _ = f.write_all(line.as_bytes());
+                }
+            }
+        });
+        tx
+    });
+    let _ = tx.send(line);
 }
 
 /// Marks a command as running; logs it if it took long. Dropped at the end of the command.
@@ -1094,12 +1106,16 @@ fn store_read(app: AppHandle, name: String) -> Result<String, String> {
 fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     let tmp = p.with_extension("tmp");
+    // screens.json is a cosmetic, frequently rewritten snapshot: rename alone keeps it whole, no fsync and no .bak copy of 300+ KB each minute
+    let light = p.file_name().map(|n| n == "screens.json").unwrap_or(false);
     {
         let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
         f.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
-        f.sync_all().map_err(|e| e.to_string())?;
+        if !light {
+            f.sync_all().map_err(|e| e.to_string())?;
+        }
     }
-    if p.exists() {
+    if !light && p.exists() {
         let _ = std::fs::copy(p, p.with_extension("bak"));
     }
     std::fs::rename(&tmp, p).map_err(|e| e.to_string())

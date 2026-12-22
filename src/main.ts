@@ -88,9 +88,11 @@ import { initStt, mountSttSettings } from './stt';
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
 const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
-  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, scrollback: 10000, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
+// the debug log writes on every cursor move: it is switched off by itself after a day so it does not stay on for months
+if (ui.debug && (!ui.debugAt || Date.now() - ui.debugAt > 24 * 3600_000)) { ui.debug = false; ui.debugAt = 0; try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
 if (!/^#[0-9a-f]{6}$/i.test(ui.bgColor)) ui.bgColor = '';
 ui.gamma = Math.max(-50, Math.min(50, Number(ui.gamma) || 0));
 ui.fontFamily = ui.fontFamily.replace(/'JetBrains Mono'(?! Variable)/, "'JetBrains Mono Variable'");
@@ -143,6 +145,8 @@ type Pane = {
   /** The shell could not be started: the pane says why and Enter tries again. */
   spawnErr?: boolean;
   /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
+  /** Screen text cached for saveScreens: a pane whose output has not changed is not read again (scrData = lastData at that read). */
+  scrData?: number; scrText?: string;
   wst?: 'busy' | 'quiet' | 'ask'; wq?: string; wAt?: number; wRemind?: number;
 };
 
@@ -275,6 +279,21 @@ try {
     for (const e of list.getEntries()) if (e.duration > 150) void invoke('js_beat', { note: `long task ${Math.round(e.duration)} ms` }).catch(() => {});
   }).observe({ entryTypes: ['longtask'] });
 } catch { /* not supported */ }
+// long animation frames name the script that held the page (a plain long task does not): the evidence for tuning
+try {
+  new PerformanceObserver(list => {
+    for (const e of list.getEntries() as unknown as { duration: number; blockingDuration?: number; scripts?: { sourceFunctionName?: string; invoker?: string; sourceURL?: string; duration?: number }[] }[]) {
+      if (e.duration < 200) continue;
+      const sc = [...(e.scripts ?? [])].sort((a, b) => (b.duration ?? 0) - (a.duration ?? 0))[0];
+      void invoke('js_beat', { note: `slow frame ${Math.round(e.duration)} ms (blocking ${Math.round(e.blockingDuration ?? 0)})` + (sc ? ` script ${sc.invoker ?? ''} ${sc.sourceFunctionName ?? ''} ${(sc.sourceURL ?? '').split('/').pop()} ${Math.round(sc.duration ?? 0)} ms` : '') }).catch(() => {});
+    }
+  }).observe({ type: 'long-animation-frame', buffered: true } as PerformanceObserverInit);
+} catch { /* not supported */ }
+// start-up marks (ms since the page began loading), written once a few seconds after the start
+const bootMarks: string[] = [];
+const mark = (n: string) => { bootMarks.push(`${n}=${Math.round(performance.now())}`); };
+window.setTimeout(() => { void invoke('js_beat', { note: 'boot (ms from page start): ' + bootMarks.join(' ') }).catch(() => {}); }, 6000);
+let ptyEv = 0, ptyBytes = 0;   // terminal output events and characters since the last mem line
 window.addEventListener('error', e => { void invoke('js_beat', { note: `error: ${e.message}` }).catch(() => {}); });
 window.addEventListener('unhandledrejection', e => { void invoke('js_beat', { note: `rejection: ${String(e.reason).slice(0, 200)}` }).catch(() => {}); });
 
@@ -550,6 +569,7 @@ function plainScreen(term: Terminal): string {
   return out.join('\r\n');
 }
 
+let lastScreensJson = '';
 async function saveScreens() {
   const t0 = performance.now();
   try {
@@ -557,11 +577,19 @@ async function saveScreens() {
     for (const p of panes.values()) {
       if (!p.spawned) { if (savedScreens[p.sid]) out[p.sid] = savedScreens[p.sid]; continue; } // not opened yet: keep what we had
       // no terminal modes (mouse/focus reporting would stay on in the new session) and no alternate screen
-      let t = plainScreen(p.term);
-      if (t.length > 400_000) t = t.slice(t.length - 400_000);
+      let t: string;
+      if (p.scrText !== undefined && p.scrData === p.lastData) t = p.scrText;   // nothing was printed since the last read
+      else {
+        t = plainScreen(p.term);
+        if (t.length > 400_000) t = t.slice(t.length - 400_000);
+        p.scrText = t; p.scrData = p.lastData;
+      }
       if (t.trim()) out[p.sid] = t;
+      await new Promise<void>(r => window.setTimeout(r, 0));   // let the UI breathe between panes: no single long task
     }
     const json = JSON.stringify(out);
+    if (json === lastScreensJson) return;   // identical to what is on disk: no write at all
+    lastScreensJson = json;
     await invoke('store_write', { name: 'screens.json', text: json });
     void invoke('js_beat', { note: `saveScreens ${Object.keys(out).length} panes ${Math.round(json.length / 1024)} KB in ${Math.round(performance.now() - t0)} ms` }).catch(() => {});
   } catch { /* ignore */ }
@@ -666,7 +694,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     if (d === '\r') noteCommand(pane);
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
-    if (ui.debug && !/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(d)) dlog('input', { pane: id, data: d.length > 20 ? d.slice(0, 20) + '…' : d, len: d.length });
+    if (ui.debug && !/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(d)) dlog('input', { pane: id, data: /^[\x20-\x7e\u00a0-\uffff]+$/.test(d) ? '<text>' : d.slice(0, 20), len: d.length });   // typed text is never written to the log: only control sequences
   });
   if (ui.debug) {
     let curTimer = 0;
@@ -708,7 +736,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     return true;
   });
 
-  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); if (pane.boot) pane.boot.bytes += e.payload.length; term.write(e.payload); }));
+  pane.unlisten.push(await listen<string>(`pty-data-${id}`, e => { pane.lastData = Date.now(); ptyEv++; ptyBytes += e.payload.length; if (pane.boot) pane.boot.bytes += e.payload.length; term.write(e.payload); }));
   pane.unlisten.push(await listen(`pty-exit-${id}`, () => { void onShellExit(pane); }));
   return id;
 }
@@ -1143,7 +1171,8 @@ window.setInterval(() => {
   const m = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
   let gl = 0, lines = 0, spawned = 0;
   for (const p of panes.values()) { if (p.gl) gl++; if (p.spawned) spawned++; lines += p.term.buffer.normal.length; }
-  void invoke('js_beat', { note: `mem: js heap ${m ? Math.round(m.usedJSHeapSize / 1048576) : '?'} MB, panes ${panes.size} (running ${spawned}), webgl ${gl}, scrollback lines ${lines}` }).catch(() => {});
+  void invoke('js_beat', { note: `mem: js heap ${m ? Math.round(m.usedJSHeapSize / 1048576) : '?'} MB, panes ${panes.size} (running ${spawned}), webgl ${gl}, scrollback lines ${lines}, pty events ${ptyEv} (${Math.round(ptyBytes / 1024)} KB) in 30 s` }).catch(() => {});
+  ptyEv = 0; ptyBytes = 0;
 }, 30_000);
 
 // ---------- confirm dialog ----------
@@ -1551,12 +1580,17 @@ function toggleFiles() {
   if (ui.files) { syncExplorer(true); void explRender(); }
 }
 // PSReadLine colours of the theme: written to a file that every PowerShell tab re-reads at its next prompt
-function syncPsColors() { void invoke('ps_colors_write', { text: psReadLineScript(ui.theme, termBg(ui.theme)) }).catch(() => { /* best effort */ }); }
+let psColT = 0;
+// delayed: a colour slider fires dozens of events a second and each one used to write the file on the UI thread's request
+function syncPsColors() { window.clearTimeout(psColT); psColT = window.setTimeout(() => { void invoke('ps_colors_write', { text: psReadLineScript(ui.theme, termBg(ui.theme)) }).catch(() => { /* best effort */ }); }, 300); }
 syncPsColors();
 // Claude Code reads light/dark only when it starts: a running one keeps its colours until restarted
 let isLightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
 let modeFlipped = false;
 let bgMoreOpen = false; // the opposite-lightness background suggestions are folded until the user opens them
+/** Slider / colour picker: at most one full repaint per frame. */
+let themePend = 0;
+function applyThemeSoon() { if (themePend) return; themePend = requestAnimationFrame(() => { themePend = 0; applyThemeAll(); }); }
 function applyThemeAll() {
   applyUiGamma(); applyTermBg(); syncPsColors();
   const lightNow = psReadLineScript(ui.theme, termBg(ui.theme)).includes("'0;15'");
@@ -1625,7 +1659,7 @@ function drawThemeCards() {
   }
   const pick = document.createElement('input'); pick.type = 'color'; pick.className = 'bgpick'; pick.title = t('Свой цвет');
   pick.value = ui.bgColor || String(tx.background);
-  pick.oninput = () => { ui.bgColor = pick.value; applyThemeAll(); };
+  pick.oninput = () => { ui.bgColor = pick.value; applyThemeSoon(); };
   pick.onchange = () => drawThemeCards();
   row.append(pick); out.push(row);
   const note = document.createElement('div'); note.className = 'dimtxt';
@@ -1635,7 +1669,7 @@ function drawThemeCards() {
   const gr = document.createElement('label'); gr.className = 'gamrow';
   const gl = document.createElement('span'); gl.textContent = t('Гамма фона') + ': ' + ui.gamma;
   const gs = document.createElement('input'); gs.type = 'range'; gs.min = '-50'; gs.max = '50'; gs.step = '1'; gs.value = String(ui.gamma);
-  gs.oninput = () => { ui.gamma = Number(gs.value); gl.textContent = t('Гамма фона') + ': ' + ui.gamma; applyThemeAll(); };
+  gs.oninput = () => { ui.gamma = Number(gs.value); gl.textContent = t('Гамма фона') + ': ' + ui.gamma; applyThemeSoon(); };
   const gz = document.createElement('button'); gz.className = 'field'; gz.textContent = '0'; gz.title = t('Сбросить');
   gz.onclick = () => { ui.gamma = 0; applyThemeAll(); drawThemeCards(); };
   gr.append(gl, gs, gz); out.push(gr);
@@ -1814,7 +1848,7 @@ document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.oncl
 document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => { b.onclick = () => { ui.density = b.dataset.v as typeof ui.density; applyLook(); }; });
 document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
 const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
-$dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; saveUi(); };
+$dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; ui.debugAt = ui.debug ? Date.now() : 0; saveUi(); };
 initStt({
   insert: text => { const tb = tabs[activeTab]; if (tb) void invoke('pty_write', { id: tb.active, data: text }); },
   focus: () => { const tb = tabs[activeTab]; if (tb) panes.get(tb.active)?.term.focus(); },
@@ -2065,7 +2099,7 @@ async function reloadPlugins(): Promise<{ added: number; updated: number; remove
   return { added, updated, removed };
 }
 const wantTool = ui.tool;
-void reloadPlugins().then(() => { if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
+void reloadPlugins().then(() => { mark('plugins'); if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
 document.getElementById('tReload')!.onclick = () => { void reloadPlugins().catch(() => { /* a broken file is skipped by the loader */ }); };
 function toggleTools(force?: boolean) {
   ui.tools = force ?? !ui.tools;
@@ -2377,17 +2411,21 @@ $xtFile.onchange = async () => {
 
 applyLayout();
 if (ui.tools) selectTool(ui.tool);
+mark('module');
 (async () => {
   const st = loadState();
   try { savedScreens = JSON.parse(await invoke<string>('store_read', { name: 'screens.json' }) || '{}'); } catch { savedScreens = {}; }
+  mark('screens');
   if (st) {
     for (const t of st.tabs) {
       const ids: number[] = [];
       const root = await restoreNode(t.root, ids);
       tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0], name: cleanName(t.name) });
     }
+    mark('panes');
     activeTab = Math.min(st.activeTab, tabs.length - 1);
     render();
+    mark('render');
     void offerResume();
   } else {
     await newTab('');

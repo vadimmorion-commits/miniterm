@@ -58,7 +58,12 @@ export const jsonViewer: Plugin = {
       try { setText(await api.invoke<string>('read_text_file', { path: p })); path.value = p; }
       catch (e) { status.textContent = '✗ ' + String(e); status.className = 'pstatus err'; }
     };
-    ta.addEventListener('input', () => { show(); try { localStorage.setItem(STORE, ta.value.length < 4_000_000 ? ta.value : ''); } catch { /* quota */ } });
+    // parse + rebuild the tree + save only when typing pauses: on a big JSON every keystroke used to redo all three
+    let typing = 0;
+    ta.addEventListener('input', () => {
+      window.clearTimeout(typing);
+      typing = window.setTimeout(() => { show(); try { localStorage.setItem(STORE, ta.value.length < 4_000_000 ? ta.value : ''); } catch { /* quota */ } }, ta.value.length > 20_000 ? 400 : 120);
+    });
     try { const saved = localStorage.getItem(STORE); if (saved) { ta.value = saved; show(); } } catch { /* none */ }
 
     root.append(
