@@ -17,7 +17,7 @@ const INIT = () => {
       case 'plugin:event|unlisten': { const i = listeners.findIndex(l => l.id === a.eventId); if (i >= 0) listeners.splice(i, 1); return null; }
       case 'plugin:event|emit': return null;
       case 'store_read': return store()[a.name] ?? null;
-      case 'store_write': { const s = store(); s[a.name] = a.data; setStore(s); return null; }
+      case 'store_write': { const s = store(); s[a.name] = a.text ?? a.data; setStore(s); return null; }
       case 'pty_spawn': return ptySeq++;
       case 'app_info': return { version: '0.0.0-e2e', dev: true, data_dir: 'C:\\e2e' };
       case 'plugins_read': return [];

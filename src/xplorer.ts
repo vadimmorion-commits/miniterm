@@ -118,7 +118,9 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   const full = (m: Meta) => join(dir, m.name);
   const picked = () => rows.filter(m => sel.has(m.name));
   const say = (s: string, bad = false) => { $stat.textContent = s; $stat.classList.toggle('bad', bad); };
-  const fail = (e: unknown) => say(tErr(e), true);
+  // an error stays in the status line for a few seconds: the reload that follows a failed operation redraws the status and used to wipe it at once
+  let keepErr = { text: '', until: 0 };
+  const fail = (e: unknown) => { const text = tErr(e); keepErr = { text, until: Date.now() + 6000 }; say(text, true); };
 
   function gridCols(): string {
     return ['minmax(120px,1fr)', ...COLS.filter(c => prefs.cols[c.id]).map(c => c.w)].join(' ');
@@ -266,6 +268,7 @@ export function createPanel(host: HTMLElement, ctx: XCtx): PanelApi {
   }
 
   function updStat() {
+    if (keepErr.text && Date.now() < keepErr.until) { say(keepErr.text, true); return; }
     const ps = picked();
     const total = ps.filter(m => !m.dir || prefs.dirSize).reduce((a, m) => a + m.size, 0);
     say(ps.length ? t('Выбрано: {n} из {all}', { n: ps.length, all: rows.length }) + (total ? ' · ' + fmtSize(total) : '') : t('Элементов: {n}', { n: rows.length }) + (clip ? ' · ' + (clip.cut ? t('вырезано') : t('скопировано')) + ': ' + clip.paths.length : ''));

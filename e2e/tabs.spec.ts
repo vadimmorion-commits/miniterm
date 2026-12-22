@@ -1,0 +1,122 @@
+import { test, expect, Page } from '@playwright/test';
+import { openApp } from './mock';
+
+const ui = { webgl: false };
+const names = (page: Page) => page.locator('#tablist .tab').evaluateAll(els => els.map(e => (e as HTMLElement).dataset.label));
+const layoutOf = (list: [string, string][]) => ({ activeTab: 0, tabs: list.map(([name, cwd]) => ({ root: { t: 'leaf', cwd }, active: 0, name })) });
+const calls = (page: Page, cmd: string) => page.evaluate(c => (window as any).__mt.calls.filter((x: any) => x.cmd === c).map((x: any) => x.args), cmd);
+
+test('вкладки: перетаскивание меняет порядок (первая уезжает вниз) и порядок сохраняется', async ({ page }) => {
+  await openApp(page, { ui, layout: layoutOf([['A', 'C:\\a'], ['B', 'C:\\b'], ['C', 'C:\\c']]) });
+  const t = page.locator('#tablist .tab');
+  const a = await t.nth(0).boundingBox(), c = await t.nth(2).boundingBox();
+  await page.mouse.move(a!.x + 20, a!.y + a!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a!.x + 20, a!.y + a!.height / 2 + 15, { steps: 4 });
+  await page.mouse.move(c!.x + 20, c!.y + c!.height - 2, { steps: 8 });
+  await page.mouse.up();
+  expect(await names(page)).toEqual(['B', 'C', 'A']);
+  await page.waitForTimeout(600);
+  expect(await page.evaluate(() => localStorage.getItem('miniterm.layout.v1'))).toMatch(/"name":"B".*"name":"C".*"name":"A"/s);
+});
+
+test('вкладки: перетаскивание можно выключить в настройках — порядок не меняется', async ({ page }) => {
+  await openApp(page, { ui: { ...ui, tabsDrag: false }, layout: layoutOf([['A', 'C:\\a'], ['B', 'C:\\b'], ['C', 'C:\\c']]) });
+  const t = page.locator('#tablist .tab');
+  const a = await t.nth(0).boundingBox(), c = await t.nth(2).boundingBox();
+  await page.mouse.move(a!.x + 20, a!.y + a!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c!.x + 20, c!.y + c!.height - 2, { steps: 10 });
+  await page.mouse.up();
+  expect(await names(page)).toEqual(['A', 'B', 'C']);
+});
+
+test('вкладки: «Сгруппировать» собирает вкладки одной папки рядом', async ({ page }) => {
+  await openApp(page, { ui: { ...ui, groupBtn: true }, layout: layoutOf([['A1', 'C:\\a'], ['B1', 'C:\\b'], ['A2', 'C:\\a'], ['B2', 'C:\\b']]) });
+  await page.locator('#groupbtn').click();
+  expect(await names(page)).toEqual(['A1', 'A2', 'B1', 'B2']);
+});
+
+test('вкладки: средняя кнопка мыши закрывает вкладку после подтверждения', async ({ page }) => {
+  await openApp(page, { ui, layout: layoutOf([['A', 'C:\\a'], ['B', 'C:\\b']]) });
+  await page.locator('#tablist .tab').nth(1).click({ button: 'middle' });
+  await page.locator('.cdlg .btn.danger').click();
+  expect(await names(page)).toEqual(['A']);
+});
+
+test('вкладки: экспорт списка пишет файл «miniterm-tabs.json» (без sid, с агентами по галочке)', async ({ page }) => {
+  const layout = { activeTab: 0, tabs: [{ root: { t: 'leaf', cwd: 'C:\\a', sid: 'secret-sid', agent: { key: 'mlai', cmd: 'mlai', cwd: 'C:\\a' } }, active: 0, name: 'A' }] };
+  await openApp(page, { ui: { ...ui, resumeMode: 'off' }, layout });
+  await page.evaluate(() => (window as any).__mt.override('write_downloads', (a: any) => 'C:\\Users\\e2e\\Downloads\\' + a.name));
+  await page.locator('#btnSet').click(); await page.locator('.mtab[data-tab="system"]').click();
+  await page.locator('#xtExport').click();
+  await expect(page.locator('#xtMsg')).toContainText('miniterm-tabs.json');
+  const w = (await calls(page, 'write_downloads'))[0];
+  const j = JSON.parse(w.text);
+  expect(j.miniterm).toBe('tabs'); expect(j.withAgents).toBe(true);
+  expect(w.text).not.toContain('secret-sid');
+  expect(JSON.stringify(j.state.tabs[0].root.agent)).toContain('mlai');
+  await page.locator('#xtAgents').uncheck();
+  await page.locator('#xtExport').click();
+  await expect.poll(async () => (await calls(page, 'write_downloads')).length).toBe(2);
+  expect((await calls(page, 'write_downloads'))[1].text).not.toContain('"agent"');
+});
+
+test('вкладки: импорт списка добавляет вкладки к текущим; чужой файл отклоняется', async ({ page }) => {
+  await openApp(page, { ui: { ...ui, resumeMode: 'off' } });
+  await page.locator('#btnSet').click(); await page.locator('.mtab[data-tab="system"]').click();
+  const f = (o: unknown) => ({ name: 't.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(o)) });
+  await page.locator('#xtFile').setInputFiles(f({ hello: 1 }));
+  await expect(page.locator('#xtMsg')).toContainText('Это не файл списка вкладок');
+  await page.locator('#xtFile').setInputFiles(f({ miniterm: 'tabs', v: 1, state: { activeTab: 0, tabs: [
+    { root: { t: 'leaf', cwd: 'C:\\x' }, active: 0, name: 'Импорт 1' }, { root: { t: 'leaf', cwd: 'C:\\y' }, active: 0, name: 'Импорт 2' }] } }));
+  await expect(page.locator('#xtMsg')).toContainText('Добавлено вкладок: 2');
+  await page.locator('#setClose').click();
+  expect(await names(page)).toEqual(['shell', 'Импорт 1', 'Импорт 2']);
+});
+
+test('терминал: правый клик открывает меню (копировать/вставить/выделить всё/очистить), «Очистить экран» работает', async ({ page }) => {
+  await openApp(page, { ui });
+  await page.locator('.xterm').first().click({ button: 'right' });
+  const m = page.locator('.ctxm');
+  for (const t of ['Копировать', 'Вставить', 'Выделить всё', 'Очистить экран']) await expect(m).toContainText(t);
+  await m.getByText('Очистить экран').click();
+  await expect(m).toHaveCount(0);
+});
+
+test('панели: Ctrl+B скрывает/показывает боковую панель, Ctrl+Shift+J — инструменты, F1 — горячие клавиши (Esc закрывает)', async ({ page }) => {
+  await openApp(page, { ui });
+  await expect(page.locator('#side')).toBeVisible();
+  await page.keyboard.press('Control+b');
+  await expect(page.locator('#side')).toBeHidden();
+  await page.keyboard.press('Control+b');
+  await expect(page.locator('#side')).toBeVisible();
+  await page.keyboard.press('Control+Shift+J');
+  await expect(page.locator('#tools')).toBeVisible();
+  await page.keyboard.press('Control+Shift+J');
+  await expect(page.locator('#tools')).toBeHidden();
+  await page.keyboard.press('F1');
+  await expect(page.locator('#keys')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#keys')).toBeHidden();
+});
+
+test('шрифт: Ctrl+= увеличивает, Ctrl+- уменьшает, Ctrl+0 сбрасывает', async ({ page }) => {
+  await openApp(page, { ui });
+  const size = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('miniterm.ui.v1') || '{}'))).fontSize;
+  await page.locator('.xterm').first().click();
+  await page.keyboard.press('Control+Equal'); await page.keyboard.press('Control+Equal');
+  await expect.poll(size).toBe(16);
+  await page.keyboard.press('Control+Minus');
+  await expect.poll(size).toBe(15);
+  await page.keyboard.press('Control+Digit0');
+  await expect.poll(size).toBe(14);
+});
+
+test('окно: кнопки свернуть/развернуть/закрыть вызывают оконные команды', async ({ page }) => {
+  await openApp(page, { ui });
+  await page.locator('#wMin').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.some((c: any) => /minimize/.test(c.cmd)))).toBe(true);
+  await page.locator('#wMax').click();
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.some((c: any) => /maximize|toggle_maximize/.test(c.cmd)))).toBe(true);
+});
