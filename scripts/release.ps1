@@ -13,8 +13,11 @@ $exe  = 'C:\Work\miniterm-target\release\miniterm.exe'
 $repo = 'vadimmorion-commits/miniterm'
 $ver  = (Get-Content $conf -Raw | ConvertFrom-Json).version
 $tag  = "v$ver"
-$prev = (gh api user --jq .login) 2>$null
-gh auth switch --user vadimmorion-commits | Out-Null
+# the release account's token is used for these commands only (GH_TOKEN); the globally active `gh` user is never switched,
+# so other sessions that use gh at the same time keep their own account
+$prevToken = $env:GH_TOKEN
+$env:GH_TOKEN = (gh auth token --user vadimmorion-commits).Trim()
+if (-not $env:GH_TOKEN) { throw 'no gh token for vadimmorion-commits' }
 try {
   $already = $false
   gh release view $tag --repo $repo 2>$null | Out-Null
@@ -57,5 +60,5 @@ try {
   gh release create $tag $exe --repo $repo --target $sha --title "MiniTerm $tag" --notes $Notes
   Write-Host "Released $tag"
 } finally {
-  if ($prev -and $prev -ne 'vadimmorion-commits') { gh auth switch --user $prev | Out-Null }
+  $env:GH_TOKEN = $prevToken
 }

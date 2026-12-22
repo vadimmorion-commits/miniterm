@@ -379,6 +379,12 @@ fn read_history(app: AppHandle) -> Vec<HistItem> {
     let path = std::path::Path::new(&appdata)
         .join("Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt");
     let Ok(text) = std::fs::read_to_string(path) else { return vec![] };
+    // our own log grows for ever and is read whole on every Ctrl+R: past 2 MB the old part is set aside
+    if let Ok(lp) = store_path(&app, "history.log") {
+        if std::fs::metadata(&lp).map(|m| m.len() > 2_000_000).unwrap_or(false) {
+            let _ = std::fs::rename(&lp, lp.with_file_name("history.old.log"));
+        }
+    }
     let mut meta: HashMap<String, (String, String)> = HashMap::new();
     if let Ok(lp) = store_path(&app, "history.log") {
         if let Ok(log) = std::fs::read_to_string(lp) {
@@ -421,7 +427,8 @@ fn list_dir(path: String) -> Result<Vec<Entry>, String> {
         .filter_map(|e| e.ok())
         .map(|e| Entry {
             name: e.file_name().to_string_lossy().into_owned(),
-            dir: e.file_type().map(|t| t.is_dir()).unwrap_or(false),
+            // a junction / folder symlink is a folder for the user (file_type() does not follow links)
+            dir: e.file_type().map(|t| t.is_dir() || (t.is_symlink() && std::fs::metadata(e.path()).map(|m| m.is_dir()).unwrap_or(false))).unwrap_or(false),
         })
         .collect();
     out.sort_by(|a, b| b.dir.cmp(&a.dir).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -450,7 +457,13 @@ fn list_dir_meta(path: String) -> Result<Vec<EntryMeta>, String> {
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
         .map(|e| {
-            let m = e.metadata().ok();
+            let mut m = e.metadata().ok();
+            // a link: describe its target (a junction to a folder must be a folder, not a file)
+            if m.as_ref().map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+                if let Ok(t) = std::fs::metadata(e.path()) {
+                    m = Some(t);
+                }
+            }
             EntryMeta {
                 name: e.file_name().to_string_lossy().into_owned(),
                 dir: m.as_ref().map(|m| m.is_dir()).unwrap_or(false),
@@ -587,12 +600,33 @@ fn fs_transfer(srcs: Vec<String>, dest: String, mv: bool) -> Result<Vec<String>,
 }
 
 /// To the Recycle Bin (can be restored), not a permanent delete.
+/// True when the Windows recycle bin can take this path (a local fixed drive, path shorter than MAX_PATH).
+fn can_recycle(p: &str) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    let p = p.replace('/', "\\");
+    if p.chars().count() >= 248 {
+        return false;
+    }
+    let c: Vec<char> = p.chars().collect();
+    if c.len() < 3 || c[1] != ':' || c[2] != '\\' {
+        return false;
+    }
+    let root: Vec<u16> = format!("{}:\\", c[0]).encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { GetDriveTypeW(root.as_ptr()) == 3 }   // DRIVE_FIXED
+}
+
 #[tauri::command]
 fn fs_trash(paths: Vec<String>) -> Result<(), String> {
     let _t = track("fs_trash");
     use windows_sys::Win32::UI::Shell::{SHFileOperationW, SHFILEOPSTRUCTW, FO_DELETE};
     if paths.is_empty() {
         return Ok(());
+    }
+    // the recycle bin takes only local fixed drives and short paths; anything else would be deleted for good WITHOUT a question
+    for p in &paths {
+        if !can_recycle(p) {
+            return Err("в корзину нельзя: сетевой или съёмный диск либо слишком длинный путь (используйте «Удалить навсегда»)".into());
+        }
     }
     let mut from: Vec<u16> = Vec::new();
     for p in &paths {
@@ -1021,10 +1055,12 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
         let audio = b64_decode(&req.audio_b64)?;
         let boundary = format!("----miniterm{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
         let mut body: Vec<u8> = Vec::with_capacity(audio.len() + 1024);
+        // quotes and line breaks in a field or file NAME would break the part header (or inject another one)
+        let esc = |s: &str| s.replace('"', "%22").replace(['\r', '\n'], " ");
         for (k, v) in &req.fields {
-            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
+            body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{v}\r\n", esc(k)).as_bytes());
         }
-        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", req.file_field.as_deref().unwrap_or("file"), req.file_name).as_bytes());
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: audio/wav\r\n\r\n", esc(req.file_field.as_deref().unwrap_or("file")), esc(&req.file_name)).as_bytes());
         body.extend_from_slice(&audio);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let agent: Agent = Agent::config_builder()
@@ -1156,6 +1192,10 @@ fn copy_tree(src: &Path, dst: &Path, skip: &dyn Fn(&Path, bool) -> bool, n: &mut
     for ent in std::fs::read_dir(src).map_err(|e| format!("{}: {e}", src.display()))?.flatten() {
         let p = ent.path();
         let is_dir = p.is_dir();
+        // a junction / symlink to a folder is not followed (a link back to a parent made an endless copy)
+        if is_dir && ent.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
         if skip(&p, is_dir) {
             continue;
         }
@@ -1292,6 +1332,9 @@ fn walk_files(root: &Path, base: &Path, out: &mut Vec<PathBuf>) {
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
+                if e.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                    continue;   // do not follow folder links (cycles)
+                }
                 walk_files(&p, base, out)
             } else {
                 out.push(p.strip_prefix(base).unwrap().to_path_buf())
@@ -1333,7 +1376,8 @@ async fn fs_copy_files(src_root: String, dst_root: String, rels: Vec<String>, ba
     tauri::async_runtime::spawn_blocking(move || -> Result<Vec<String>, String> {
         let mut log = vec![];
         for rel in rels {
-            if rel.split('/').any(|c| c == ".." || c.is_empty()) || rel.contains(':') {
+            // both separators: `..\x` and `\x` used to pass (only '/' was split) and Path::join then left the root
+            if rel.split(['/', '\\']).any(|c| c == ".." || c.is_empty()) || rel.contains(':') {
                 return Err(format!("недопустимый путь: {rel}"));
             }
             let src = Path::new(&src_root).join(&rel);

@@ -82,7 +82,10 @@ pub fn env_pairs(list: &[EnvKey]) -> Result<Vec<(String, String)>, String> {
             && e.var.len() <= 64
             && !e.var.chars().next().unwrap().is_ascii_digit()
             && e.var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-        if !ok {
+        // the process environment of a shell is not the place to override the system: the key goes into a plain API variable
+        let up = e.var.to_ascii_uppercase();
+        let reserved = matches!(up.as_str(), "PATH" | "PATHEXT" | "COMSPEC" | "SYSTEMROOT" | "WINDIR" | "USERPROFILE" | "APPDATA" | "LOCALAPPDATA" | "TEMP" | "TMP" | "PSMODULEPATH" | "PSEXECUTIONPOLICYPREFERENCE" | "HOME") || up.starts_with("MINITERM_");
+        if !ok || reserved {
             return Err(format!("недопустимое имя переменной: {}", e.var));
         }
         if let Some(v) = &e.value {
@@ -103,7 +106,8 @@ pub fn env_pairs(list: &[EnvKey]) -> Result<Vec<(String, String)>, String> {
 fn hint_of(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     let n = c.len();
-    let (a, b) = if n >= 16 { (4, 4) } else if n >= 10 { (2, 2) } else { (0, 1) };
+    // at most about a fifth of the key is ever shown (a short secret must not give away 40-50 % of itself)
+    let (a, b) = if n < 10 { (0, 1) } else { let shown = (n / 5).clamp(2, 8); (shown / 2, shown - shown / 2) };
     if n <= a + b {
         return "…".into();
     }
@@ -338,6 +342,15 @@ pub async fn keys_import(password: String, path: String) -> Result<Unpacked, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn hints_show_a_fifth_at_most() {
+        let long = "sk-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJ"; // 49
+        assert_eq!(hint_of(long), "sk-a…GHIJ");
+        let k16 = "abcdefghijklmnop";
+        let h = hint_of(k16);
+        assert!(h.chars().filter(|c| *c != '…').count() <= 4, "{h}");
+        assert_eq!(hint_of("short"), "…t");
+    }
     #[test]
     fn urls() {
         assert!(url_ok("https://api.example.com/v1/models"));
