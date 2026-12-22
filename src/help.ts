@@ -61,7 +61,7 @@ const RU: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.34', date: '21.12.2026', items: [
+    { v: '0.7.43', date: '21.12.2026', items: [
       'Агенты: у вкладки с агентом точка статуса (зелёная — идёт вывод, жёлтая — молчит, красная — на экране вопрос y/n). Для выбранных агентов окно мигает на панели задач, можно звук и счётчик в заголовке; повтор через N минут. Настройки: «Настройки» → «Агенты» (свои агенты вроде kilo, шаблоны вопросов, журнал ожиданий).',
       'Вкладку можно переименовать двумя быстрыми кликами. Ctrl+Shift+F — поиск в выводе панели. Ссылки в выводе открываются по Ctrl+клик. Размер истории терминала настраивается.',
       'Безопасность: перенос ключей — файл всегда под свободным именем, импорт не принимает адреса из чужого файла; настройки пишутся атомарно (рядом остаётся .bak); ошибка запуска оболочки видна в панели.',
@@ -187,7 +187,7 @@ const UK: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.34', date: '21.12.2026', items: [
+    { v: '0.7.43', date: '21.12.2026', items: [
       'Агенти: у вкладки з агентом крапка стану (зелена — іде вивід, жовта — мовчить, червона — на екрані питання y/n). Для обраних агентів вікно блимає на панелі завдань, можна звук і лічильник у заголовку; повтор через N хвилин. Налаштування: «Налаштування» → «Агенти» (власні агенти на кшталт kilo, шаблони питань, журнал очікувань).',
       'Вкладку можна перейменувати двома швидкими клацаннями. Ctrl+Shift+F — пошук у виводі панелі. Посилання у виводі відкриваються за Ctrl+клік. Розмір історії термінала налаштовується.',
       'Безпека: перенесення ключів — файл завжди під вільним іменем, імпорт не приймає адреси з чужого файлу; налаштування пишуться атомарно (поруч лишається .bak); помилка запуску оболонки видна в панелі.',
@@ -313,7 +313,7 @@ const EN: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.34', date: '2026-12-21', items: [
+    { v: '0.7.43', date: '2026-12-21', items: [
       'Agents: a tab with an agent shows a status dot (green — output flowing, yellow — silent, red — a y/n question is on the screen). For the agents you pick, the window flashes in the taskbar, optionally with a sound and a counter in the title; repeated after N minutes. Settings → Agents (own agents such as kilo, question patterns, wait log).',
       'A tab can be renamed with two quick clicks. Ctrl+Shift+F searches the pane output. Links in the output open with Ctrl+click. The terminal history size is configurable.',
       'Security: key export always uses a free file name, import takes no addresses from a foreign file; settings are written atomically (a .bak stays next to them); a failed shell start is shown in the pane.',
