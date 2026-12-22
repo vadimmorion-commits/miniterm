@@ -1067,6 +1067,36 @@ fn b64_decode(s: &str) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Replaces every `{{cred:stt-<id>}}` by what `resolve` gives for that id; any other id (or a broken reference) is an error.
+fn subst_creds(s: &str, resolve: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("{{cred:") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 7..];
+        let j = after.find("}}").ok_or("неверная ссылка на ключ")?;
+        let id = &after[..j];
+        if !id.starts_with("stt-") || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
+            return Err("неверная ссылка на ключ".into());
+        }
+        out.push_str(&resolve(id)?);
+        rest = &after[j + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// An answer or an error text must never echo a key back to the page.
+fn scrub_secrets(text: &str, secrets: &[String]) -> String {
+    let mut t = text.to_string();
+    for k in secrets {
+        if !k.is_empty() {
+            t = t.replace(k.as_str(), "***");
+        }
+    }
+    t
+}
+
 #[derive(serde::Deserialize)]
 struct SttReq {
     url: String,
@@ -1086,24 +1116,12 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
         // `{{cred:stt-<id>}}` in the address / headers / fields stands for a saved key: the secret is put in HERE, the page never holds it
         let mut secrets: Vec<String> = Vec::new();
         let mut subst = |s: &str| -> Result<String, String> {
-            let mut out = String::new();
-            let mut rest = s;
-            while let Some(i) = rest.find("{{cred:") {
-                out.push_str(&rest[..i]);
-                let after = &rest[i + 7..];
-                let j = after.find("}}").ok_or("неверная ссылка на ключ")?;
-                let id = &after[..j];
-                if !id.starts_with("stt-") || id.len() > 80 || !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) {
-                    return Err("неверная ссылка на ключ".into());
-                }
+            subst_creds(s, &mut |id| {
                 keys::bind_host(id, &req.url)?;   // an STT key goes only to the host it was first used with
                 let k = db::cred_secret(id).ok_or("нет ключа")?;
-                out.push_str(&k);
-                secrets.push(k);
-                rest = &after[j + 2..];
-            }
-            out.push_str(rest);
-            Ok(out)
+                secrets.push(k.clone());
+                Ok(k)
+            })
         };
         let url = subst(&req.url)?;
         let headers: Vec<(String, String)> = req.headers.iter().map(|(k, v)| Ok((k.clone(), subst(v)?))).collect::<Result<_, String>>()?;
@@ -1129,15 +1147,10 @@ async fn stt_post(req: SttReq) -> Result<(u16, String), String> {
             b = b.header(k.as_str(), v.as_str());
         }
         let request = b.body(body).map_err(|e| e.to_string())?;
-        let mut resp = agent.run(request).map_err(|e| { let mut m = e.to_string(); for k in &secrets { if !k.is_empty() { m = m.replace(k.as_str(), "***"); } } m })?;
+        let mut resp = agent.run(request).map_err(|e| scrub_secrets(&e.to_string(), &secrets))?;
         let status = resp.status().as_u16();
-        let mut text = resp.body_mut().with_config().limit(5 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
-        for k in &secrets {
-            if !k.is_empty() {
-                text = text.replace(k.as_str(), "***");   // an error text must never echo the key back to the page
-            }
-        }
-        Ok((status, text))
+        let text = resp.body_mut().with_config().limit(5 * 1024 * 1024).read_to_string().map_err(|e| e.to_string())?;
+        Ok((status, scrub_secrets(&text, &secrets)))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1532,8 +1545,7 @@ async fn plugin_install(app: AppHandle, file: String) -> Result<String, String> 
         if !src.contains("export default") { return Err("файл не похож на плагин".to_string()); }
         // the catalogue carries the SHA-256 of every file: a file that was changed after the catalogue was written is refused
         if let Some(want) = idx["plugins"].as_array().and_then(|a| a.iter().find(|p| p["file"].as_str() == Some(file.as_str()))).and_then(|p| p["sha256"].as_str()) {
-            use sha2::{Digest, Sha256};
-            let got: String = Sha256::digest(src.replace("\r\n", "\n").as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+            let got = sha256_hex(src.replace("\r\n", "\n").as_bytes());
             if !got.eq_ignore_ascii_case(want) { return Err("контрольная сумма плагина не совпала с каталогом".to_string()); }
         }
         let _ = std::fs::create_dir_all(&dir);
@@ -1731,14 +1743,29 @@ fn fetch_sha256(url: &str) -> Result<Option<String>, String> {
         return Err(format!("не удалось получить контрольную сумму (HTTP {st})"));
     }
     let text = resp.body_mut().with_config().limit(4096).read_to_string().map_err(|e| e.to_string())?;
+    parse_sha256_text(&text).map(Some)
+}
+
+/// `<hex>` or `<hex>  <file name>` (sha256sum format).
+fn parse_sha256_text(text: &str) -> Result<String, String> {
     let h = text.split_whitespace().next().unwrap_or("").to_string();
-    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) { Ok(Some(h)) } else { Err("файл контрольной суммы повреждён".into()) }
+    if h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()) { Ok(h) } else { Err("файл контрольной суммы повреждён".into()) }
+}
+
+fn sha256_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Only a file of OUR repository's releases may be downloaded as an update.
+fn update_url_ok(u: &str) -> bool {
+    u.starts_with(&format!("https://github.com/{UPDATE_REPO}/releases/download/")) && !u.contains("..") && !u.contains('@')
 }
 
 fn do_apply_update(asset_url: String) -> Result<(), String> {
     if is_dev_build() { return Err("dev-сборка не обновляется с GitHub (она пересобирается из исходников)".into()); }
     // only a file of OUR repository's releases: any other address (also from a plugin or a hijacked page) is refused
-    if !asset_url.starts_with(&format!("https://github.com/{UPDATE_REPO}/releases/download/")) || asset_url.contains("..") || asset_url.contains('@') {
+    if !update_url_ok(&asset_url) {
         return Err("неожиданный адрес обновления".into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1766,8 +1793,7 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
     // integrity: a release that carries `<asset>.sha256` is checked against it (a damaged download or a swapped file is refused)
     match fetch_sha256(&format!("{asset_url}.sha256")) {
         Ok(Some(want)) => {
-            use sha2::{Digest, Sha256};
-            let got: String = Sha256::digest(std::fs::read(&new).map_err(|e| e.to_string())?).iter().map(|b| format!("{b:02x}")).collect();
+            let got = sha256_hex(&std::fs::read(&new).map_err(|e| e.to_string())?);
             if !got.eq_ignore_ascii_case(&want) {
                 ulog(&format!("SHA-256 mismatch: file {got}, published {want}"));
                 let _ = std::fs::remove_file(&new);
@@ -1990,4 +2016,398 @@ fn main() {
                 std::thread::sleep(std::time::Duration::from_millis(400));
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scratch folder under the system temp dir that is removed when the test ends (also when it fails).
+    struct Tmp(PathBuf);
+    impl Tmp {
+        fn new(tag: &str) -> Tmp {
+            let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let p = std::env::temp_dir().join(format!("miniterm-test-{tag}-{n}"));
+            std::fs::create_dir_all(&p).unwrap();
+            Tmp(p)
+        }
+        fn p(&self, rel: &str) -> PathBuf {
+            self.0.join(rel)
+        }
+        fn s(&self, rel: &str) -> String {
+            self.p(rel).to_string_lossy().into_owned()
+        }
+        fn write(&self, rel: &str, text: &str) {
+            let f = self.p(rel);
+            if let Some(d) = f.parent() {
+                std::fs::create_dir_all(d).unwrap();
+            }
+            std::fs::write(f, text).unwrap();
+        }
+    }
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    // ---------- keys in stt_post ----------
+    #[test]
+    fn cred_references_are_replaced_and_checked() {
+        let mut seen = Vec::new();
+        let mut r = |id: &str| -> Result<String, String> { seen.push(id.to_string()); Ok(format!("KEY<{id}>")) };
+        assert_eq!(subst_creds("Bearer {{cred:stt-a1}}", &mut r).unwrap(), "Bearer KEY<stt-a1>");
+        assert_eq!(subst_creds("{{cred:stt-a}}:{{cred:stt-b.2}}", &mut r).unwrap(), "KEY<stt-a>:KEY<stt-b.2>");
+        assert_eq!(subst_creds("no references here", &mut r).unwrap(), "no references here");
+        assert_eq!(seen, vec!["stt-a1", "stt-a", "stt-b.2"]);
+        // only STT keys may be asked for: a provider key, a DB password or a made-up id is refused, and nothing is looked up
+        let mut never = |_: &str| -> Result<String, String> { panic!("must not be resolved") };
+        for bad in ["{{cred:acme.k1}}", "{{cred:stt-a b}}", "{{cred:stt-a}", "{{cred:}}", "{{cred:stt-../x}}", "{{cred:stt-a\"}}"] {
+            assert!(subst_creds(bad, &mut never).is_err(), "{bad}");
+        }
+        let long = format!("{{{{cred:stt-{}}}}}", "a".repeat(100));
+        assert!(subst_creds(&long, &mut never).is_err());
+        let mut fail = |_: &str| -> Result<String, String> { Err("нет ключа".into()) };
+        assert_eq!(subst_creds("{{cred:stt-x}}", &mut fail).unwrap_err(), "нет ключа");
+    }
+
+    #[test]
+    fn secrets_are_scrubbed_from_answers() {
+        let k = vec!["gsk_SECRET1234".to_string(), String::new()];
+        assert_eq!(scrub_secrets("bad key gsk_SECRET1234 for gsk_SECRET1234", &k), "bad key *** for ***");
+        assert_eq!(scrub_secrets("nothing", &k), "nothing");
+    }
+
+    // ---------- update integrity ----------
+    #[test]
+    fn update_address_must_be_our_release_file() {
+        let ok = format!("https://github.com/{UPDATE_REPO}/releases/download/v1.2.3/miniterm.exe");
+        assert!(update_url_ok(&ok));
+        for bad in [
+            "https://github.com/evil/miniterm/releases/download/v1/miniterm.exe",
+            &format!("http://github.com/{UPDATE_REPO}/releases/download/v1/m.exe"),
+            &format!("https://github.com.evil.example/{UPDATE_REPO}/releases/download/v1/m.exe"),
+            &format!("https://github.com/{UPDATE_REPO}/releases/download/../../../x"),
+            &format!("https://github.com/{UPDATE_REPO}/releases/download/v1/m.exe@evil.example"),
+            &format!("https://github.com/{UPDATE_REPO}/archive/main.zip"),
+            "",
+        ] {
+            assert!(!update_url_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn sha256_matches_known_vector_and_file_format_is_checked() {
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let h = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(parse_sha256_text(h).unwrap(), h);
+        assert_eq!(parse_sha256_text(&format!("{h}  miniterm.exe\n")).unwrap(), h);
+        assert_eq!(parse_sha256_text(&format!("{h} *miniterm.exe\r\n")).unwrap(), h);
+        for bad in ["", "zz", &h[..63], &format!("{h}0"), "<html>404</html>", &h.replace('b', "g")] {
+            assert!(parse_sha256_text(bad).is_err(), "{bad}");
+        }
+        // a changed byte changes the sum
+        assert_ne!(sha256_hex(b"abd"), sha256_hex(b"abc"));
+    }
+
+    #[test]
+    fn version_comparison() {
+        assert!(is_newer("v0.7.10", "0.7.9"));
+        assert!(is_newer("1.0.0", "0.99.99"));
+        assert!(!is_newer("0.7.9", "0.7.9"));
+        assert!(!is_newer("0.7.8", "0.7.9"));
+        assert!(is_newer("0.8", "0.7.9"));
+        assert!(!is_newer("0.7", "0.7.0"));
+        assert!(!is_newer("", "0.7.0"));
+    }
+
+    // ---------- small codecs ----------
+    #[test]
+    fn base64_roundtrip() {
+        for n in 0..40usize {
+            let d: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
+            assert_eq!(b64_decode(&b64(&d)).unwrap(), d, "len {n}");
+        }
+        assert_eq!(b64(b"Man"), "TWFu");
+        assert_eq!(b64(b"Ma"), "TWE=");
+        assert!(b64_decode("@@@").is_err());
+        assert_eq!(b64_decode("TW\nFu\r\n").unwrap(), b"Man");
+    }
+
+    #[test]
+    fn text_decoding() {
+        assert_eq!(decode_text("привет".as_bytes()), "привет");
+        assert_eq!(decode_text(b"\xEF\xBB\xBFabc"), "abc");
+        // cp1251 «Привет»
+        assert_eq!(decode_text(&[0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2]), "Привет");
+        // a UTF-8 character cut at the end of a preview is not a reason to fall back to cp1251
+        let cut = &"абв".as_bytes()[..5];
+        assert!(decode_text(cut).starts_with("аб"));
+    }
+
+    #[test]
+    fn csv_line_split() {
+        assert_eq!(split_csv_line("a,b,c", ','), vec!["a", "b", "c"]);
+        assert_eq!(split_csv_line("\"a,b\",c", ','), vec!["a,b", "c"]);
+        assert_eq!(split_csv_line("\"he said \"\"hi\"\"\",x", ','), vec!["he said \"hi\"", "x"]);
+        assert_eq!(split_csv_line("a;;b", ';'), vec!["a", "", "b"]);
+        assert_eq!(split_csv_line("", ','), vec![""]);
+    }
+
+    // ---------- the explorer's file operations ----------
+    #[test]
+    fn free_names_never_overwrite() {
+        let t = Tmp::new("free");
+        t.write("a.txt", "1");
+        assert_eq!(free_name(&t.0, "b.txt"), t.p("b.txt"));
+        assert_eq!(free_name(&t.0, "a.txt"), t.p("a (2).txt"));
+        t.write("a (2).txt", "2");
+        assert_eq!(free_name(&t.0, "a.txt"), t.p("a (3).txt"));
+        std::fs::create_dir(t.p("dir")).unwrap();
+        assert_eq!(free_name(&t.0, "dir"), t.p("dir (2)"));
+    }
+
+    #[test]
+    fn mkdir_and_rename_validate_names() {
+        let t = Tmp::new("mk");
+        let a = fs_mkdir(t.s(""), "Новая папка".into()).unwrap();
+        let b = fs_mkdir(t.s(""), "Новая папка".into()).unwrap();
+        assert!(a.ends_with("Новая папка") && b.ends_with("Новая папка (2)"));
+        assert!(Path::new(&a).is_dir() && Path::new(&b).is_dir());
+        for bad in ["", "a/b", "a\\b", "a:b", "a*", "a?", "a\"", "a<", "a>", "a|"] {
+            assert!(fs_mkdir(t.s(""), bad.into()).is_err(), "mkdir {bad}");
+            assert!(fs_rename(a.clone(), bad.into()).is_err(), "rename {bad}");
+        }
+        t.write("f.txt", "x");
+        let r = fs_rename(t.s("f.txt"), "g.txt".into()).unwrap();
+        assert!(r.ends_with("g.txt") && Path::new(&r).is_file() && !t.p("f.txt").exists());
+        t.write("h.txt", "y");
+        assert!(fs_rename(t.s("g.txt"), "h.txt".into()).unwrap_err().contains("уже существует"));
+        assert_eq!(std::fs::read_to_string(t.p("h.txt")).unwrap(), "y");
+        // the same name: nothing happens; only the letter case changes: allowed
+        assert_eq!(fs_rename(t.s("g.txt"), "g.txt".into()).unwrap(), t.s("g.txt"));
+        assert!(fs_rename(t.s("g.txt"), "G.txt".into()).is_ok());
+    }
+
+    #[test]
+    fn transfer_copies_moves_and_keeps_both_on_a_clash() {
+        let t = Tmp::new("xfer");
+        t.write("src/a.txt", "A");
+        t.write("src/sub/b.txt", "B");
+        t.write("dst/a.txt", "OLD");
+        std::fs::create_dir_all(t.p("dst")).unwrap();
+        let out = fs_transfer_blocking(vec![t.s("src/a.txt"), t.s("src/sub")], t.s("dst"), false).unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(std::fs::read_to_string(t.p("dst/a.txt")).unwrap(), "OLD");        // not overwritten
+        assert_eq!(std::fs::read_to_string(t.p("dst/a (2).txt")).unwrap(), "A");      // the copy got a new name
+        assert_eq!(std::fs::read_to_string(t.p("dst/sub/b.txt")).unwrap(), "B");
+        assert!(t.p("src/a.txt").exists());                                           // a copy leaves the source
+        // move
+        let out = fs_transfer_blocking(vec![t.s("src/sub")], t.s("dst"), true).unwrap();
+        assert!(out[0].ends_with("sub (2)"));
+        assert!(!t.p("src/sub").exists() && t.p("dst/sub (2)/b.txt").exists());
+        // into the same folder: nothing to do
+        assert!(fs_transfer_blocking(vec![t.s("dst/a.txt")], t.s("dst"), true).unwrap().is_empty());
+        // a folder into itself, a missing target folder
+        assert!(fs_transfer_blocking(vec![t.s("dst")], t.s("dst/sub"), false).unwrap_err().contains("саму в себя"));
+        assert!(fs_transfer_blocking(vec![t.s("dst")], t.s("dst/sub")+"x", false).unwrap_err().contains("не папка"));
+        assert!(fs_transfer_blocking(vec![t.s("src")], t.s("src/x"), true).is_err());
+    }
+
+    #[test]
+    fn delete_removes_files_and_folders_and_reports_the_path_on_failure() {
+        let t = Tmp::new("del");
+        t.write("a.txt", "1");
+        t.write("d/x/y.txt", "2");
+        fs_delete_blocking(vec![t.s("a.txt"), t.s("d")]).unwrap();
+        assert!(!t.p("a.txt").exists() && !t.p("d").exists());
+        let e = fs_delete_blocking(vec![t.s("missing.txt")]).unwrap_err();
+        assert!(e.contains("missing.txt"), "{e}");
+    }
+
+    #[test]
+    fn listing_puts_folders_first_and_sorts_ignoring_case() {
+        let t = Tmp::new("ls");
+        t.write("b.txt", ""); t.write("A.txt", ""); t.write("c/x.txt", ""); t.write("Z/y.txt", "");
+        let l = list_dir_blocking(t.s("")).unwrap();
+        let names: Vec<_> = l.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, vec!["c", "Z", "A.txt", "b.txt"]);
+        assert!(l[0].dir && !l[2].dir);
+        assert!(list_dir_blocking(t.s("nope")).is_err());
+        let m = list_dir_meta_blocking(t.s("")).unwrap();
+        assert_eq!(m.len(), 4);
+    }
+
+    /// A junction to a parent folder: shown as a folder, but never followed by copy / compare (an endless copy otherwise).
+    #[test]
+    fn junctions_are_folders_in_listings_and_not_followed_by_copies() {
+        let t = Tmp::new("junc");
+        t.write("real/file.txt", "F");
+        let link = t.p("real/loop");
+        let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J", &link.to_string_lossy(), &t.s("real")]).output().map(|o| o.status.success()).unwrap_or(false);
+        if !ok { eprintln!("mklink /J not available, skipped"); return; }
+        let l = list_dir_blocking(t.s("real")).unwrap();
+        assert!(l.iter().find(|e| e.name == "loop").unwrap().dir, "a junction is a folder for the user");
+        let mut n = 0;
+        copy_tree(&t.p("real"), &t.p("copy"), &|_, _| false, &mut n).unwrap();
+        assert_eq!(n, 1);
+        assert!(t.p("copy/file.txt").exists() && !t.p("copy/loop").exists());
+        let mut v = vec![];
+        walk_files(&t.p("real"), &t.p("real"), &mut v);
+        assert_eq!(v, vec![PathBuf::from("file.txt")]);
+        // remove the junction itself first so that cleanup never touches the target through it
+        std::fs::remove_dir(&link).unwrap();
+        assert!(t.p("real/file.txt").exists());
+    }
+
+    #[test]
+    fn copy_of_a_folder_into_itself_is_refused() {
+        let t = Tmp::new("self");
+        t.write("a/f.txt", "1");
+        assert!(copy_any(&t.p("a"), &t.p("a/inner")).is_err());
+        assert!(!t.p("a/inner").exists());
+    }
+
+    #[test]
+    fn copy_files_refuses_paths_that_leave_the_root() {
+        let t = Tmp::new("cf");
+        t.write("src/ok.txt", "ok"); t.write("secret.txt", "S");
+        let run = |rels: Vec<&str>, bk: Option<String>| tauri::async_runtime::block_on(fs_copy_files(t.s("src"), t.s("dst"), rels.into_iter().map(String::from).collect(), bk));
+        for bad in ["../secret.txt", "..\\secret.txt", "\\secret.txt", "/secret.txt", "a/../../secret.txt", "C:\\Windows\\x", "a//b", ""] {
+            assert!(run(vec![bad], None).is_err(), "{bad}");
+        }
+        assert!(!t.p("dst").exists() || std::fs::read_dir(t.p("dst")).unwrap().next().is_none());
+        assert_eq!(run(vec!["ok.txt"], None).unwrap(), vec!["ok.txt"]);
+        // a replaced file is saved to the backup folder first
+        t.write("src/ok.txt", "NEW");
+        run(vec!["ok.txt"], Some(t.s("bk"))).unwrap();
+        assert_eq!(std::fs::read_to_string(t.p("bk/ok.txt")).unwrap(), "ok");
+        assert_eq!(std::fs::read_to_string(t.p("dst/ok.txt")).unwrap(), "NEW");
+    }
+
+    #[test]
+    fn compare_reports_new_changed_and_same() {
+        let t = Tmp::new("cmp");
+        t.write("stage/same.txt", "1"); t.write("stage/chg.txt", "NEW"); t.write("stage/new.txt", "n"); t.write("stage/d/deep.txt", "x");
+        t.write("target/same.txt", "1"); t.write("target/chg.txt", "OLD");
+        let r = tauri::async_runtime::block_on(fs_compare(t.s("stage"), t.s("target"))).unwrap();
+        let st = |rel: &str| r.iter().find(|f| f.rel == rel).map(|f| f.status.clone()).unwrap();
+        assert_eq!(st("same.txt"), "same");
+        assert_eq!(st("chg.txt"), "changed");
+        assert_eq!(st("new.txt"), "new");
+        assert_eq!(st("d/deep.txt"), "new");
+    }
+
+    #[test]
+    fn atomic_write_keeps_a_backup_except_for_the_light_snapshot() {
+        let t = Tmp::new("atomic");
+        let f = t.p("layout.json");
+        write_atomic(&f, "v1").unwrap();
+        assert!(!f.with_extension("bak").exists());
+        write_atomic(&f, "v2").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "v2");
+        assert_eq!(std::fs::read_to_string(f.with_extension("bak")).unwrap(), "v1");
+        assert!(!f.with_extension("tmp").exists(), "no temp file is left behind");
+        let s = t.p("screens.json");
+        write_atomic(&s, "a").unwrap(); write_atomic(&s, "b").unwrap();
+        assert_eq!(std::fs::read_to_string(&s).unwrap(), "b");
+        assert!(!s.with_extension("bak").exists());
+    }
+
+    #[test]
+    fn recycle_bin_only_for_local_fixed_drives_and_short_paths() {
+        let t = Tmp::new("rb");
+        assert!(can_recycle(&t.s("x.txt")), "the temp folder is on a local drive");
+        assert!(can_recycle(&t.s("x.txt").replace('\\', "/")), "forward slashes are accepted");
+        assert!(!can_recycle("\\\\server\\share\\file.txt"));
+        assert!(!can_recycle("relative\\file.txt"));
+        assert!(!can_recycle("C:"));
+        assert!(!can_recycle(""));
+        assert!(!can_recycle(&format!("C:\\{}", "a".repeat(260))));
+    }
+
+    #[test]
+    fn trash_refuses_paths_it_could_only_delete_for_good() {
+        let e = fs_trash(vec!["\\\\server\\share\\file.txt".into()]).unwrap_err();
+        assert!(e.contains("в корзину нельзя"), "{e}");
+        assert!(fs_trash(vec![]).is_ok());
+    }
+
+    #[test]
+    fn same_bytes_compares_content_not_size() {
+        let t = Tmp::new("same");
+        t.write("a", "hello"); t.write("b", "hello"); t.write("c", "hellO");
+        assert!(same_bytes(&t.p("a"), &t.p("b")));
+        assert!(!same_bytes(&t.p("a"), &t.p("c")));
+        assert!(!same_bytes(&t.p("a"), &t.p("missing")));
+    }
+
+    // ---------- secrets in the Windows credential store (real store, test ids, removed at the end) ----------
+    struct CredGuard(Vec<String>);
+    impl Drop for CredGuard {
+        fn drop(&mut self) {
+            for id in &self.0 {
+                db::db_cred_del(id.clone());
+            }
+        }
+    }
+    fn test_id(tag: &str) -> String {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        format!("e2etest-{tag}-{n}")
+    }
+
+    #[test]
+    fn db_passwords_survive_export_and_import_through_rust_only() {
+        let (a, b, c) = (test_id("a"), test_id("b"), test_id("c"));
+        let _g = CredGuard(vec![a.clone(), b.clone(), c.clone()]);
+        db::db_cred_set(a.clone(), "pw-of-a-Ü".into()).unwrap();
+        db::db_cred_set(b.clone(), "pw-of-b".into()).unwrap();
+        let blob = tauri::async_runtime::block_on(db::db_export_secrets(vec![a.clone(), b.clone(), "no-such-connection".into()], "long-enough-pass".into())).unwrap();
+        assert!(!blob.contains("pw-of-a") && blob.chars().all(|c| c.is_ascii_hexdigit()), "only hex of encrypted bytes comes back");
+        assert!(tauri::async_runtime::block_on(db::db_export_secrets(vec![a.clone()], "short".into())).is_err());
+        // wrong password / damaged file
+        assert!(tauri::async_runtime::block_on(db::db_import_secrets(blob.clone(), "wrong-password".into())).is_err());
+        assert!(tauri::async_runtime::block_on(db::db_import_secrets("zz".into(), "long-enough-pass".into())).is_err());
+        let (token, mut ids) = tauri::async_runtime::block_on(db::db_import_secrets(blob, "long-enough-pass".into())).unwrap();
+        ids.sort();
+        let mut want = vec![a.clone(), b.clone()];
+        want.sort();
+        assert_eq!(ids, want, "a connection without a stored password is not in the file");
+        // the passwords are applied under NEW ids, by token: the page never sees them
+        db::db_cred_apply(token.clone(), a.clone(), c.clone()).unwrap();
+        assert_eq!(db::cred_secret(&c).as_deref(), Some("pw-of-a-Ü"));
+        assert!(db::db_cred_apply("bad-token".into(), a.clone(), c.clone()).is_err());
+        assert!(db::db_cred_apply(token.clone(), "not-in-file".into(), c.clone()).is_err());
+        db::db_import_done(token.clone());
+        assert!(db::db_cred_apply(token, a, c).is_err(), "a finished import cannot be applied again");
+    }
+
+    #[test]
+    fn stt_key_is_substituted_from_the_store_and_cleaned_from_the_answer() {
+        let id = test_id("stt");
+        let key_id = format!("stt-{id}");
+        let _g = CredGuard(vec![key_id.clone()]);
+        db::db_cred_set(key_id.clone(), "gsk_REALSECRET".into()).unwrap();
+        let mut seen = Vec::new();
+        let h = subst_creds(&format!("Bearer {{{{cred:{key_id}}}}}"), &mut |i| { let k = db::cred_secret(i).ok_or("нет ключа")?; seen.push(k.clone()); Ok(k) }).unwrap();
+        assert_eq!(h, "Bearer gsk_REALSECRET");
+        assert_eq!(scrub_secrets("invalid key gsk_REALSECRET", &seen), "invalid key ***");
+        assert!(subst_creds("{{cred:stt-never-saved-key}}", &mut |i| db::cred_secret(i).ok_or("нет ключа".to_string())).is_err());
+    }
+
+    #[test]
+    fn a_key_is_bound_to_the_host_of_its_first_request() {
+        struct Unbind(String);
+        impl Drop for Unbind { fn drop(&mut self) { keys::key_unbind(self.0.clone()); } }   // the binding lives in the key store, not in the DB one
+        let id = test_id("host");
+        let _g = Unbind(id.clone());
+        assert!(keys::bind_host(&id, "https://api.example.com/v1/models").is_ok());
+        assert!(keys::bind_host(&id, "https://API.EXAMPLE.COM:8443/other").is_ok(), "same host: case and port do not matter");
+        let e = keys::bind_host(&id, "https://evil.example/v1").unwrap_err();
+        assert!(e.contains("привязан"), "{e}");
+        assert!(keys::bind_host(&id, "https://api.example.com.evil.example/").is_err(), "a look-alike host is another host");
+        keys::key_unbind(id.clone());
+        assert!(keys::bind_host(&id, "https://evil.example/v1").is_ok(), "after unbinding the next host is bound afresh");
+        assert!(keys::bind_host(&id, "ftp://x").is_err());
+    }
 }

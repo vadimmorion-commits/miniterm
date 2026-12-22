@@ -373,6 +373,23 @@ mod tests {
         assert_eq!(hint_of("short"), "…t");
     }
     #[test]
+    fn agent_environment_names_are_checked() {
+        let plain = |var: &str, v: &str| EnvKey { var: var.into(), key_id: String::new(), value: Some(v.into()) };
+        let ok = env_pairs(&[plain("OPENAI_API_KEY", "x"), plain("model_name", "gpt")]).unwrap();
+        assert_eq!(ok.len(), 2);
+        for bad in ["PATH", "path", "Path", "PATHEXT", "COMSPEC", "SystemRoot", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PSModulePath", "HOME", "MINITERM_DATA_DIR", "miniterm_x",
+                    "", "1ABC", "A-B", "A B", "A=B", "ПЕРЕМЕННАЯ", &"X".repeat(65)] {
+            assert!(env_pairs(&[plain(bad, "v")]).is_err(), "{bad}");
+        }
+        assert!(env_pairs(&[plain("OK_VAR", &"v".repeat(5000))]).is_err(), "a value over 4096 bytes");
+        assert!(env_pairs(&[plain("OK_VAR", "a\0b")]).is_err(), "NUL in a value");
+        // a variable that names a key which is not in the store is an error, not an empty value
+        let e = EnvKey { var: "OPENAI_API_KEY".into(), key_id: "e2etest-never-saved".into(), value: None };
+        assert!(env_pairs(&[e]).is_err());
+        let e = EnvKey { var: "OPENAI_API_KEY".into(), key_id: "../evil".into(), value: None };
+        assert!(env_pairs(&[e]).is_err(), "a key id is checked");
+    }
+    #[test]
     fn hosts() {
         assert_eq!(host_of("https://API.Example.com:8443/v1?x=1").as_deref(), Some("api.example.com"));
         assert_eq!(host_of("http://localhost:11434/api").as_deref(), Some("localhost"));
