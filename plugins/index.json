@@ -3,7 +3,7 @@
   "plugins": [
     {
       "file": "decor-womens-day.js",
-      "sha256": "6bc46b6363d14f28b5d842aa1509f83bdfe46c3d82c6f6e6875a1a029607b7d9",
+      "sha256": "232d0f082f39d685470cd14cdfc72cdd376154c486060410cd85d5fb6f48b6e0",
       "kind": "decor",
       "id": "womens-day",
       "title": "8 Марта",
@@ -31,7 +31,7 @@
     },
     {
       "file": "decor-new-year.js",
-      "sha256": "58fe2b84486cd6c81f594393a27171c516380c06065de87606a678260a11fcb7",
+      "sha256": "4fdad3389c7a92763584f1ea02968915de774c974a6480c0d2346814b71d03aa",
       "kind": "decor",
       "id": "new-year",
       "title": "Новый год",
@@ -45,7 +45,7 @@
     },
     {
       "file": "decor-autumn.js",
-      "sha256": "efc539ea90929d38b6a991d7efe4e70b46f299611201f2e440d49fbb09f0a456",
+      "sha256": "7b8ebe10a99a19ace6f57d63e7ed4a516a3405a69694cc649f27283eaa748f55",
       "kind": "decor",
       "id": "autumn",
       "title": "Осень",
@@ -73,7 +73,7 @@
     },
     {
       "file": "decor-halloween.js",
-      "sha256": "0250fa488447c8d2d522245d5ad9bae3cb724df65264ea2a02eded0c46495f89",
+      "sha256": "b1a5487881fce137a37f6d8167c94d7de3e68c78c8378051c739c1ce4e3409f3",
       "kind": "decor",
       "id": "halloween",
       "title": "Хэллоуин",
@@ -87,7 +87,7 @@
     },
     {
       "file": "decor-mountains.js",
-      "sha256": "946ff3e9b36555d4f19f75c2d0b5d049b3836e32e99a073f3f8c350daa4677f9",
+      "sha256": "e1f5e1f096fe0c02e2d4ffa8127ae56b4006358f1deeec29c05b97fdc7c17fac",
       "kind": "decor",
       "id": "mountains",
       "title": "Горы (день / ночь)",
@@ -131,7 +131,7 @@
     },
     {
       "file": "decor-sea-waves.js",
-      "sha256": "42a1ecefda4b8d6bdc1312b0907beff4818660f444d01e115b34e6406630b830",
+      "sha256": "9609971f7d1b5eb7a139e85e6d164bc1b189c081311cb04a9c9cc0c5551fbeef",
       "kind": "decor",
       "id": "sea-waves",
       "title": "Морские волны",
@@ -142,7 +142,7 @@
     },
     {
       "file": "decor-fireworks.js",
-      "sha256": "a0103848597a832006f1de087ed081854c4d4efa3dbb75ad3f731d6cb29deea5",
+      "sha256": "3a11322367fbe465c8c89750f37a22bea45aec0e3322038689f930a6f1d61c2f",
       "kind": "decor",
       "id": "fireworks",
       "title": "Салют",

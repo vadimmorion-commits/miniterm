@@ -10,9 +10,9 @@ export default {
   dates: { from: '09-15', to: '11-15' },
   strings: { 'Осень': { uk: 'Осінь', en: 'Autumn' } },
   items: [
-    { svg: mapleLeaf, zone: 'sides', count: 3, size: [18, 28], motion: 'fall', speed: 22 },
-    { svg: oakLeaf, zone: 'sides', count: 3, size: [16, 26], motion: 'fall', speed: 14 },
-    { svg: birchLeaf, zone: 'sides', count: 4, size: [13, 21], motion: 'fall', speed: 17 },
-    { svg: rowanLeaf, zone: 'sides', count: 2, size: [18, 28], motion: 'fall', speed: 20 },
+    { svg: mapleLeaf, zone: 'sides', count: 3, size: [18, 28], motion: 'fall', speed: 22, slots: [{l: '4%'}, {l: '12%'}, {l: '20%'}], wind: true },
+    { svg: oakLeaf, zone: 'sides', count: 3, size: [16, 26], motion: 'fall', speed: 14, slots: [{l: '78%'}, {l: '86%'}, {l: '92%'}], wind: true },
+    { svg: birchLeaf, zone: 'sides', count: 4, size: [13, 21], motion: 'fall', speed: 17, slots: [{l: '28%'}, {l: '70%'}, {l: '8%'}, {l: '82%'}], wind: true },
+    { svg: rowanLeaf, zone: 'sides', count: 2, size: [18, 28], motion: 'fall', speed: 20, slots: [{l: '16%'}, {l: '88%'}], wind: true },
   ],
 };

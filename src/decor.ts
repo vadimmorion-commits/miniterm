@@ -8,6 +8,8 @@ import { setPet, type PetKind, type PetAction } from './pets';
 
 export type Motion = 'fall' | 'rise' | 'drift' | 'float' | 'sway' | 'twinkle' | 'pulse' | 'wave' | 'spin' | 'rain' | 'none';
 export type Zone = 'top' | 'bottom' | 'left' | 'right' | 'sides' | 'edges' | 'corners';
+/** A fixed place in the window: CSS lengths from the window edges (l/r = left/right, t/b = top/bottom), w = drawing size in px, rot = tilt in degrees, z = stacking, flip = mirrored. */
+export interface Slot { l?: string; r?: string; t?: string; b?: string; w?: number; rot?: number; z?: number; flip?: boolean }
 export interface DecorItem {
   /** One <svg> (viewBox required), drawn with stroke="currentColor" / fill="none" or fill="currentColor" so it takes the theme colour. */
   svg: string;
@@ -17,6 +19,8 @@ export interface DecorItem {
   motion?: Motion;       // default 'float'
   speed?: number;        // seconds for one cycle (default depends on the motion)
   band?: boolean;        // a strip across the whole window width at the bottom (sea waves); size[1] = its height in px
+  slots?: Slot[];        // fixed places (a designed layout): copy i takes slot i; the number of copies never exceeds the slots
+  wind?: boolean;        // falling leaves: they drift with the wind chosen in settings (left / right / gusts)
   overlap?: boolean;     // standing things ('none' / 'sway': trees, clocks, glasses, pumpkins…) never overlap each other; true allows it
 }
 export interface DecorPack {
@@ -30,10 +34,10 @@ export interface DecorPack {
 }
 type Mode = 'static' | 'move';
 /** One thing at a time: 'auto' (holiday packs by their dates), 'none', a pack id, or 'pet:cat' / 'pet:dog' / 'pet:spider'. */
-interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; sel: string; mode: Mode; act: PetAction }
+interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; sel: string; mode: Mode; act: PetAction; wind: 'random' | 'left' | 'right' }
 
 const KEY = 'miniterm.decor.v1';
-const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto' };
+const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto', wind: 'random' };
 try { Object.assign(set, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
 set.speed = Math.min(3, Math.max(0.25, Number(set.speed) || 1));
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch { /* ignore */ } };
@@ -83,6 +87,10 @@ const KEYFRAMES = `
 @keyframes dc-bat-r { 0%,100% { transform: rotate(18deg) } 50% { transform: rotate(-16deg) } }
 @keyframes dc-flicker { 0%,100% { opacity: .72 } 14% { opacity: 1 } 22% { opacity: .52 } 36% { opacity: .96 } 58% { opacity: .65 } 74% { opacity: 1 } 88% { opacity: .78 } }
 @keyframes dc-dangle { 0%,100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(3px) rotate(3deg) } }
+@keyframes dc-leaf-ga { 0% { transform: translate3d(-18px,-8vh,0) rotate(-18deg); opacity: 0 } 8% { opacity: .96 } 22% { transform: translate3d(52px,18vh,0) rotate(32deg) } 38% { transform: translate3d(-34px,38vh,0) rotate(-26deg) } 58% { transform: translate3d(68px,62vh,0) rotate(48deg) } 78% { transform: translate3d(8px,86vh,0) rotate(-12deg); opacity: .92 } 92% { opacity: .7 } 100% { transform: translate3d(58px,110vh,0) rotate(68deg); opacity: 0 } }
+@keyframes dc-leaf-gb { 0% { transform: translate3d(24px,-8vh,0) rotate(22deg); opacity: 0 } 8% { opacity: .95 } 25% { transform: translate3d(-56px,20vh,0) rotate(-38deg) } 46% { transform: translate3d(30px,45vh,0) rotate(24deg) } 68% { transform: translate3d(-66px,72vh,0) rotate(-46deg) } 88% { opacity: .85 } 100% { transform: translate3d(-22px,110vh,0) rotate(28deg); opacity: 0 } }
+@keyframes dc-leaf-gl { 0% { transform: translate3d(90px,-8vh,0) rotate(12deg); opacity: 0 } 10% { opacity: .96 } 32% { transform: translate3d(18px,28vh,0) rotate(-34deg) } 56% { transform: translate3d(-44px,56vh,0) rotate(18deg) } 82% { transform: translate3d(-118px,86vh,0) rotate(-48deg); opacity: .85 } 100% { transform: translate3d(-175px,110vh,0) rotate(-88deg); opacity: 0 } }
+@keyframes dc-leaf-gr { 0% { transform: translate3d(-90px,-8vh,0) rotate(-12deg); opacity: 0 } 10% { opacity: .96 } 32% { transform: translate3d(-14px,28vh,0) rotate(36deg) } 56% { transform: translate3d(46px,56vh,0) rotate(-16deg) } 82% { transform: translate3d(122px,86vh,0) rotate(52deg); opacity: .85 } 100% { transform: translate3d(178px,110vh,0) rotate(92deg); opacity: 0 } }
 /* special parts of a drawing (a pack just puts these classes on <g> or shapes); --ph = phase of this copy */
 #decor .fw-ray, #decor .fw-ray-b, #decor .fw-ray-c { stroke-dasharray: 38; stroke-dashoffset: 38; animation: dc-fw-shoot 3.8s cubic-bezier(.18,.85,.3,1) infinite; animation-delay: var(--ph, 0s); }
 #decor .fw-ray-b { animation-delay: calc(-1.3s + var(--ph, 0s)); } #decor .fw-ray-c { animation-delay: calc(-2.4s + var(--ph, 0s)); }
@@ -157,6 +165,7 @@ const KEYFRAMES = `
 #decor { position: fixed; inset: 0; z-index: 100; pointer-events: none; overflow: hidden; color: var(--decor-color, var(--accent)); opacity: var(--decor-opacity, .35); }
 #decor.paused *, #decor.still * { animation-play-state: paused !important; }
 #decor .m-sway { transform-origin: 50% 0; }
+#decor .m-sway.atb { transform-origin: 50% 100%; }
 #decor .dcx, #decor .dci { width: 100%; height: 100%; }
 #decor .dc { position: absolute; will-change: transform; }
 #decor .dc svg { width: 100%; height: 100%; display: block; overflow: visible; }
@@ -175,6 +184,12 @@ function rectFor(z: Zone): [number, number, number, number] {
   if (z === 'corners') return pick(CORNERS);
   return RECTS[z];
 }
+
+// places of a designed layout (percent of the window width from the left edge; the box is kept inside the window)
+const BOTTOM_X = ['4%', '16%', '28%', '70%', '82%', '90%', '10%', '58%', '38%', '76%'];
+const TOP_X = ['14%', '74%', '42%', '84%', '24%', '58%', '68%', '32%'];
+const EDGE_POS: Slot[] = [{ l: '3%', t: '15%' }, { r: '3%', t: '16%' }, { l: '4%', b: '20%' }, { r: '4%', b: '22%' }, { l: '20%', t: '10%' }, { r: '20%', t: '11%' }, { l: '2%', t: '48%' }, { r: '2%', t: '50%' }, { l: '30%', b: '8%' }, { r: '30%', b: '8%' }];
+const CORNER_POS: Slot[] = [{ l: '10px', b: '4px' }, { r: '10px', b: '4px' }, { l: '10px', t: '42px' }, { r: '10px', t: '42px' }];
 
 function cleanSvg(src: string): SVGElement | null {
   // a pack's <svg> has no xmlns: without it the XML parser puts it in no namespace and the browser draws nothing
@@ -223,12 +238,18 @@ export function render() {
   host.style.setProperty('--decor-color', set.color === 'accent' ? 'var(--accent)' : 'var(--text-secondary)');
   host.classList.toggle('paused', document.hidden);
   const kids: HTMLElement[] = [];
-  const wind = Math.random() < 0.5;
-  const solid: { l: number; t: number; w: number; h: number }[] = [];
+  const wind = set.wind === 'random' ? Math.random() < 0.5 : set.wind === 'right';
+  // a designed layout, not a random scatter: standing things stand on the bottom edge, top ones hang under the title, corners and edges have fixed places;
+  // sizes follow the window (a small window gets smaller drawings)
+  const fit = Math.max(0.6, Math.min(1, innerWidth / 1200, innerHeight / 760)), compact = innerWidth < 900 || innerHeight < 560;
+  const used = { bottom: 0, top: 0, edges: 0, corners: 0 };
+  let phase = 0;
   for (const { p, m } of active) {
     for (const it of p.items) {
       const motion = it.motion ?? 'float', zone = it.zone ?? 'edges', [s0, s1] = it.size ?? [18, 34];
-      const n = Math.max(1, Math.round((it.count ?? 6) * set.density));
+      const slots = it.slots?.length ? it.slots : null;
+      let n = Math.max(1, Math.round((it.count ?? 6) * set.density));
+      if (slots) n = Math.min(n, slots.length);
       const dur = (it.speed ?? DEFAULT_SPEED[motion]) || 1;
       if (it.band) {
         const svg = cleanSvg(it.svg);
@@ -242,34 +263,44 @@ export function render() {
         }
         continue;
       }
+      const long = motion === 'fall' || motion === 'rise' || motion === 'drift' || motion === 'rain';
       for (let i = 0; i < n; i++) {
         const svg = cleanSvg(it.svg); if (!svg) break;
         const el = document.createElement('div'); el.className = 'dc m-' + motion;
-        const sz = s0 + Math.random() * Math.max(0, s1 - s0), [x0, x1, y0, y1] = rectFor(zone);
-        const long = motion === 'fall' || motion === 'rise' || motion === 'drift' || motion === 'rain';
-        el.style.width = el.style.height = sz.toFixed(0) + 'px';
-        // always inside the window: the box is clamped so that even with the motion's own swing nothing is cut off by the edge
+        const slot = slots ? slots[i] : null;
+        const sz = Math.round(slot?.w ? slot.w * fit : (s0 + Math.random() * Math.max(0, s1 - s0)) * (zone === 'bottom' ? 1.25 * fit : 1));
+        el.style.width = el.style.height = sz + 'px';
         const mg = motion === 'none' ? 2 : motion === 'fall' || motion === 'rise' || motion === 'rain' ? 14 : 12;
-        const keep = (pc: number) => `clamp(${mg}px, calc(${pc.toFixed(1)}% - ${(sz / 2).toFixed(0)}px), calc(100% - ${(sz + mg).toFixed(0)}px))`;
-        const isSolid = it.overlap !== true && (motion === 'none' || motion === 'sway');
-        if (isSolid) {
-          // standing things take a free spot (a gap of 6px around each); if there is none, the copy is simply left out
-          const W = innerWidth, H = innerHeight, cl = (v: number, hi: number) => Math.max(mg, Math.min(hi, v));
-          let spot: { l: number; t: number } | null = null;
-          for (let k = 0; k < 40 && !spot; k++) {
-            const [a0, a1, b0, b1] = rectFor(zone);
-            const l = cl((a0 + Math.random() * (a1 - a0)) / 100 * W - sz / 2, W - sz - mg), t = cl((b0 + Math.random() * (b1 - b0)) / 100 * H - sz / 2, H - sz - mg);
-            if (!solid.some(r => l < r.l + r.w + 6 && l + sz + 6 > r.l && t < r.t + r.h + 6 && t + sz + 6 > r.t)) spot = { l, t };
+        // left edge as a CSS length, kept inside the window
+        const inside = (l: string) => `min(${l}, calc(100% - ${sz + mg}px))`;
+        let at: Slot | null = slot;
+        if (!at && !long) {
+          if (zone === 'bottom') at = { l: BOTTOM_X[used.bottom++ % BOTTOM_X.length], b: '2px' };
+          else if (zone === 'top') at = { l: TOP_X[used.top++ % TOP_X.length], t: compact ? '22px' : '38px' };
+          else if (zone === 'corners') at = CORNER_POS[used.corners++ % CORNER_POS.length];
+          else if (zone === 'edges') at = EDGE_POS[used.edges++ % EDGE_POS.length];
+          else { // sides / left / right: alternate sides, spread down the height
+            const left = zone === 'left' ? true : zone === 'right' ? false : i % 2 === 0, off = (compact ? 4 : 10) + Math.round(Math.random() * (compact ? 18 : 34)) + 'px', t = 12 + Math.round(((i + 0.4) / n) * 72) + '%';
+            at = left ? { l: off, t } : { r: off, t };
           }
-          if (!spot) continue;
-          solid.push({ l: spot.l, t: spot.t, w: sz, h: sz });
-          el.style.left = spot.l.toFixed(0) + 'px'; el.style.top = spot.t.toFixed(0) + 'px';
-        } else {
-          el.style.left = keep(x0 + Math.random() * (x1 - x0));
-          // falling / rising things travel the whole window height inside their strip; drifting ones cross the width inside theirs
-          el.style.top = long && motion !== 'drift' ? '0' : keep(y0 + Math.random() * (y1 - y0));
         }
-        if (motion === 'drift') el.style.left = '0';
+        if (motion === 'drift') {
+          el.style.left = '0';
+          el.style.top = at?.t ?? (compact ? 24 : 46) + (i % 2) * (compact ? 14 : 20) + 'px'; // clouds, gulls, bats cross the window at a fixed height
+        } else if (long) {
+          // falling / rising things travel the whole window height inside their strip (or from the slot's column)
+          const [x0, x1] = rectFor(zone);
+          el.style.left = slot?.l ? inside(slot.l) : `clamp(${mg}px, calc(${(x0 + Math.random() * (x1 - x0)).toFixed(1)}% - ${(sz / 2).toFixed(0)}px), calc(100% - ${(sz + mg).toFixed(0)}px))`;
+          el.style.top = '0';
+        } else if (at) {
+          if (at.l) el.style.left = inside(at.l); if (at.r) el.style.right = at.r;
+          if (at.t) el.style.top = at.t; if (at.b) { el.style.bottom = at.b; el.classList.add('atb'); }
+          if (at.z) el.style.zIndex = String(at.z);
+        }
+        { // tilt / mirror of this place
+          const tf = (slot?.flip ? 'scaleX(-1) ' : '') + (slot?.rot ? `rotate(${slot.rot}deg)` : '');
+          if (tf) { svg.style.transform = tf; svg.style.transformOrigin = '50% 100%'; }
+        }
         const frozen = m === 'static';
         const run = (node: HTMLElement, name: string, d0: number, ease: string, extra = '') => {
           const d = d0 / set.speed; // the user's speed setting: 2 = twice as fast
@@ -278,7 +309,11 @@ export function render() {
         };
         let inner: HTMLElement = el;
         if (motion !== 'none') {
-          if (motion === 'fall') {
+          if (motion === 'fall' && it.wind) {
+            // leaves in the wind: random = gusts (each copy one of two paths), left / right = a steady drift that way
+            const nm = set.wind === 'left' ? 'dc-leaf-gl' : set.wind === 'right' ? 'dc-leaf-gr' : i % 2 ? 'dc-leaf-gb' : 'dc-leaf-ga';
+            run(el, nm, dur * (0.8 + Math.random() * 0.45), set.wind === 'random' ? 'ease-in-out' : 'linear');
+          } else if (motion === 'fall') {
             // every flake is a bit different: its own speed, uneven pace (3 variants), a sideways sway of its own width, and some of them turn
             const d = dur * (0.55 + Math.random() * 1.1);
             run(el, ['dc-fall', 'dc-fall-a', 'dc-fall-b', 'dc-fall-c'][Math.floor(Math.random() * 4)], d, 'linear');
@@ -301,7 +336,7 @@ export function render() {
           }
         }
         // special parts (firework rays, clinking glasses, clock hand...) get a phase of their own; frozen ones stop on their best frame
-        const ph = !frozen ? -Math.random() * 10 : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.fw-bloom-main, .fw-bloom-willow') ? -2.3 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
+        const ph = !frozen ? (slot && it.overlap ? -(phase++ * 1.35) : -Math.random() * 10) : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.fw-bloom-main, .fw-bloom-willow') ? -2.3 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
         svg.style.setProperty('--ph', ph.toFixed(2) + 's');
         if (frozen) el.classList.add('frz');
         // parts of a drawing marked class="glow" (tree toys, candle flames) light up and fade one by one; not on tiny copies
@@ -378,6 +413,10 @@ export function decorSettings(): HTMLElement {
   for (const [v, l] of [[0.5, t('Реже')], [1, t('Обычно')], [2, t('Чаще')]] as [number, string][]) { const o = document.createElement('option'); o.value = String(v); o.textContent = l; dn.append(o); }
   dn.value = String(set.density); dn.onchange = () => { set.density = Number(dn.value) as Settings['density']; again(); };
   mk(t('Плотность'), dn);
+  const wd = document.createElement('select'); wd.className = 'field';
+  for (const [v, l] of [['random', t('Ветер случайный')], ['left', t('Ветер дует влево')], ['right', t('Ветер дует вправо')]] as [string, string][]) { const o = document.createElement('option'); o.value = v; o.textContent = l; wd.append(o); }
+  wd.value = set.wind; wd.onchange = () => { set.wind = wd.value as Settings['wind']; again(); };
+  mk(t('Ветер (дождь, листья)'), wd);
   const cl = document.createElement('select'); cl.className = 'field';
   for (const [v, l] of [['accent', t('Цвет акцента темы')], ['text', t('Цвет текста темы')]] as [string, string][]) { const o = document.createElement('option'); o.value = v; o.textContent = l; cl.append(o); }
   cl.value = set.color; cl.onchange = () => { set.color = cl.value as Settings['color']; again(); };

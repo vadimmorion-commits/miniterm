@@ -12,7 +12,7 @@ export default {
   items: [
     { svg: bat, zone: 'top', count: 3, size: [22, 34], motion: 'drift', speed: 44 },
     { svg: ghost, zone: 'sides', count: 2, size: [24, 34], motion: 'float', speed: 6.5 },
-    { svg: web, zone: 'corners', count: 2, size: [34, 44], motion: 'none' },
+    { svg: web, zone: 'corners', count: 2, size: [34, 44], motion: 'none', slots: [{r: '0px', t: '38px', w: 82}, {l: '0px', t: '38px', w: 82, flip: true}] },
     { svg: pumpkin, zone: 'bottom', count: 2, size: [34, 44], motion: 'none' },
   ],
 };

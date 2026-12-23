@@ -71,3 +71,44 @@ test('декор: набор по умолчанию «Авто по празд�
   await page.waitForTimeout(500);
   expect((await decorSet(page)).sel ?? 'auto').toBe('auto');
 });
+
+const LAYOUT = `export default { kind: 'decor', id: 'e2e-layout', title: 'Раскладка', strings: {}, items: [
+  { svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', zone: 'bottom', count: 3, size: [30, 40], motion: 'none' },
+  { svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', zone: 'top', count: 2, size: [30, 40], motion: 'none' },
+  { svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', zone: 'bottom', count: 2, size: [30, 40], motion: 'sway', slots: [{ l: '3%', b: '2px', rot: -6 }, { r: '3%', b: '2px', rot: 6 }] },
+  { svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>', zone: 'sides', count: 3, size: [14, 18], motion: 'fall', wind: true, slots: [{ l: '10%' }, { l: '50%' }, { l: '90%' }] } ] };`;
+
+test('декор: нижние стоят на нижней кромке, верхние под заголовком, ветер выбирается и запоминается', async ({ page }) => {
+  const errors = await openApp(page, { ui: { webgl: false } });
+  await page.evaluate(([src]) => {
+    const mt = (window as any).__mt;
+    mt.override('plugins_catalog', () => JSON.stringify({ version: 1, plugins: [{ file: 'decor-l.js', kind: 'decor', id: 'e2e-layout', title: 'Раскладка', uk: 'Розкладка', en: 'Layout', holiday: false }] }));
+    mt.override('plugin_install', () => src);
+  }, [LAYOUT]);
+  await openDecor(page);
+  await page.getByRole('button', { name: 'Скачать наборы…' }).click();
+  await page.getByRole('button', { name: 'Скачать выбранные' }).click();
+  await expect(page.locator('#decorBox select').first().locator('option', { hasText: 'Раскладка' })).toHaveCount(1, { timeout: 8000 });
+  await page.locator('#decorBox select').first().selectOption({ label: 'Раскладка' });
+  await expect(page.locator('.dc').first()).toBeAttached();
+  const vh = await page.evaluate(() => innerHeight);
+  const r = await page.evaluate(() => [...document.querySelectorAll('#decor .dc')].map(e => { const b = e.getBoundingClientRect(); return { cls: e.className, top: b.top, bottom: b.bottom, left: b.left, right: b.right }; }));
+  const bottom = r.filter(x => /m-none/.test(x.cls) && x.bottom > vh - 20);
+  expect(bottom.length).toBe(3); // three standing things sit right on the bottom edge (not floating at random heights)
+  for (const b of bottom) expect(vh - b.bottom).toBeLessThanOrEqual(6);
+  const top = r.filter(x => /m-none/.test(x.cls) && Math.abs(x.top - 38) < 3);
+  expect(top.length).toBe(2);
+  expect(r.every(x => x.left >= -1 && x.right <= 1300)).toBe(true);
+  // the slotted pair stands at the bottom left and right corners
+  const sw = r.filter(x => /m-sway/.test(x.cls));
+  expect(sw.length).toBe(2);
+  expect(Math.min(...sw.map(x => x.left))).toBeLessThan(60);
+  // wind: the choice is remembered and the leaves take the chosen path
+  const wind = page.locator('#decorBox select').nth(3);
+  await wind.selectOption({ label: 'Ветер дует влево' });
+  expect((await decorSet(page)).wind).toBe('left');
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#decor .m-fall')].map(e => (e as HTMLElement).style.animationName).join())).toContain('dc-leaf-gl');
+  await wind.selectOption({ label: 'Ветер дует вправо' });
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#decor .m-fall')].map(e => (e as HTMLElement).style.animationName).join())).toContain('dc-leaf-gr');
+  expect(errors).toEqual([]);
+});

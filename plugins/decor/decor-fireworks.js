@@ -9,9 +9,9 @@ export default {
   title: 'Салют',
   strings: { 'Салют': { uk: 'Салют', en: 'Fireworks' } },
   items: [
-    { svg: chrysanthemum, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true },
-    { svg: willow, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true },
-    { svg: crossette, zone: 'edges', count: 2, size: [80, 100], motion: 'none', overlap: true },
+    { svg: chrysanthemum, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true, slots: [{l: '6%', t: '38px', w: 173}, {r: '7%', t: '44px', w: 167}] },
+    { svg: willow, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true, slots: [{l: '30%', t: '58px', w: 155}, {r: '26%', t: '36px', w: 149}] },
+    { svg: crossette, zone: 'edges', count: 2, size: [80, 100], motion: 'none', overlap: true, slots: [{l: '18%', t: '66px', w: 137}, {r: '18%', t: '64px', w: 140}] },
     { svg: spark, zone: 'sides', count: 2, size: [18, 26], motion: 'rise', speed: 14 },
   ],
 };

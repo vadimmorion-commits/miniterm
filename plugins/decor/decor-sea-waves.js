@@ -10,8 +10,8 @@ export default {
   strings: { 'Морские волны': { uk: 'Морські хвилі', en: 'Sea waves' } },
   items: [
     { svg: waveCrest, zone: 'bottom', count: 1, size: [80, 80], motion: 'none', band: true },
-    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'twinkle', speed: 7 },
-    { svg: gull, zone: 'top', count: 4, size: [18, 38], motion: 'drift', speed: 36 },
-    { svg: gullFar, zone: 'top', count: 3, size: [12, 18], motion: 'drift', speed: 58 },
+    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'twinkle', speed: 7, slots: [{r: '15%', t: '42px', w: 48}] },
+    { svg: gull, zone: 'top', count: 4, size: [18, 38], motion: 'drift', speed: 36, slots: [{t: '98px', w: 20}, {t: '97px', w: 27}, {t: '69px', w: 35}, {t: '68px', w: 42}] },
+    { svg: gullFar, zone: 'top', count: 3, size: [12, 18], motion: 'drift', speed: 58, slots: [{t: '46px', w: 14}, {t: '62px', w: 18}, {t: '78px', w: 21}] },
   ],
 };

@@ -16,8 +16,8 @@ export default {
     { svg: cloud, zone: 'top', count: 1, size: [28, 38], motion: 'drift', speed: 62 },
     { svg: cloudLong, zone: 'top', count: 1, size: [32, 44], motion: 'drift', speed: 78 },
     { svg: cloudPuff, zone: 'top', count: 1, size: [22, 32], motion: 'drift', speed: 54 },
-    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'none' },
-    { svg: moon, zone: 'top', count: 1, size: [28, 38], motion: 'none' },
-    { svg: star, zone: 'top', count: 2, size: [13, 20], motion: 'none' },
+    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'none', slots: [{r: '12%', t: '48px', w: 42}] },
+    { svg: moon, zone: 'top', count: 1, size: [28, 38], motion: 'none', slots: [{r: '14%', t: '48px', w: 38}] },
+    { svg: star, zone: 'top', count: 2, size: [13, 20], motion: 'none', slots: [{l: '16%', t: '56px', w: 20}, {l: '34%', t: '46px', w: 17}] },
   ],
 };

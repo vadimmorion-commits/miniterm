@@ -12,11 +12,11 @@ export default {
   dates: { from: '03-05', to: '03-09' },
   strings: { '8 Марта': { uk: '8 Березня', en: '8 March' } },
   items: [
-    { svg: tulipBouquet, zone: 'bottom', count: 2, size: [36, 44], motion: 'sway', speed: 8.2 },
-    { svg: peony, zone: 'bottom', count: 2, size: [30, 40], motion: 'sway', speed: 7.4 },
-    { svg: tulip, zone: 'bottom', count: 2, size: [26, 36], motion: 'sway', speed: 6.4 },
-    { svg: lilyOfValley, zone: 'bottom', count: 2, size: [28, 38], motion: 'sway', speed: 7 },
-    { svg: mimosa, zone: 'bottom', count: 2, size: [30, 40], motion: 'sway', speed: 7.8 },
+    { svg: tulipBouquet, zone: 'bottom', count: 2, size: [36, 44], motion: 'sway', speed: 8.2, slots: [{l: '3%', b: '2px', rot: -6, z: 4}, {r: '3%', b: '2px', rot: 6, z: 4}] },
+    { svg: peony, zone: 'bottom', count: 2, size: [30, 40], motion: 'sway', speed: 7.4, slots: [{l: '12%', b: '1px', rot: -9, z: 3}, {r: '12%', b: '1px', rot: 9, z: 3}] },
+    { svg: tulip, zone: 'bottom', count: 2, size: [26, 36], motion: 'sway', speed: 6.4, slots: [{l: '8%', b: '3px', rot: 8, z: 5}, {r: '8%', b: '3px', rot: -8, z: 5}] },
+    { svg: lilyOfValley, zone: 'bottom', count: 2, size: [28, 38], motion: 'sway', speed: 7, slots: [{l: '18%', b: '0px', rot: 5, z: 2}, {r: '18%', b: '0px', rot: -5, z: 2}] },
+    { svg: mimosa, zone: 'bottom', count: 2, size: [30, 40], motion: 'sway', speed: 7.8, slots: [{l: '23%', b: '1px', rot: -10, z: 1}, {r: '23%', b: '1px', rot: 10, z: 1}] },
     { svg: butterfly, zone: 'edges', count: 3, size: [18, 28], motion: 'float', speed: 6.2 },
   ],
 };

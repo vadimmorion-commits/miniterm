@@ -10,7 +10,7 @@ export default {
   dates: { from: '12-25', to: '01-10' },
   strings: { 'Новый год': { uk: 'Новий рік', en: 'New Year' } },
   items: [
-    { svg: firework, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true },
+    { svg: firework, zone: 'top', count: 2, size: [84, 104], motion: 'none', overlap: true, slots: [{l: '10%', t: '40px', w: 164}, {r: '10%', t: '50px', w: 146}, {l: '42%', t: '38px', w: 137}] },
     { svg: bubbles, zone: 'sides', count: 5, size: [16, 26], motion: 'rise', speed: 18 },
     { svg: champagne, zone: 'bottom', count: 1, size: [38, 44], motion: 'none' },
     { svg: clock, zone: 'bottom', count: 1, size: [38, 44], motion: 'none' },
