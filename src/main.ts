@@ -597,18 +597,23 @@ async function saveScreens() {
 }
 window.setInterval(() => { saveNow(); void saveScreens(); }, 60_000);
 
+const glNoted = new Set<number>();
 function setWebgl(p: Pane, on: boolean) {
   if (!on) { p.gl?.dispose(); p.gl = undefined; return; }
   if (p.gl) return;
+  // a note before and after: if the page ever hangs inside the WebGL setup, the last line of hang.log names the pane
+  const noted = glNoted.has(p.id); glNoted.add(p.id);
+  if (!noted) void invoke('js_beat', { note: `webgl: creating for pane ${p.id}` }).catch(() => {});
   try {
     const gl = new WebglAddon();
     gl.onContextLoss(() => { gl.dispose(); if (p.gl === gl) p.gl = undefined; });
     p.term.loadAddon(gl);
     p.gl = gl;
   } catch { /* DOM renderer fallback */ }
+  if (!noted) void invoke('js_beat', { note: `webgl: created for pane ${p.id}` }).catch(() => {});
 }
 
-async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec; lazyGl?: boolean } = {}): Promise<number> {
+async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec } = {}): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
   el.className = 'pane';
@@ -661,8 +666,8 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     const clean = opts.screen.replace(/\x1b\[\?[0-9;]*[hl]/g, '');
     if (clean.trim()) pane.restore = clean; // written in spawnPane, after the first fit (the row count is final only then)
   }
-  // restored panes of tabs that are not on screen get their WebGL context when the tab is first shown (resyncPane): creating all of them at start-up cost hundreds of ms
-  if (!opts.lazyGl) setWebgl(pane, ui.webgl);
+  // WebGL is created with the pane (as before 0.7.36). A lazy creation on the first tab switch (0.7.36-0.7.42) was suspected of a never-ending page freeze, see hang.log 2026-12-23 09:12
+  setWebgl(pane, ui.webgl);
 
   // "jump to the end" button: shown only while the view is scrolled up from the bottom (Ctrl+Shift+End does the same)
   const toBottom = document.createElement('button');
@@ -2349,14 +2354,14 @@ $fq.addEventListener('input', () => { clearTimeout(fqTimer); fqTimer = window.se
 
 // ---------- boot ----------
 let savedScreens: Record<string, string> = {};
-async function restoreNode(s: SNode, ids: number[], lazyGl = false): Promise<Node> {
+async function restoreNode(s: SNode, ids: number[]): Promise<Node> {
   if (s.t === 'leaf') {
-    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent, lazyGl });
+    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent });
     ids.push(id);
     return { t: 'leaf', id };
   }
-  const a = await restoreNode(s.a, ids, lazyGl);
-  const b = await restoreNode(s.b, ids, lazyGl);
+  const a = await restoreNode(s.a, ids);
+  const b = await restoreNode(s.b, ids);
   return { t: 'split', dir: s.dir, a, b, r: s.r };
 }
 
@@ -2450,9 +2455,9 @@ mark('module');
   try { savedScreens = JSON.parse(await invoke<string>('store_read', { name: 'screens.json' }) || '{}'); } catch { savedScreens = {}; }
   mark('screens');
   if (st) {
-    for (const [ti, t] of st.tabs.entries()) {
+    for (const t of st.tabs) {
       const ids: number[] = [];
-      const root = await restoreNode(t.root, ids, ti !== st.activeTab);
+      const root = await restoreNode(t.root, ids);
       tabs.push({ root, active: ids[Math.min(t.active, ids.length - 1)] ?? ids[0], name: cleanName(t.name) });
     }
     mark('panes');
