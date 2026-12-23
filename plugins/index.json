@@ -3,7 +3,7 @@
   "plugins": [
     {
       "file": "decor-womens-day.js",
-      "sha256": "cefdc1d315e9e8165ad771babb0aa288ffa2c78503f0a365124ad037b59cb6a8",
+      "sha256": "6bc46b6363d14f28b5d842aa1509f83bdfe46c3d82c6f6e6875a1a029607b7d9",
       "kind": "decor",
       "id": "womens-day",
       "title": "8 Марта",
@@ -31,7 +31,7 @@
     },
     {
       "file": "decor-new-year.js",
-      "sha256": "3df60b1ba61b34ab3df74f1b3b43c9df966204819ad0583aba5e7005fb22665c",
+      "sha256": "58fe2b84486cd6c81f594393a27171c516380c06065de87606a678260a11fcb7",
       "kind": "decor",
       "id": "new-year",
       "title": "Новый год",
@@ -41,6 +41,20 @@
       "dates": {
         "from": "12-25",
         "to": "01-10"
+      }
+    },
+    {
+      "file": "decor-autumn.js",
+      "sha256": "efc539ea90929d38b6a991d7efe4e70b46f299611201f2e440d49fbb09f0a456",
+      "kind": "decor",
+      "id": "autumn",
+      "title": "Осень",
+      "uk": "Осінь",
+      "en": "Autumn",
+      "holiday": true,
+      "dates": {
+        "from": "09-15",
+        "to": "11-15"
       }
     },
     {
@@ -117,7 +131,7 @@
     },
     {
       "file": "decor-sea-waves.js",
-      "sha256": "35d6079942b52d8c15570fdeae9ff04d257d14a69118aca6a5ad54caff66b379",
+      "sha256": "42a1ecefda4b8d6bdc1312b0907beff4818660f444d01e115b34e6406630b830",
       "kind": "decor",
       "id": "sea-waves",
       "title": "Морские волны",
@@ -128,7 +142,7 @@
     },
     {
       "file": "decor-fireworks.js",
-      "sha256": "c514439f0a83fbc8c54148baeaae216633f82c944b173b45102a9585c253f851",
+      "sha256": "a0103848597a832006f1de087ed081854c4d4efa3dbb75ad3f731d6cb29deea5",
       "kind": "decor",
       "id": "fireworks",
       "title": "Салют",

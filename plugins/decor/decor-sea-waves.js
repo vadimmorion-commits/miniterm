@@ -1,6 +1,7 @@
-const waveCrest = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2 30c5.5-7 11-7 16.5 0s11 7 16.5 0 8-7 11-3.2"/><path d="M6 37c4.5-4.5 9-4.5 13.5 0s9 4.5 13.5 0 7-4 10-1.5" stroke-width="1.2"/></svg>`;
+const waveCrest = `<svg viewBox="0 0 600 90" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-linecap="round"><g transform="scale(1.5 1.25)"><path class="sea-glint-line" d="M292 14h42" stroke-width="1.2" stroke-opacity="0.48"/><path class="sea-glint-line" d="M300 22h32" stroke-width="1.15" stroke-opacity="0.42"/><path class="sea-glint-line" d="M286 31h50" stroke-width="1.3" stroke-opacity="0.38"/><path class="sea-glint-line" d="M304 42h28" stroke-width="1.1" stroke-opacity="0.34"/><path class="sea-glint-line" d="M296 54h40" stroke-width="1.2" stroke-opacity="0.28"/></g><g class="sea-swell-a"><g class="sea-band-far"><path d="M0 24 Q75 18 150 24 T300 24 T450 24 T600 24 T750 24 T900 24 T1050 24 T1200 24" stroke-width="1.15" stroke-opacity="0.36"/><path d="M0 32 Q60 27 120 32 T240 32 T360 32 T480 32 T600 32 T720 32 T840 32 T960 32 T1080 32 T1200 32" stroke-width="1" stroke-opacity="0.24"/></g></g><g class="sea-swell-b"><g class="sea-band-mid"><path d="M0 44 Q55 34 115 44 Q180 54 240 44 Q295 34 355 44 Q420 54 480 44 Q540 34 600 44 Q655 34 715 44 Q780 54 840 44 Q895 34 955 44 Q1020 54 1080 44 Q1140 34 1200 44" stroke-width="1.4" stroke-opacity="0.62"/><path d="M35 41 q20 -3.5 40 0 M275 41 q20 -3.5 40 0 M520 41 q20 -3.5 40 0 M635 41 q20 -3.5 40 0 M875 41 q20 -3.5 40 0 M1120 41 q20 -3.5 40 0" stroke-width="1" stroke-opacity="0.45"/><path d="M0 56 Q80 49 160 56 T320 56 T480 56 T640 56 T800 56 T960 56 T1120 56 T1200 56" stroke-width="1.05" stroke-opacity="0.32"/></g></g><g class="sea-swell-a"><g class="sea-band-near"><path d="M0 68 C45 55, 105 56, 150 68 C195 80, 255 78, 300 68 C345 55, 405 56, 450 68 C495 80, 555 78, 600 68 C645 55, 705 56, 750 68 C795 80, 855 78, 900 68 C945 55, 1005 56, 1050 68 C1095 80, 1155 78, 1200 68" stroke-width="1.65" stroke-opacity="0.88"/><path d="M52 63 q22 -4.5 44 0 M352 63 q22 -4.5 44 0 M652 63 q22 -4.5 44 0 M952 63 q22 -4.5 44 0" stroke-width="1.15" stroke-opacity="0.58"/><path d="M0 82 Q75 76 150 82 T300 82 T450 82 T600 82 T750 82 T900 82 T1050 82 T1200 82" stroke-width="1.1" stroke-opacity="0.4"/></g></g></svg>`;
 const sun = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle class="glow" cx="24" cy="24" r="7.5"/><path class="glow" d="M24 6v6M24 36v6M6 24h6M36 24h6M11.3 11.3l4.2 4.2M32.5 32.5l4.2 4.2M36.7 11.3l-4.2 4.2M15.5 32.5l-4.2 4.2"/><path d="M17.2 7.4l1.5 3.6M30.8 7.4l-1.5 3.6M40.6 17.2l-3.6 1.5M40.6 30.8l-3.6-1.5M30.8 40.6l-1.5-3.6M17.2 40.6l1.5-3.6M7.4 30.8l3.6-1.5M7.4 17.2l3.6 1.5" stroke-width="1.1"/></svg>`;
-const gull = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 26c5-7 12-7 18 1 6-8 13-8 18-1"/></svg>`;
+const gull = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="gull-bob"><g class="gull-wing-l"><path d="M24 26c-5-6.5-11.5-8.5-18.5-4.5 5 1 9 2.8 12.5 5.2"/></g><g class="gull-wing-r"><path d="M24 26c5-6.5 11.5-8.5 18.5-4.5-5 1-9 2.8-12.5 5.2"/></g><path d="M22.2 26.2q1.8 1.2 3.6 0" stroke-width="1.3"/></svg>`;
+const gullFar = `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" class="gull-far-glide"><path d="M8 24c4.5-5 10.5-5 16 1 5.5-6 11.5-6 16-1"/></svg>`;
 
 export default {
   kind: 'decor',
@@ -8,8 +9,9 @@ export default {
   title: 'Морские волны',
   strings: { 'Морские волны': { uk: 'Морські хвилі', en: 'Sea waves' } },
   items: [
-    { svg: waveCrest, zone: 'bottom', count: 4, size: [34, 44], motion: 'wave', speed: 8 },
-    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'twinkle', speed: 6.5 },
-    { svg: gull, zone: 'top', count: 2, size: [18, 28], motion: 'drift', speed: 48 },
+    { svg: waveCrest, zone: 'bottom', count: 1, size: [80, 80], motion: 'none', band: true },
+    { svg: sun, zone: 'top', count: 1, size: [32, 42], motion: 'twinkle', speed: 7 },
+    { svg: gull, zone: 'top', count: 4, size: [18, 38], motion: 'drift', speed: 36 },
+    { svg: gullFar, zone: 'top', count: 3, size: [12, 18], motion: 'drift', speed: 58 },
   ],
 };

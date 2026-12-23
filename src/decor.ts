@@ -16,6 +16,7 @@ export interface DecorItem {
   size?: [number, number]; // px, min..max (default [18, 34])
   motion?: Motion;       // default 'float'
   speed?: number;        // seconds for one cycle (default depends on the motion)
+  band?: boolean;        // a strip across the whole window width at the bottom (sea waves); size[1] = its height in px
   overlap?: boolean;     // standing things ('none' / 'sway': trees, clocks, glasses, pumpkins…) never overlap each other; true allows it
 }
 export interface DecorPack {
@@ -99,6 +100,54 @@ const KEYFRAMES = `
 #decor .bat-wing-r { transform-origin: 28px 23px; animation: dc-bat-r .65s ease-in-out infinite; animation-delay: var(--ph, 0s); }
 #decor .pumpkin-glow { animation: dc-flicker 2.8s ease-in-out infinite; animation-delay: var(--ph, 0s); }
 #decor .web-spider-dangle { transform-origin: 18px 18px; animation: dc-dangle 3.2s ease-in-out infinite; animation-delay: var(--ph, 0s); }
+/* 0.7.5x: parts ported from the AI Studio redesign (gulls, butterfly, autumn leaves, sea bands, firework stages) */
+@keyframes decor-gull-flap-l { 0%, 100% { transform: rotate(-16deg) scaleY(1); } 45% { transform: rotate(22deg) scaleY(0.88); } }
+@keyframes decor-gull-flap-r { 0%, 100% { transform: rotate(16deg) scaleY(1); } 45% { transform: rotate(-22deg) scaleY(0.88); } }
+@keyframes decor-gull-bob { 0%, 100% { transform: translateY(0px); } 45% { transform: translateY(2.2px); } }
+#decor .gull-wing-l { transform-origin: 24px 26px; animation: decor-gull-flap-l 1.1s ease-in-out infinite; }
+#decor .gull-wing-r { transform-origin: 24px 26px; animation: decor-gull-flap-r 1.1s ease-in-out infinite; }
+#decor .gull-bob { animation: decor-gull-bob 1.1s ease-in-out infinite; }
+#decor .gull-far-glide { animation: decor-gull-bob 2.2s ease-in-out infinite; }
+@keyframes decor-sea-scroll-slow { 0% { transform: translate3d(0, 0, 0); } 100% { transform: translate3d(-50%, 0, 0); } }
+@keyframes decor-sea-scroll-mid { 0% { transform: translate3d(-50%, 0, 0); } 100% { transform: translate3d(0, 0, 0); } }
+@keyframes decor-sea-swell-y { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-2.6px); } }
+@keyframes decor-sea-glint { 0%, 100% { opacity: 0.22; transform: scaleX(0.88); } 50% { opacity: 0.85; transform: scaleX(1.08); } }
+#decor .sea-band-far { animation: decor-sea-scroll-slow 34s linear infinite; }
+#decor .sea-band-mid { animation: decor-sea-scroll-mid 21s linear infinite; }
+#decor .sea-band-near { animation: decor-sea-scroll-slow 13.5s linear infinite; }
+#decor .sea-swell-a { animation: decor-sea-swell-y 5.6s ease-in-out infinite; }
+#decor .sea-swell-b { animation: decor-sea-swell-y 4.2s ease-in-out infinite -1.5s; }
+#decor .sea-glint-line { transform-box: fill-box; transform-origin: center; animation: decor-sea-glint 3.1s ease-in-out infinite; }
+#decor .sea-glint-line:nth-of-type(2n) { animation-delay: -1.1s; }
+#decor .sea-glint-line:nth-of-type(3n) { animation-delay: -2.1s; }
+@keyframes decor-butterfly-l { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(0.55); } }
+#decor .butterfly-wing-l { transform-origin: 24px 24px; animation: decor-butterfly-l 0.48s ease-in-out infinite; }
+#decor .butterfly-wing-r { transform-origin: 24px 24px; animation: decor-butterfly-l 0.48s ease-in-out infinite; }
+@keyframes decor-leaf-tumble { 0%, 100% { transform: scaleX(1) rotate(-6deg); } 50% { transform: scaleX(0.46) rotate(8deg); } }
+#decor .decor-leaf-tumble { transform-box: fill-box; transform-origin: center; animation: decor-leaf-tumble 2.6s ease-in-out infinite; }
+@keyframes fw-rocket-streak { 0% { stroke-dashoffset: 100; opacity: 0; } 4% { opacity: 0.95; } 25% { stroke-dashoffset: 0; opacity: 0.85; } 36% { stroke-dashoffset: -45; opacity: 0; } 100% { stroke-dashoffset: -100; opacity: 0; } }
+@keyframes fw-rocket-tip { 0% { transform: translateY(0px) scale(0.8); opacity: 0; } 4% { opacity: 1; } 24% { transform: translateY(-90px) scale(1.15); opacity: 1; } 28% { transform: translateY(-96px) scale(1.8); opacity: 0.95; } 34%, 100% { transform: translateY(-96px) scale(0.2); opacity: 0; } }
+@keyframes fw-apex-flash { 0%, 24% { opacity: 0; transform: scale(0.2); } 28% { opacity: 1; transform: scale(1.25); } 38% { opacity: 0; transform: scale(2.2); } 100% { opacity: 0; } }
+@keyframes fw-bloom-chrysanthemum { 0%, 26% { opacity: 0; transform: translateY(0px) scale(0.08); } 33% { opacity: 1; transform: translateY(0px) scale(0.72); } 58% { opacity: 0.95; transform: translateY(2px) scale(1.06); } 84% { opacity: 0.35; transform: translateY(10px) scale(1.12); } 100% { opacity: 0; transform: translateY(16px) scale(1.1); } }
+@keyframes fw-bloom-inner { 0%, 29% { opacity: 0; transform: translateY(0px) scale(0.08); } 38% { opacity: 1; transform: translateY(0px) scale(0.85); } 62% { opacity: 0.82; transform: translateY(2px) scale(1.04); } 88%, 100% { opacity: 0; transform: translateY(8px) scale(1.08); } }
+@keyframes fw-bloom-willow { 0%, 26% { opacity: 0; transform: translateY(0px) scale(0.12); } 38% { opacity: 1; transform: translateY(0px) scale(0.86); } 64% { opacity: 0.9; transform: translateY(8px) scale(1.06, 1.12); } 88% { opacity: 0.35; transform: translateY(22px) scale(1.04, 1.24); } 100% { opacity: 0; transform: translateY(28px) scale(1.0, 1.28); } }
+@keyframes fw-ember-scatter { 0%, 30% { opacity: 0; transform: translateY(0px) scale(0.25); } 40% { opacity: 1; transform: translateY(0px) scale(1.15); } 56% { opacity: 0.55; transform: translateY(3px) scale(0.9); } 68% { opacity: 1; transform: translateY(6px) scale(1.05); } 84% { opacity: 0.4; transform: translateY(12px) scale(0.7); } 100% { opacity: 0; transform: translateY(18px) scale(0.3); } }
+@keyframes fw-crossette-pop { 0%, 40% { opacity: 0; transform: translateY(0px) scale(0.1); } 48% { opacity: 1; transform: translateY(0px) scale(0.95); } 70% { opacity: 0.85; transform: translateY(4px) scale(1.1); } 90%, 100% { opacity: 0; transform: translateY(12px) scale(1.12); } }
+#decor .fw-launch-trail { stroke-dasharray: 28 76; stroke-dashoffset: 100; animation: fw-rocket-streak 4.8s cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
+#decor .fw-launch-head { transform-box: fill-box; transform-origin: center; animation: fw-rocket-tip 4.8s cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
+#decor .fw-flash-core { transform-box: fill-box; transform-origin: center; animation: fw-apex-flash 4.8s ease-out infinite; }
+#decor .fw-bloom-main { transform-box: fill-box; transform-origin: center; animation: fw-bloom-chrysanthemum 4.8s cubic-bezier(0.14, 0.84, 0.28, 1) infinite; }
+#decor .fw-bloom-inner { transform-box: fill-box; transform-origin: center; animation: fw-bloom-inner 4.8s cubic-bezier(0.16, 0.8, 0.32, 1) infinite; }
+#decor .fw-bloom-willow { transform-box: fill-box; transform-origin: 50% 15%; animation: fw-bloom-willow 5.6s cubic-bezier(0.18, 0.76, 0.32, 1) infinite; }
+#decor .fw-ember-ring { transform-box: fill-box; transform-origin: center; animation: fw-ember-scatter 4.8s ease-out infinite; }
+#decor .fw-cross-sub-a { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop 5.2s cubic-bezier(0.15, 0.82, 0.3, 1) infinite; }
+#decor .fw-cross-sub-b { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop 5.2s cubic-bezier(0.15, 0.82, 0.3, 1) infinite; animation-delay: 0.22s; }
+#decor .sea-band-far, #decor .sea-band-mid, #decor .sea-band-near { transform-box: fill-box; }
+#decor .sea-swell-a, #decor .sea-swell-b { transform-box: view-box; }
+#decor .dcband { overflow: hidden; }
+#decor .fw-launch-trail, #decor .fw-launch-head, #decor .fw-flash-core, #decor .fw-bloom-main, #decor .fw-bloom-inner, #decor .fw-bloom-willow, #decor .fw-ember-ring, #decor .fw-cross-sub-a, #decor .gull-wing-l, #decor .gull-wing-r, #decor .gull-bob, #decor .gull-far-glide, #decor .butterfly-wing-l, #decor .butterfly-wing-r, #decor .decor-leaf-tumble { animation-delay: var(--ph, 0s); }
+#decor .fw-cross-sub-b { animation-delay: calc(var(--ph, 0s) + .22s); }
+
 #decor.paused *, #decor.still * { animation-play-state: paused !important; }
 #decor .frz * { animation-play-state: paused !important; }
 @keyframes dc-day-sun { 0%,32% { opacity: .95; transform: translateY(0) scale(1) } 48%,84% { opacity: 0; transform: translateY(16px) scale(.82) } 100% { opacity: .95; transform: translateY(0) scale(1) } }
@@ -181,6 +230,18 @@ export function render() {
       const motion = it.motion ?? 'float', zone = it.zone ?? 'edges', [s0, s1] = it.size ?? [18, 34];
       const n = Math.max(1, Math.round((it.count ?? 6) * set.density));
       const dur = (it.speed ?? DEFAULT_SPEED[motion]) || 1;
+      if (it.band) {
+        const svg = cleanSvg(it.svg);
+        if (svg) {
+          const el = document.createElement('div'); el.className = 'dc dcband';
+          el.style.cssText = 'left:0;right:0;bottom:0;width:auto;height:' + Math.round(Math.min(120, s1)) + 'px';
+          svg.setAttribute('preserveAspectRatio', 'none');
+          svg.style.setProperty('--ph', '0s');
+          if (m === 'static') el.classList.add('frz');
+          el.append(svg); kids.push(el);
+        }
+        continue;
+      }
       for (let i = 0; i < n; i++) {
         const svg = cleanSvg(it.svg); if (!svg) break;
         const el = document.createElement('div'); el.className = 'dc m-' + motion;
@@ -240,7 +301,7 @@ export function render() {
           }
         }
         // special parts (firework rays, clinking glasses, clock hand...) get a phase of their own; frozen ones stop on their best frame
-        const ph = !frozen ? -Math.random() * 10 : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
+        const ph = !frozen ? -Math.random() * 10 : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.fw-bloom-main, .fw-bloom-willow') ? -2.3 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
         svg.style.setProperty('--ph', ph.toFixed(2) + 's');
         if (frozen) el.classList.add('frz');
         // parts of a drawing marked class="glow" (tree toys, candle flames) light up and fade one by one; not on tiny copies
