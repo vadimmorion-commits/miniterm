@@ -449,12 +449,25 @@ let waitSig = '', shownCount = -1;
 function alertWaiting(p: Pane) {
   p.wRemind = Date.now();
   if (aw.cfg.flash) void getCurrentWindow().requestUserAttention(UserAttentionType.Critical).catch(() => {});
-  if (aw.cfg.sound) aw.beep();
+  if (aw.cfg.sound) aw.beep(p.wst === 'quiet' ? 'quiet' : 'ask');
 }
+let watchWasOn = true;
 window.setInterval(() => {
+  if (!aw.cfg.enabled) {
+    // switched off: clear what was shown once, then do nothing at all (no screen reads, no regexes)
+    if (watchWasOn) {
+      watchWasOn = false;
+      for (const p of panes.values()) { p.wst = undefined; p.wq = ''; p.qSince = undefined; }
+      waitSig = ''; renderTabs(); shownCount = 0; aw.ticker('');
+      void getCurrentWindow().setTitle(WIN_TITLE).catch(() => {});
+    }
+    return;
+  }
+  watchWasOn = true;
   const now = Date.now();
   const cur = tabs[activeTab];
   let waiting = 0;
+  const ticks: string[] = []; let freshTick = false;
   for (const p of panes.values()) {
     let st: Pane['wst'];
     let q = '';
@@ -476,15 +489,25 @@ window.setInterval(() => {
       const was = p.wst;
       p.wst = st; p.wq = q; p.wAt = now;
       if (wants && !watched && was !== st) {
+        freshTick = true;
         alertWaiting(p);
         aw.journalAdd(key!, st!, screenTail(p, 15), j => { void invoke('store_write', { name: 'waits.json', text: j }).catch(() => {}); });
       }
     } else if (wants && !watched && aw.cfg.remindMin > 0 && now - (p.wRemind ?? p.wAt ?? now) >= aw.cfg.remindMin * 60_000) {
       alertWaiting(p);
     }
-    if (wants && !watched) waiting++;
+    if (wants && !watched) {
+      waiting++;
+      if ((st === 'ask' && aw.cfg.tickAsk) || (st === 'quiet' && aw.cfg.tickQuiet)) {
+        const tb = tabs.find(x => leaves(x.root).some(l => l.id === p.id));
+        const nm = tb?.name || basename(p.cwd) || 'shell';
+        ticks.push(st === 'ask' ? `${nm} · ${key}: ${t('ждёт ответа')}${p.wq ? ' — ' + p.wq : ''}` : `${nm} · ${key}: ${t('молчит')}`);
+      }
+    }
     if (watched) p.wRemind = now;
   }
+  const tk = ticks.join('   ●   ');
+  aw.ticker(tk, freshTick);
   const sig = tabs.map(tb => { const w = tabWait(tb); return w ? w.st[0] : '-'; }).join('');
   if (sig !== waitSig) { waitSig = sig; renderTabs(); }
   if (waiting !== shownCount) {

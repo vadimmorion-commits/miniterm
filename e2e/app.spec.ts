@@ -205,3 +205,33 @@ test('диагностика агентов: агент не включён в �
   await diagOpen(page, 'claude', 'Apply? (y/n)\r\n');
   await expect(page.locator('#tab-agents')).toContainText('не включён в наблюдение', { timeout: 8000 });
 });
+
+test('диагностика: «+ шаблон» можно отменить, строки из одних линий не показываются', async ({ page }) => {
+  await diagOpen(page, 'mlai', 'Proceed with deleting 3 files? Ответ: пожалуйста\r\n────────────────────\r\n');
+  const d = page.locator('#tab-agents');
+  await expect(d).toContainText('Вопрос не найден', { timeout: 8000 });
+  await expect(d.locator('.card div.mono').first()).toBeVisible();
+  expect(await d.locator('.card div.mono').allTextContents()).not.toContain('────────────────────');
+  expect((await d.locator('.card div.mono').allTextContents()).join('')).not.toContain('────');
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('miniterm.watch.v1') || '{}').agents?.mlai?.patterns ?? '');
+  await d.locator('.mono div', { hasText: 'Proceed with deleting' }).getByRole('button', { name: '+ шаблон' }).click();
+  await expect(d).toContainText('Шаблон добавлен');
+  await d.getByRole('button', { name: 'Отменить' }).click();
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('miniterm.watch.v1') || '{}').agents.mlai.patterns);
+  expect(after).toBe(before);
+});
+
+test('индикация агентов выключена: ни точек, ни оповещений', async ({ page }) => {
+  await agentSays(page, 'mlai', 'Apply? (y/n)\r\n', { enabled: false, agents: { mlai: { watch: true, silence: 0, patterns: '' } } });
+  await page.waitForTimeout(4000);
+  await expect(page.locator('#tablist .wdot')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
+});
+
+test('бегущая строка: появляется, пока агент ждёт, и убирается после ответа', async ({ page }) => {
+  await agentSays(page, 'mlai', 'Apply? (y/n)\r\n', { tickOn: true, agents: { mlai: { watch: true, silence: 0, patterns: '' } } });
+  await expect(page.locator('.agticker')).toContainText('ждёт ответа', { timeout: 10_000 });
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  await page.evaluate(i => (window as any).__mt.emit(`pty-data-${i}`, '\x1b[2J\x1b[Hdone, continuing\r\n'), id);
+  await expect(page.locator('.agticker')).toHaveCount(0, { timeout: 10_000 });
+});

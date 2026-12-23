@@ -890,3 +890,11 @@ body.toolswide #main { display:none; }
 .gamrow span { min-width:110px; }
 .gamrow input[type=range] { flex:1; }
 .bgmore { background:var(--bg-surface); color:var(--text-secondary); font-size:14px; line-height:1; }
+
+/* running line of the agent watcher */
+.agticker { position:fixed; left:0; right:0; height:24px; overflow:hidden; z-index:900; pointer-events:none; display:flex; align-items:center; background:color-mix(in srgb, var(--bg-elevated, #222) 92%, transparent); color:var(--text-primary); border-top:1px solid var(--border-default); border-bottom:1px solid var(--border-default); font-size:var(--text-sm); }
+.agticker[data-pos=bottom] { bottom:0; }
+.agticker[data-pos=top] { top:40px; }
+.agticker > span { position:absolute; left:100%; white-space:nowrap; font-weight:600; color:var(--accent); will-change:transform; }
+@keyframes agtick { from { transform:translateX(0); } to { transform:translateX(calc(-100% - 100vw)); } }
+@media (prefers-reduced-motion: reduce) { .agticker > span { animation:none !important; left:12px; } }
