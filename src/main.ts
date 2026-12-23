@@ -147,7 +147,7 @@ type Pane = {
   /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
   /** Screen text cached for saveScreens: a pane whose output has not changed is not read again (scrData = lastData at that read). */
   scrData?: number; scrText?: string; qSince?: number;
-  wst?: 'busy' | 'quiet' | 'ask'; wq?: string; wAt?: number; wRemind?: number;
+  wst?: 'busy' | 'quiet' | 'ask'; wSig?: string; wSigAt?: number; wq?: string; wAt?: number; wRemind?: number;
 };
 
 const STORE_KEY = 'miniterm.layout.v1';
@@ -427,6 +427,14 @@ function screenTail(p: Pane, n = 8): string[] {
   }
   return out;
 }
+/** How long the screen text has not really changed. A TUI (OpenCode) repaints the cursor, a clock or a spinner all the time, so "bytes arrived" does not mean "work is going on":
+ *  digits and spinner/box glyphs are ignored, only a change of the words counts as activity. */
+function quietMs(p: Pane, now: number): number {
+  if (!p.lastData) return 0;
+  const sig = screenTail(p, 12).join('\n').replace(/[\d\u2800-\u28ff\u2500-\u25ff\u2580-\u259f·•…]+/g, '').replace(/\s+/g, ' ');
+  if (sig !== p.wSig) { p.wSig = sig; p.wSigAt = now; }
+  return now - Math.max(p.wSigAt ?? 0, 0);
+}
 /** Worst status among the panes of a tab. */
 function tabWait(tb: Tab): { st: 'busy' | 'quiet' | 'ask'; q: string } | null {
   let best: { st: 'busy' | 'quiet' | 'ask'; q: string } | null = null;
@@ -452,7 +460,7 @@ window.setInterval(() => {
     let q = '';
     const key = p.agent?.key;
     if (key && p.spawned && !p.boot && !p.hold && !resumeStarting(p) && !atShellPrompt(p.term)) {
-      const quiet = p.lastData ? now - p.lastData : 0;
+      const quiet = quietMs(p, now);
       // a visible question counts even while the screen keeps repainting (a "Working 9m 58s" timer ticks every second): it must stay on screen for 2 s
       q = aw.findQuestion(key, screenTail(p));
       if (q) { p.qSince ??= now; } else p.qSince = undefined;
@@ -1763,7 +1771,7 @@ function diagRows(): aw.DiagRow[] {
       const key = p.agent?.key ?? '';
       const tail = screenTail(p, 10);
       const matched = key ? aw.findQuestion(key, tail) : '';
-      const quiet = p.lastData ? Math.round((now - p.lastData) / 1000) : 0;
+      const quiet = Math.round(quietMs(p, now) / 1000);
       const watched = !!tabs[activeTab] && tabs[activeTab].active === p.id && document.hasFocus();
       let reason: string;
       if (!key) reason = t('Не агент: вкладка запущена не через список агентов, слежения нет');
