@@ -500,7 +500,9 @@ body.xpdual #fgrip { display:none !important; }
 #settings .snav .sgl ~ .mtab:not([data-tab="tabs"]):not([data-tab="stt"]):not([data-tab="system"]) { margin-left:8px; width:calc(100% - 8px); }
 #settings .spanes { flex:1; min-width:0; overflow:auto; }
 #settings .mbody { overflow:visible; }
-#settings .sgrp { display:flex; flex-direction:column; gap:16px; }
+/* .sgrp is also the name of a tab-list group (line ~707): undo its centring, padding, pointer and hover inside the settings */
+#settings .sgrp { display:flex; flex-direction:column; align-items:stretch; gap:16px; padding:0; cursor:auto; user-select:text; border-radius:0; color:inherit; }
+#settings .sgrp:hover { background:none; }
 #settings .sechd { display:none; font-size:14px; font-weight:600; color:var(--accent); padding-bottom:2px; border-bottom:1px solid var(--border-subtle); }
 #settings.searching .sechd { display:block; }
 #settings #setNone { padding:24px 16px; text-align:center; }
@@ -898,3 +900,15 @@ body.toolswide #main { display:none; }
 .agticker > span { position:absolute; left:100%; white-space:nowrap; font-weight:600; color:var(--accent); will-change:transform; }
 @keyframes agtick { from { transform:translateX(0); } to { transform:translateX(calc(-100% - 100vw)); } }
 @media (prefers-reduced-motion: reduce) { .agticker > span { animation:none !important; left:12px; } }
+
+/* Settings -> Dictation: a wide window puts the fields side by side (2-3 columns), a narrow one stacks them */
+#tab-stt { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:14px 20px; align-items:start; }
+#tab-stt > div, #tab-stt > label.icb { grid-column:1 / -1; }
+#tab-stt > .grid2 { display:contents; }
+#tab-stt > div:not(.grid2):not(.card):not(.dimtxt):not(.row2) { display:grid !important; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:10px; align-items:start; }
+#tab-stt > .row2 { justify-content:flex-start; }
+#tab-stt > .row2 > select { max-width:320px; }
+#tab-stt > label textarea.field { min-height:96px; }
+#tab-stt input[type=checkbox] { accent-color:var(--accent); }
+#settings .modal:has(#pane-stt:not([hidden])) { max-width:min(1080px, 96vw); }
+#tab-stt > .card { justify-self:stretch; width:auto; }
