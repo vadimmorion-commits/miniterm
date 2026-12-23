@@ -283,6 +283,11 @@ export function initStt(d: SttDeps) {
   $btn.onmousedown = ev => ev.preventDefault();
   $btn.onclick = () => void toggle();
   window.addEventListener('keydown', e => {
+    // TEMPORARY diagnostics (2026-12-23): every F1..F12 press is noted in hang.log with what the dictation hotkey saw (F9 reported dead inside OpenCode). Remove once that is understood.
+    if (/^F([1-9]|1[0-2])$/.test(e.key)) {
+      const tg = e.target as HTMLElement | null;
+      void invoke('js_beat', { note: `key ${e.key} code=${e.code} ctrl=${+e.ctrlKey} alt=${+e.altKey} shift=${+e.shiftKey} repeat=${+e.repeat} target=${tg?.tagName}.${(tg?.className ?? '').toString().slice(0, 30)} hk=${cfg.hk} hit=${hit(e, cfg.hk)} state=${state} focus=${document.hasFocus()}` }).catch(() => { /* ignore */ });
+    }
     if ((e.target as HTMLElement | null)?.dataset?.sttKey) return; // a hotkey field is being edited
     if (hit(e, cfg.hk)) {
       e.preventDefault(); e.stopPropagation();
