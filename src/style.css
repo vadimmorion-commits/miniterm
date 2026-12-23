@@ -500,9 +500,8 @@ body.xpdual #fgrip { display:none !important; }
 #settings .snav .sgl ~ .mtab:not([data-tab="tabs"]):not([data-tab="stt"]):not([data-tab="system"]) { margin-left:8px; width:calc(100% - 8px); }
 #settings .spanes { flex:1; min-width:0; overflow:auto; }
 #settings .mbody { overflow:visible; }
-/* .sgrp is also the name of a tab-list group (line ~707): undo its centring, padding, pointer and hover inside the settings */
-#settings .sgrp { display:flex; flex-direction:column; align-items:stretch; gap:16px; padding:0; cursor:auto; user-select:text; border-radius:0; color:inherit; }
-#settings .sgrp:hover { background:none; }
+/* own class name: `.sgrp` is the tab-list group style (centred, padded, hover) and must not be reused for settings */
+#settings .setgrp { display:flex; flex-direction:column; gap:16px; }
 #settings .sechd { display:none; font-size:14px; font-weight:600; color:var(--accent); padding-bottom:2px; border-bottom:1px solid var(--border-subtle); }
 #settings.searching .sechd { display:block; }
 #settings #setNone { padding:24px 16px; text-align:center; }
