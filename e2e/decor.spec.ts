@@ -57,10 +57,10 @@ test('декор: питомец выбирается и запоминаетс�
   await openDecor(page);
   const sels = page.locator('#decorBox select');
   await sels.nth(1).selectOption({ label: 'Статика' });
-  await sels.nth(2).selectOption({ label: 'Чаще' });
+  await page.locator('#decorBox input[type=range]').nth(1).fill('200');   // «Количество объектов» ×2
   await sels.first().selectOption({ label: 'Кошка' });   // у питомца остальные пункты скрываются: выбираем его последним
   const s = await decorSet(page);
-  expect(s.sel).toBe('pet:cat'); expect(s.mode).toBe('static'); expect(s.density).toBe(2);
+  expect(s.sel).toBe('pet:cat'); expect(s.mode).toBe('static'); expect(s.amount).toBe(2);
   await page.reload(); await page.waitForSelector('.xterm');
   expect((await decorSet(page)).sel).toBe('pet:cat');
   expect(errors).toEqual([]);
@@ -104,7 +104,7 @@ test('декор: нижние стоят на нижней кромке, вер
   expect(sw.length).toBe(2);
   expect(Math.min(...sw.map(x => x.left))).toBeLessThan(60);
   // wind: the choice is remembered and the leaves take the chosen path
-  const wind = page.locator('#decorBox select').nth(3);
+  const wind = page.locator('#decorBox select').nth(2);
   await wind.selectOption({ label: 'Ветер дует влево' });
   expect((await decorSet(page)).wind).toBe('left');
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#decor .m-fall')].map(e => (e as HTMLElement).style.animationName).join())).toContain('dc-leaf-gl');

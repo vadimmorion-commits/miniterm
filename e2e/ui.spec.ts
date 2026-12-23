@@ -201,3 +201,11 @@ test('проводник: ошибка list_dir не ломает окно', asy
   await expect(page.locator('#files')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('история команд: бейдж Esc кликабелен и закрывает окно мышью', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  await page.locator('#btnHist').click();
+  await expect(page.locator('#hist')).toBeVisible();
+  await page.locator('#histX').click();
+  await expect(page.locator('#hist')).toBeHidden();
+});

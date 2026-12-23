@@ -137,7 +137,7 @@ type Tab = { root: Node; active: number; name?: string };
 type Pane = {
   id: number; term: Terminal; fit: FitAddon; search: SearchAddon; el: HTMLElement; cwd: string;
   unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
-  sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; lastData: number;
+  sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; inAt?: number; rsAt?: number; lastData: number;
   boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
   /** Provider keys given to this pane's shell, and the label shown in the pane when the agent was started from the provider pool. */
@@ -431,8 +431,10 @@ function screenTail(p: Pane, n = 8): string[] {
  *  digits and spinner/box glyphs are ignored, only a change of the words counts as activity. */
 function quietMs(p: Pane, now: number): number {
   if (!p.lastData) return 0;
-  const sig = screenTail(p, 12).join('\n').replace(/[\d\u2800-\u28ff\u2500-\u25ff\u2580-\u259f·•…]+/g, '').replace(/\s+/g, ' ');
-  if (sig !== p.wSig) { p.wSig = sig; p.wSigAt = now; }
+  // whitespace is dropped completely: re-wrapping lines (a side panel opened, the window resized) moves spaces and line breaks around
+  const sig = screenTail(p, 12).join('\n').replace(/[\d\u2800-\u28ff\u2500-\u25ff\u2580-\u259f·•…]+/g, '').replace(/\s+/g, '');
+  // the redraw that follows a resize (the agent's own, or ours) is not activity: take it as the new baseline
+  if (sig !== p.wSig) { p.wSig = sig; if (!p.rsAt || now - p.rsAt > 4000) p.wSigAt = now; }
   return now - Math.max(p.wSigAt ?? 0, 0);
 }
 /** Worst status among the panes of a tab. */
@@ -471,6 +473,7 @@ window.setInterval(() => {
   for (const p of panes.values()) {
     let st: Pane['wst'];
     let q = '';
+    let restored = false;
     const key = p.agent?.key;
     if (key && p.spawned && !p.boot && !p.hold && !resumeStarting(p) && !atShellPrompt(p.term)) {
       const quiet = quietMs(p, now);
@@ -481,10 +484,13 @@ window.setInterval(() => {
       else if (quiet < 1500) st = 'busy';
       else st = quiet >= aw.silenceMs(key) ? 'quiet' : 'busy';
       if (st !== 'ask') q = '';
+      // a resumed chat only redraws its history until somebody types: that is not the agent working (yellow, and no alert)
+      restored = !!p.resumedAt && (p.inAt ?? 0) <= p.resumedAt;
+      if (restored && st !== 'ask') st = 'quiet';
     }
     // somebody is looking at this very pane: nothing to announce
     const watched = !!cur && cur.active === p.id && document.hasFocus();
-    const wants = !!key && aw.watchOn(key) && (st === 'ask' || (st === 'quiet' && aw.cfg.quiet));
+    const wants = !!key && aw.watchOn(key) && (st === 'ask' || (st === 'quiet' && aw.cfg.quiet && !restored));
     if (st !== p.wst || (st === 'ask' && q !== p.wq)) {
       const was = p.wst;
       p.wst = st; p.wq = q; p.wAt = now;
@@ -569,6 +575,8 @@ function resumeCommand(a: AgentRec, picker: boolean): string {
   const def = agentDefs().find(x => x.key === a.key);
   return def ? def.resume(a.cmd, picker) : a.cmd;
 }
+/** Something other than the resume command itself was sent to the pane (dictation, snippets, palette): from now on activity is the agent's. */
+function noteInput(id: number) { const p = panes.get(id); if (p) p.inAt = Date.now(); }
 async function runResume(p: Pane) {
   const cmd = p.pendingResume;
   if (!cmd) return;
@@ -729,6 +737,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   }
   term.onData(d => {
     if (pane.spawnErr) { if (d === '\r') { pane.spawnErr = false; void spawnPane(pane); } return; }
+    if (!/^\x1b\[(?:[IO]|<)/.test(d)) pane.inAt = Date.now(); // real input (not focus / mouse reports)
     if (d === '\r') noteCommand(pane);
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
@@ -744,6 +753,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   // send only the final size: a burst of resizes while dragging a panel garbles ConPTY's screen
   let rsTimer = 0;
   term.onResize(({ cols, rows }) => {
+    pane.rsAt = Date.now(); // the agent redraws its screen after a resize: not work (see quietMs)
     dlog('xterm-resize', { pane: id, to: `${cols}x${rows}`, ...termState(term) });
     window.clearTimeout(rsTimer);
     rsTimer = window.setTimeout(() => { if (pane.spawned && cols >= 20 && rows >= 3) { dlog('pty-resize-sent', { pane: id, cols, rows }); void invoke('pty_resize', { id, cols, rows }); } }, 120);
@@ -1434,6 +1444,7 @@ function histRender() {
 function setHistTab(t: 'hist' | 'fav') { histTab = t; histSel = 0; favForm = null; histRender(); $histq.focus(); }
 document.querySelectorAll<HTMLElement>('.htab').forEach(b => { b.onclick = () => setHistTab(b.dataset.v as 'hist' | 'fav'); });
 $hist.addEventListener('mousedown', ev => { if (ev.target === $hist) histClose(); });
+document.getElementById('histX')!.onclick = () => histClose();
 async function histOpen() {
   const [h] = await Promise.all([invoke<HistItem[]>('read_history'), loadFavs()]);
   histAll = h;
@@ -1451,7 +1462,7 @@ function histPick(i: number) {
   const text = histShown[i]?.cmd;
   histClose();
   const tab = tabs[activeTab];
-  if (text && tab) void invoke('pty_write', { id: tab.active, data: text });
+  if (text && tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active); }
 }
 $histq.addEventListener('input', () => { histSel = 0; histRender(); });
 $histq.addEventListener('keydown', e => {
@@ -1918,7 +1929,7 @@ document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
 const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
 $dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; ui.debugAt = ui.debug ? Date.now() : 0; saveUi(); };
 initStt({
-  insert: text => { const tb = tabs[activeTab]; if (tb) void invoke('pty_write', { id: tb.active, data: text }); },
+  insert: text => { const tb = tabs[activeTab]; if (tb) { void invoke('pty_write', { id: tb.active, data: text }); noteInput(tb.active); } },
   focus: () => { const tb = tabs[activeTab]; if (tb) panes.get(tb.active)?.term.focus(); },
 });
 
@@ -2227,7 +2238,7 @@ const psQuote = (p: string) => `'${p.replace(/'/g, "''")}'`;
 
 function sendToActive(text: string) {
   const tab = tabs[activeTab];
-  if (tab) { void invoke('pty_write', { id: tab.active, data: text }); panes.get(tab.active)?.term.focus(); }
+  if (tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active); panes.get(tab.active)?.term.focus(); }
 }
 function cdTo(path: string) { sendToActive(`cd ${psQuote(path)}\r`); }
 

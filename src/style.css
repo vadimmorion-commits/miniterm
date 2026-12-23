@@ -556,6 +556,8 @@ select.field { cursor:pointer; color-scheme:inherit; }
 .mono { font-family:var(--font-mono); }
 
 #hist .modal { max-width:540px; }
+#histX { cursor:pointer; }
+#histX:hover { background:var(--bg-hover, var(--bg-elevated)); color:var(--text-primary); border-color:var(--accent); }
 .hhead { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--border-subtle); color:var(--accent); }
 #histq { flex:1; min-width:0; background:transparent; border:none; outline:none; color:var(--text-primary); font-family:var(--font-term); font-size:var(--text-sm); padding:0; }
 #histlist { max-height:min(300px,50vh); overflow:auto; padding:6px; }

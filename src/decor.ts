@@ -34,12 +34,14 @@ export interface DecorPack {
 }
 type Mode = 'static' | 'move';
 /** One thing at a time: 'auto' (holiday packs by their dates), 'none', a pack id, or 'pet:cat' / 'pet:dog' / 'pet:spider'. */
-interface Settings { opacity: number; color: 'accent' | 'text'; density: 0.5 | 1 | 2; speed: number; sel: string; mode: Mode; act: PetAction; wind: 'random' | 'left' | 'right' }
+interface Settings { opacity: number; color: 'accent' | 'text'; amount: number; speed: number; sel: string; mode: Mode; act: PetAction; wind: 'random' | 'left' | 'right' }
 
 const KEY = 'miniterm.decor.v1';
-const set: Settings = { opacity: 0.35, color: 'accent', density: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto', wind: 'random' };
+const set: Settings = { opacity: 0.35, color: 'accent', amount: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto', wind: 'random' };
 try { Object.assign(set, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
 set.speed = Math.min(3, Math.max(0.25, Number(set.speed) || 1));
+{ const old = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } })(); if (old.amount === undefined && Number(old.density) > 0) set.amount = Number(old.density); } // the former Fewer / Normal / More select (0.5 / 1 / 2)
+set.amount = Math.min(3, Math.max(0.25, Number(set.amount) || 1));
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch { /* ignore */ } };
 
 const packs: DecorPack[] = [];
@@ -248,7 +250,7 @@ export function render() {
     for (const it of p.items) {
       const motion = it.motion ?? 'float', zone = it.zone ?? 'edges', [s0, s1] = it.size ?? [18, 34];
       const slots = it.slots?.length ? it.slots : null;
-      let n = Math.max(1, Math.round((it.count ?? 6) * set.density));
+      let n = Math.max(1, Math.round((it.count ?? 6) * set.amount));
       if (slots) n = Math.min(n, slots.length);
       const dur = (it.speed ?? DEFAULT_SPEED[motion]) || 1;
       if (it.band) {
@@ -404,15 +406,17 @@ export function decorSettings(): HTMLElement {
   const op = document.createElement('input'); op.type = 'range'; op.min = '10'; op.max = '80'; op.step = '5'; op.value = String(Math.round(set.opacity * 100));
   op.oninput = () => { set.opacity = Number(op.value) / 100; again(); };
   mk(t('Прозрачность'), op);
+  // how many moving things there are: ×1 = as designed, ×1.5 = half as many again, ×0.5 = half
+  const am = document.createElement('input'); am.type = 'range'; am.min = '25'; am.max = '300'; am.step = '25'; am.value = String(Math.round(set.amount * 100));
+  const amv = document.createElement('span'); amv.textContent = '×' + set.amount.toFixed(2).replace(/0$/, '');
+  am.oninput = () => { set.amount = Number(am.value) / 100; amv.textContent = '×' + set.amount.toFixed(2).replace(/0$/, ''); again(); };
+  const amw = document.createElement('div'); amw.style.cssText = 'display:flex;gap:8px;align-items:center;flex:1'; am.style.flex = '1'; amw.append(am, amv);
+  mk(t('Количество объектов'), amw);
   const sp = document.createElement('input'); sp.type = 'range'; sp.min = '25'; sp.max = '300'; sp.step = '5'; sp.value = String(Math.round(set.speed * 100));
   const spv = document.createElement('span'); spv.textContent = '×' + set.speed.toFixed(2).replace(/0$/, '');
   sp.oninput = () => { set.speed = Number(sp.value) / 100; spv.textContent = '×' + set.speed.toFixed(2).replace(/0$/, ''); again(); };
   const spw = document.createElement('div'); spw.style.cssText = 'display:flex;gap:8px;align-items:center;flex:1'; sp.style.flex = '1'; spw.append(sp, spv);
   mk(t('Скорость анимации'), spw);
-  const dn = document.createElement('select'); dn.className = 'field';
-  for (const [v, l] of [[0.5, t('Реже')], [1, t('Обычно')], [2, t('Чаще')]] as [number, string][]) { const o = document.createElement('option'); o.value = String(v); o.textContent = l; dn.append(o); }
-  dn.value = String(set.density); dn.onchange = () => { set.density = Number(dn.value) as Settings['density']; again(); };
-  mk(t('Плотность'), dn);
   const wd = document.createElement('select'); wd.className = 'field';
   for (const [v, l] of [['random', t('Ветер случайный')], ['left', t('Ветер дует влево')], ['right', t('Ветер дует вправо')]] as [string, string][]) { const o = document.createElement('option'); o.value = v; o.textContent = l; wd.append(o); }
   wd.value = set.wind; wd.onchange = () => { set.wind = wd.value as Settings['wind']; again(); };
