@@ -143,15 +143,15 @@ const KEYFRAMES = `
 @keyframes fw-bloom-willow { 0%, 26% { opacity: 0; transform: translateY(0px) scale(0.12); } 38% { opacity: 1; transform: translateY(0px) scale(0.86); } 64% { opacity: 0.9; transform: translateY(8px) scale(1.06, 1.12); } 88% { opacity: 0.35; transform: translateY(22px) scale(1.04, 1.24); } 100% { opacity: 0; transform: translateY(28px) scale(1.0, 1.28); } }
 @keyframes fw-ember-scatter { 0%, 30% { opacity: 0; transform: translateY(0px) scale(0.25); } 40% { opacity: 1; transform: translateY(0px) scale(1.15); } 56% { opacity: 0.55; transform: translateY(3px) scale(0.9); } 68% { opacity: 1; transform: translateY(6px) scale(1.05); } 84% { opacity: 0.4; transform: translateY(12px) scale(0.7); } 100% { opacity: 0; transform: translateY(18px) scale(0.3); } }
 @keyframes fw-crossette-pop { 0%, 40% { opacity: 0; transform: translateY(0px) scale(0.1); } 48% { opacity: 1; transform: translateY(0px) scale(0.95); } 70% { opacity: 0.85; transform: translateY(4px) scale(1.1); } 90%, 100% { opacity: 0; transform: translateY(12px) scale(1.12); } }
-#decor .fw-launch-trail { stroke-dasharray: 28 76; stroke-dashoffset: 100; animation: fw-rocket-streak 4.8s cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
-#decor .fw-launch-head { transform-box: fill-box; transform-origin: center; animation: fw-rocket-tip 4.8s cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
-#decor .fw-flash-core { transform-box: fill-box; transform-origin: center; animation: fw-apex-flash 4.8s ease-out infinite; }
-#decor .fw-bloom-main { transform-box: fill-box; transform-origin: center; animation: fw-bloom-chrysanthemum 4.8s cubic-bezier(0.14, 0.84, 0.28, 1) infinite; }
-#decor .fw-bloom-inner { transform-box: fill-box; transform-origin: center; animation: fw-bloom-inner 4.8s cubic-bezier(0.16, 0.8, 0.32, 1) infinite; }
-#decor .fw-bloom-willow { transform-box: fill-box; transform-origin: 50% 15%; animation: fw-bloom-willow 5.6s cubic-bezier(0.18, 0.76, 0.32, 1) infinite; }
-#decor .fw-ember-ring { transform-box: fill-box; transform-origin: center; animation: fw-ember-scatter 4.8s ease-out infinite; }
-#decor .fw-cross-sub-a { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop 5.2s cubic-bezier(0.15, 0.82, 0.3, 1) infinite; }
-#decor .fw-cross-sub-b { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop 5.2s cubic-bezier(0.15, 0.82, 0.3, 1) infinite; animation-delay: 0.22s; }
+#decor .fw-launch-trail { stroke-dasharray: 28 76; stroke-dashoffset: 100; animation: fw-rocket-streak var(--fwd, 5s) cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
+#decor .fw-launch-head { transform-box: fill-box; transform-origin: center; animation: fw-rocket-tip var(--fwd, 5s) cubic-bezier(0.22, 0.7, 0.35, 1) infinite; }
+#decor .fw-flash-core { transform-box: fill-box; transform-origin: center; animation: fw-apex-flash var(--fwd, 5s) ease-out infinite; }
+#decor .fw-bloom-main { transform-box: fill-box; transform-origin: center; animation: fw-bloom-chrysanthemum var(--fwd, 5s) cubic-bezier(0.14, 0.84, 0.28, 1) infinite; }
+#decor .fw-bloom-inner { transform-box: fill-box; transform-origin: center; animation: fw-bloom-inner var(--fwd, 5s) cubic-bezier(0.16, 0.8, 0.32, 1) infinite; }
+#decor .fw-bloom-willow { transform-box: fill-box; transform-origin: 50% 15%; animation: fw-bloom-willow var(--fwd, 5s) cubic-bezier(0.18, 0.76, 0.32, 1) infinite; }
+#decor .fw-ember-ring { transform-box: fill-box; transform-origin: center; animation: fw-ember-scatter var(--fwd, 5s) ease-out infinite; }
+#decor .fw-cross-sub-a { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop var(--fwd, 5s) cubic-bezier(0.15, 0.82, 0.3, 1) infinite; }
+#decor .fw-cross-sub-b { transform-box: fill-box; transform-origin: center; animation: fw-crossette-pop var(--fwd, 5s) cubic-bezier(0.15, 0.82, 0.3, 1) infinite; animation-delay: 0.22s; }
 #decor .sea-band-far, #decor .sea-band-mid, #decor .sea-band-near { transform-box: fill-box; }
 #decor .sea-swell-a, #decor .sea-swell-b { transform-box: view-box; }
 #decor .dcband { overflow: hidden; }
@@ -340,6 +340,8 @@ export function render() {
         // special parts (firework rays, clinking glasses, clock hand...) get a phase of their own; frozen ones stop on their best frame
         const ph = !frozen ? (slot && it.overlap ? -(phase++ * 1.35) : -Math.random() * 10) : svg.querySelector('.fw-ray, .fw-ray-b') ? -1.6 : svg.querySelector('.fw-bloom-main, .fw-bloom-willow') ? -2.3 : svg.querySelector('.clink-left') ? -1.93 : svg.querySelector('.clock-minute') ? -6.3 : -Math.random() * 10;
         svg.style.setProperty('--ph', ph.toFixed(2) + 's');
+        // a firework stage: rocket, flash and burst are ONE cycle (every part the same length, so the burst never comes before or without the rocket); the speed setting scales it
+        if (svg.querySelector('.fw-launch-head')) svg.style.setProperty('--fwd', (5 / set.speed).toFixed(2) + 's');
         if (frozen) el.classList.add('frz');
         // parts of a drawing marked class="glow" (tree toys, candle flames) light up and fade one by one; not on tiny copies
         if (sz >= 26) svg.querySelectorAll<SVGElement>('.glow').forEach(g => {

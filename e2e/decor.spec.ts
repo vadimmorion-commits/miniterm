@@ -112,3 +112,29 @@ test('декор: нижние стоят на нижней кромке, вер
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('#decor .m-fall')].map(e => (e as HTMLElement).style.animationName).join())).toContain('dc-leaf-gr');
   expect(errors).toEqual([]);
 });
+
+test('декор: салют — ракета, вспышка и взрыв идут одним циклом (одинаковая длительность), сбоку ракета тоже взрывается', async ({ page }) => {
+  const fs = await import('fs');
+  const errors = await openApp(page, { ui: { webgl: false } });
+  const src = fs.readFileSync('plugins/decor/decor-fireworks.js', 'utf8');
+  await page.evaluate(([s]) => {
+    const mt = (window as any).__mt;
+    mt.override('plugins_catalog', () => JSON.stringify({ version: 1, plugins: [{ file: 'decor-fireworks.js', kind: 'decor', id: 'fireworks', title: 'Салют', uk: 'Салют', en: 'Fireworks', holiday: true }] }));
+    mt.override('plugin_install', () => s);
+  }, [src]);
+  await openDecor(page);
+  await page.getByRole('button', { name: 'Скачать наборы…' }).click();
+  await page.getByRole('button', { name: 'Скачать выбранные' }).click();
+  await expect(page.locator('#decorBox select').first().locator('option', { hasText: 'Салют' })).toHaveCount(1, { timeout: 8000 });
+  await page.locator('#decorBox select').first().selectOption({ label: 'Салют' });
+  await expect(page.locator('#decor .dc').first()).toBeAttached();
+  const stages = await page.evaluate(() => [...document.querySelectorAll('#decor .dc svg')].filter(s => s.querySelector('.fw-launch-head')).map(s => {
+    const d = s.getAnimations({ subtree: true }).filter(a => /fw-/.test((a as CSSAnimation).animationName)).map(a => Number(a.effect!.getComputedTiming().duration));
+    return { n: d.length, same: new Set(d).size === 1 };
+  }));
+  expect(stages.length).toBe(8);   // 6 сверху + по одной сбоку слева и справа
+  for (const s of stages) { expect(s.n).toBeGreaterThanOrEqual(4); expect(s.same).toBe(true); }
+  // ничего не летит вверх «просто так» и не уходит за экран
+  expect(await page.locator('#decor .m-rise').count()).toBe(0);
+  expect(errors).toEqual([]);
+});
