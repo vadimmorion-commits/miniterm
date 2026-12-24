@@ -50,7 +50,7 @@ try {
   if (-not (Test-Path $exe)) { throw "Build first: scripts\build.ps1" }
   # the exe must be the build of THIS version (a stale exe would be published under a new tag)
   $fv = (Get-Item $exe).VersionInfo.FileVersion
-  if ($fv -and -not $fv.StartsWith($ver)) { throw "The exe is version $fv but the release is $ver: rebuild with scripts\build.ps1" }
+  if ($fv -and -not $fv.StartsWith($ver)) { throw "The exe is version $fv but the release is ${ver}: rebuild with scripts\build.ps1" }
   # the tag must point at the commit that is pushed, not at whatever the remote head is
   $sha = (git -C $root rev-parse HEAD).Trim()
   git -C $root fetch origin main --quiet 2>$null
