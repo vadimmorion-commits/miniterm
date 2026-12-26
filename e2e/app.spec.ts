@@ -330,6 +330,27 @@ test('кнопка «В конец»: если чат сам показывае�
   expect(await page.evaluate(() => (window as any).__mt.last('pty_write').data)).toBe('\x1b\x07');
 });
 
+test('Free Pi без запроса мыши: колесо уходит программе как мышь, а не стрелками по истории ввода', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  const out = (t: string) => page.evaluate(([i, d]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, d), [id, t] as [number, string]);
+  const writes = () => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'pty_write').map((c: any) => c.args.data).join(''));
+  await out('PS C:\\e2e> npx -y free-pi-cli@latest');
+  await expect(page.locator('.xterm-rows')).toContainText('free-pi-cli');
+  await page.locator('.xterm').click();
+  await page.keyboard.press('Enter');
+  await out('\x1b[?1049h\x1b[2J\x1b[Hnewest text');
+  await expect(page.locator('.xterm-rows')).toContainText('newest text');
+  await page.locator('.xterm').hover();
+  const before = (await writes()).length;
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => (await writes()).slice(before)).toMatch(/^(\x1b\[<64;\d+;\d+M){2}$/);
+  await out('\x1b[2J\x1b[Holder text');
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.locator('.tobottom').click();
+  expect(await page.evaluate(() => (window as any).__mt.last('pty_write').data)).toBe('\x1b[1;5F');
+});
+
 test('быстрые фразы: цифра вставляет без Enter, «продолжай» отправляется, список меняется в настройках', async ({ page }) => {
   await openApp(page, { ui: { webgl: false } });
   const writes = () => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'pty_write').map((c: any) => c.args.data).join('|'));

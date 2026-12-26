@@ -62,6 +62,7 @@ const RU: Pack = {
   ],
   rel: [
     { v: '0.7.63', date: '26.12.2026', items: [
+      'Free Pi и OpenCode: колесо мыши снова листает чат, а не прошлые сообщения в строке ввода.',
       'Быстрые фразы: `Ctrl+Shift+Пробел` или кнопка с молнией, выбор кликом или цифрой. Список меняется в ⚙ → «Терминал»; для каждой фразы своя галка «сразу отправлять».',
       '`Ctrl+,` открывает настройки. В справке есть поиск.',
       'Кнопка «В конец» (стрелка вниз справа) появляется всегда, когда чат прокручен вверх: и в обычном терминале (раньше пропадала, если после прокрутки не было нового вывода), и в чатах Claude Code и OpenCode.',
@@ -199,6 +200,7 @@ const UK: Pack = {
   ],
   rel: [
     { v: '0.7.63', date: '26.12.2026', items: [
+      'Free Pi та OpenCode: колесо миші знову гортає чат, а не минулі повідомлення в рядку введення.',
       'Швидкі фрази: `Ctrl+Shift+Пробіл` або кнопка з блискавкою, вибір кліком чи цифрою. Список змінюється в ⚙ → «Термінал»; у кожної фрази свій прапорець «одразу надсилати».',
       '`Ctrl+,` відкриває налаштування. У довідці є пошук.',
       'Кнопка «У кінець» (стрілка вниз праворуч) зʼявляється завжди, коли чат прокручений угору: і у звичайному терміналі (раніше зникала, якщо після прокручування не було нового виводу), і в чатах Claude Code та OpenCode.',
@@ -336,6 +338,7 @@ const EN: Pack = {
   ],
   rel: [
     { v: '0.7.63', date: '2026-12-26', items: [
+      'Free Pi and OpenCode: the mouse wheel scrolls the chat again instead of earlier messages in the input line.',
       'Quick phrases: `Ctrl+Shift+Space` or the lightning button, pick with a click or a digit. Edit the list in ⚙ → "Terminal"; each phrase has its own "send at once" box.',
       '`Ctrl+,` opens the settings. The help window has a search box.',
       'The "To the end" button (down arrow on the right) now always appears when a chat is scrolled up: in a plain terminal (it used to be missing when no new output arrived after scrolling) and in Claude Code and OpenCode chats.',

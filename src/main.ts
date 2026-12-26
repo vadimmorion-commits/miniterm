@@ -756,7 +756,25 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   // A full-screen chat (Claude Code) scrolls by itself and xterm has no history there: it counts as scrolled up once
   // the wheel moved its text up, and as back at the end when the wheel down no longer changes anything.
   let altUp = false, upFrom: string | null = null, checks: number[] = [];
-  const chatScroll = () => !!pane.agent && term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode !== 'none';
+  // Free Pi and OpenCode scroll their full-screen chat themselves and read SGR mouse input. When the terminal has lost its request for
+  // the mouse, xterm would turn the wheel into ↑/↓, which walk through the earlier messages in the input line instead.
+  const mouseLost = () => (pane.agent?.key === 'free-pi' || pane.agent?.key === 'opencode') && term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode === 'none';
+  const chatScroll = () => !!pane.agent && term.buffer.active.type === 'alternate' && (term.modes.mouseTrackingMode !== 'none' || mouseLost());
+  let wheelRest = 0;
+  term.attachCustomWheelEventHandler(ev => {
+    if (!ev.deltaY || ev.ctrlKey || ev.shiftKey || !mouseLost()) return true;
+    ev.preventDefault();
+    wheelRest += ev.deltaMode === WheelEvent.DOM_DELTA_LINE ? ev.deltaY * 33 : ev.deltaY;
+    const steps = Math.trunc(wheelRest / 50);
+    if (steps) {
+      wheelRest -= steps * 50;
+      const r = (term.element?.querySelector('.xterm-screen') ?? el).getBoundingClientRect();
+      const cell = (px: number, size: number, n: number) => Math.max(1, Math.min(n, Math.floor(px / (size / n)) + 1));
+      const at = `${steps < 0 ? 64 : 65};${cell(ev.clientX - r.left, r.width, term.cols)};${cell(ev.clientY - r.top, r.height, term.rows)}`;
+      void invoke('pty_write', { id, data: `\x1b[<${at}M`.repeat(Math.min(10, Math.abs(steps))) });
+    }
+    return false;
+  });
   const topRows = () => { const b = term.buffer.active; let s = ''; for (let i = 0; i < term.rows >> 1; i++) s += (b.getLine(b.baseY + i)?.translateToString(true) ?? '') + '\n'; return s; };
   const syncToBottom = () => { const b = term.buffer.active; toBottom.hidden = b.type === 'alternate' ? !altUp : b.viewportY >= b.baseY; };
   const chatAtEnd = () => { checks.forEach(c => window.clearTimeout(c)); checks = []; altUp = false; upFrom = null; syncToBottom(); };
