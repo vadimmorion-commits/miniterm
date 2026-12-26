@@ -15,6 +15,9 @@ export const D: Dict = {
   'Развернуть': { uk: 'Розгорнути', en: 'Maximize' },
   'Закрыть': { uk: 'Закрити', en: 'Close' },
 
+  'Быстрые фразы (Ctrl+Shift+Пробел)': { uk: 'Швидкі фрази (Ctrl+Shift+Пробіл)', en: 'Quick phrases (Ctrl+Shift+Space)' },
+  'Поиск по справке…': { uk: 'Пошук у довідці…', en: 'Search help…' },
+
   // sidebar
   'Свернуть панель вкладок': { uk: 'Згорнути панель вкладок', en: 'Collapse tab panel' },
   'Поиск вкладок…': { uk: 'Пошук вкладок…', en: 'Search tabs…' },

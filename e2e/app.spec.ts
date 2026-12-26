@@ -115,6 +115,21 @@ for (const [name, text] of [
   });
 }
 
+// настоящие диалоги Claude Code: красная точка есть и без галки наблюдения (галка включает только оповещения)
+for (const [name, text] of [
+  ['команда', 'Do you want to proceed?\r\n 1. Yes\r\n 2. No\r\nEsc to cancel'],
+  ['новый файл', 'Do you want to create notes.md?\r\n 1. Yes\r\n 2. No'],
+  ['одобрить план', 'Would you like to proceed?\r\n 1. Yes\r\n 2. No, keep planning'],
+  ['выбор из вариантов', ' 1. Red\r\n 2. Green\r\nEnter to select · ↑/↓ to navigate · Esc to cancel'],
+  ['доверие к папке', 'Is this a project you created or one you trust?\r\n 1. Yes, I trust this folder\r\n 2. No, exit\r\nEnter to confirm · Esc to cancel'],
+  ['лимит', 'What do you want to do?\r\n 1. Stop and wait\r\n 2. Upgrade'],
+] as const) {
+  test(`claude, диалог «${name}» даёт красную точку`, async ({ page }) => {
+    await agentSays(page, 'claude', `working\r\n${text}\r\n`);
+    await expect(page.locator('#tablist .wdot.ask')).toHaveCount(1, { timeout: 10_000 });
+  });
+}
+
 test('агент mlai: обычный вывод без вопроса ожидания не вызывает', async ({ page }) => {
   await agentSays(page, 'mlai', 'compiling...\r\nall good\r\n');
   await page.waitForTimeout(3500);
@@ -122,8 +137,15 @@ test('агент mlai: обычный вывод без вопроса ожид�
   expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
 });
 
-test('агент не из списка наблюдения (claude выключен по умолчанию): вопрос не вызывает оповещения', async ({ page }) => {
-  await agentSays(page, 'claude', 'Apply? (y/n)\r\n');
+const claudeOff = { claudeSeeded: true, agents: { mlai: { watch: true }, claude: { watch: false } } };
+
+test('настройки, сохранённые раньше: галка claude включается один раз сама', async ({ page }) => {
+  await agentSays(page, 'claude', 'Apply? (y/n)\r\n', { agents: { mlai: { watch: true }, claude: { watch: false } } });
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention')), { timeout: 10_000 }).toBeGreaterThan(0);
+});
+
+test('агент не из списка наблюдения (галка claude снята): вопрос не вызывает оповещения', async ({ page }) => {
+  await agentSays(page, 'claude', 'Apply? (y/n)\r\n', claudeOff);
   await page.waitForTimeout(3500);
   expect(await page.evaluate(() => (window as any).__mt.count('plugin:window|request_user_attention'))).toBe(0);
 });
@@ -201,7 +223,8 @@ test('диагностика агентов: вкладка без агента 
   await expect(page.locator('#tab-agents').getByRole('button', { name: '+ шаблон' })).toHaveCount(0);
 });
 
-test('диагностика агентов: агент не включён в наблюдение — причина названа (claude по умолчанию выключен)', async ({ page }) => {
+test('диагностика агентов: агент не включён в наблюдение — причина названа (галка claude снята)', async ({ page }) => {
+  await page.addInitScript((w: unknown) => localStorage.setItem('miniterm.watch.v1', JSON.stringify(w)), claudeOff);
   await diagOpen(page, 'claude', 'Apply? (y/n)\r\n');
   await expect(page.locator('#tab-agents')).toContainText('не включён в наблюдение', { timeout: 8000 });
 });
@@ -234,4 +257,116 @@ test('бегущая строка: появляется, пока агент ж�
   const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
   await page.evaluate(i => (window as any).__mt.emit(`pty-data-${i}`, '\x1b[2J\x1b[Hdone, continuing\r\n'), id);
   await expect(page.locator('.agticker')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('копирование из программы (OSC 52) попадает в буфер обмена, запрос чтения остаётся без ответа', async ({ page }) => {
+  await openApp(page);
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  const data = Buffer.from('привет, буфер', 'utf8').toString('base64');
+  await page.evaluate(([i, d]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, `\x1b]52;c;${d}\x07\x1b]52;c;?\x07`), [id, data] as [number, string]);
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'clip_write').map((c: any) => c.args.text))).toEqual(['привет, буфер']);
+});
+
+test('кнопка «В конец»: появляется при прокрутке вверх без нового вывода', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  await page.evaluate(i => (window as any).__mt.emit(`pty-data-${i}`, Array.from({ length: 200 }, (_, n) => `line ${n}`).join('\r\n')), id);
+  await expect(page.locator('.xterm-rows')).toContainText('line 199');
+  await expect(page.locator('.tobottom')).toBeHidden();
+  await page.locator('.xterm').hover();
+  await page.mouse.wheel(0, -600);
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.locator('.tobottom').click();
+  await expect(page.locator('.tobottom')).toBeHidden();
+});
+
+test('кнопка «В конец» в полноэкранном чате claude: колесо вверх показывает, нажатие шлёт Ctrl+End', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  const out = (t: string) => page.evaluate(([i, d]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, d), [id, t] as [number, string]);
+  await out('PS C:\\e2e> claude');
+  await expect(page.locator('.xterm-rows')).toContainText('claude');
+  await page.locator('.xterm').click();
+  await page.keyboard.press('Enter');
+  await out('\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[Hnewest text');
+  await expect(page.locator('.xterm-rows')).toContainText('newest text');
+  await page.locator('.xterm').hover();
+  await page.mouse.wheel(0, -300);
+  await out('\x1b[2J\x1b[Holder text');
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.locator('.tobottom').click();
+  await expect(page.locator('.tobottom')).toBeHidden();
+  expect(await page.evaluate(() => (window as any).__mt.last('pty_write').data)).toBe('\x1b[1;5F');
+  // wheel down that changes nothing means the chat is at its end
+  await page.mouse.wheel(0, -300);
+  await out('\x1b[2J\x1b[Heven older');
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.waitForTimeout(1700);
+  await page.mouse.wheel(0, 300);
+  await expect(page.locator('.tobottom')).toBeHidden();
+});
+
+test('кнопка «В конец»: если чат сам показывает «Jump to latest ↓», по этой строке и щёлкаем', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  const id = await page.evaluate(() => (window as any).__mt.last('pty_spawn').id);
+  const out = (t: string) => page.evaluate(([i, d]: [number, string]) => (window as any).__mt.emit(`pty-data-${i}`, d), [id, t] as [number, string]);
+  await out('PS C:\\e2e> opencode');
+  await expect(page.locator('.xterm-rows')).toContainText('opencode');
+  await page.locator('.xterm').click();
+  await page.keyboard.press('Enter');
+  await out('\x1b[?1049h\x1b[?1000h\x1b[?1006h\x1b[2J\x1b[Hnewest text');
+  await expect(page.locator('.xterm-rows')).toContainText('newest text');
+  await page.locator('.xterm').hover();
+  await page.mouse.wheel(0, -300);
+  await out('\x1b[2J\x1b[Holder text\x1b[5;11HJump to latest \u2193');
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.locator('.tobottom').click();
+  expect(await page.evaluate(() => (window as any).__mt.last('pty_write').data)).toBe('\x1b[<0;13;5M\x1b[<0;13;5m');
+  // without that line: OpenCode's own key
+  await page.mouse.wheel(0, -300);
+  await out('\x1b[2J\x1b[Heven older');
+  await expect(page.locator('.tobottom')).toBeVisible();
+  await page.locator('.tobottom').click();
+  expect(await page.evaluate(() => (window as any).__mt.last('pty_write').data)).toBe('\x1b\x07');
+});
+
+test('быстрые фразы: цифра вставляет без Enter, «продолжай» отправляется, список меняется в настройках', async ({ page }) => {
+  await openApp(page, { ui: { webgl: false } });
+  const writes = () => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'pty_write').map((c: any) => c.args.data).join('|'));
+  await page.locator('.xterm').click();
+  await page.keyboard.press('Control+Shift+Space');
+  await expect(page.locator('#phrases .phrase')).toHaveCount(3);
+  await page.keyboard.press('Digit2');
+  await expect(page.locator('#phrases')).toHaveCount(0);
+  await expect.poll(writes).toContain('комит пуш');
+  await page.waitForTimeout(400);
+  expect(await writes()).not.toContain('\r');
+  await page.locator('#btnPhrases').click();
+  await page.keyboard.press('Enter');
+  await expect.poll(writes).toMatch(/продолжай\|\r$/);
+  await page.keyboard.press('Control+Comma');
+  await expect(page.locator('#settings')).toBeVisible();
+  await page.locator('.mtab[data-tab="term"]').click();
+  await page.locator('#phraseBox .padd').click();
+  await page.locator('#phraseBox .phrow input[type="text"], #phraseBox .phrow .field').last().fill('покажи diff');
+  await page.keyboard.press('Control+Comma');
+  await expect(page.locator('#settings')).toBeHidden();
+  await page.locator('#btnPhrases').click();
+  await expect(page.locator('#phrases .phrase')).toHaveCount(4);
+});
+
+test('поиск по справке: остаются подходящие строки, Esc сначала очищает поиск', async ({ page }) => {
+  await openApp(page);
+  await page.locator('#btnHelp').click();
+  await page.locator('#helpQ').fill('Ctrl+Shift+F');
+  await expect(page.locator('#help-guide li:visible').first()).toContainText('Ctrl+Shift+F');
+  for (const s of await page.locator('#help-guide li:visible').allTextContents()) expect(s).toContain('Ctrl+Shift+F');
+  await page.locator('#helpQ').fill('ъъъъ');
+  await expect(page.locator('#helpNone')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#help')).toBeVisible();
+  await expect(page.locator('#helpQ')).toHaveValue('');
+  await expect(page.locator('#help-guide li:visible').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#help')).toBeHidden();
 });

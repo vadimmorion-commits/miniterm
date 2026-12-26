@@ -61,6 +61,15 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.63', date: '26.12.2026', items: [
+      'Быстрые фразы: `Ctrl+Shift+Пробел` или кнопка с молнией, выбор кликом или цифрой. Список меняется в ⚙ → «Терминал»; для каждой фразы своя галка «сразу отправлять».',
+      '`Ctrl+,` открывает настройки. В справке есть поиск.',
+      'Кнопка «В конец» (стрелка вниз справа) появляется всегда, когда чат прокручен вверх: и в обычном терминале (раньше пропадала, если после прокрутки не было нового вывода), и в чатах Claude Code и OpenCode.',
+      'Копирование на загруженной машине: выделенное в чате Claude Code и в обычном терминале сразу попадает в буфер обмена, даже если памяти мало или вы уже переключились в другое окно (раньше в буфере мог остаться прошлый фрагмент).',
+      'Окно «Вернуть разговоры» не закрывается кликом мимо. После «Позже» список не теряется: внизу окна есть кнопка «Вернуть разговоры».',
+      'Точка статуса: запуск агента не считается работой (жёлтая, пока вы ему ничего не отправили), а после исчезновения строки «esc to interrupt / esc to stop» желтеет за несколько секунд. Пока идут фоновые агенты (их таймеры растут), точка зелёная. Набор текста, клик и прокрутка в простаивающем чате не делают её зелёной, а вопросы Claude Code о создании файла и подтверждении плана теперь дают красную. Оповещения для claude теперь включены по умолчанию (один раз включаются и у тех, кто менял настройки; галку можно снять).',
+      'Список вкладок слева прокручивается колёсиком (когда указатель над списком). Сверху и снизу видно, сколько вкладок скрыто и в каком они состоянии; красная плашка ведёт к вкладке, которая ждёт ответа.'
+    ] },
     { v: '0.7.43', date: '21.12.2026', items: [
       'Оформление: обновлены наборы «Салют» (запуск ракеты и три вида залпов), «Новый год», «Морские волны» (волны во всю ширину окна, чайки машут крыльями), «8 Марта» (новые цветы, бабочки) и новый набор «Осень» (опадающие листья). Скачайте их заново в Настройки → Оформление → «Скачать наборы…». Расстановка теперь как в дизайне: нижние рисунки стоят на нижней кромке, верхние под заголовком, цветы 8 Марта — кустами по бокам; новая настройка «Ветер» (случайный / влево / вправо) задаёт наклон дождя и снос листьев. Новая настройка «Количество объектов» (×0,25…×3) меняет число падающих, летящих и поднимающихся объектов; в новогоднем наборе убраны уходящие за экран пузырьки. Агенты: восстановленный после перезапуска чат и перерисовка при изменении размера больше не дают зелёную точку.',
       'Агенты → Настройки: «Показывать состояние агентов» выключает точки, оповещения и фоновую проверку целиком. Зелёная точка теперь означает, что на экране меняются слова (мигающий курсор или часы TUI больше не считаются работой). Библиотека коротких звуков (отдельно для вопроса и тишины, громкость, прослушивание) и бегущая строка с настройкой места, скорости и времени показа. «+ шаблон» в диагностике можно отменить.',
@@ -189,6 +198,15 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.63', date: '26.12.2026', items: [
+      'Швидкі фрази: `Ctrl+Shift+Пробіл` або кнопка з блискавкою, вибір кліком чи цифрою. Список змінюється в ⚙ → «Термінал»; у кожної фрази свій прапорець «одразу надсилати».',
+      '`Ctrl+,` відкриває налаштування. У довідці є пошук.',
+      'Кнопка «У кінець» (стрілка вниз праворуч) зʼявляється завжди, коли чат прокручений угору: і у звичайному терміналі (раніше зникала, якщо після прокручування не було нового виводу), і в чатах Claude Code та OpenCode.',
+      'Копіювання на завантаженій машині: виділене в чаті Claude Code та у звичайному терміналі одразу потрапляє в буфер обміну, навіть якщо памʼяті мало або ви вже перемкнулися в інше вікно (раніше в буфері міг лишитися попередній фрагмент).',
+      'Вікно «Повернути розмови» не закривається кліком повз нього. Після «Пізніше» список не губиться: внизу вікна є кнопка «Повернути розмови».',
+      'Точка стану: запуск агента не вважається роботою (жовта, поки ви йому нічого не надіслали), а після зникнення рядка «esc to interrupt / esc to stop» жовтіє за кілька секунд. Поки йдуть фонові агенти (їхні таймери ростуть), точка зелена. Набір тексту, клік і прокручування в чаті, що простоює, не роблять її зеленою, а запитання Claude Code про створення файлу та підтвердження плану тепер дають червону. Сповіщення для claude тепер увімкнені за замовчуванням (один раз вмикаються і в тих, хто змінював налаштування; позначку можна зняти).',
+      'Список вкладок ліворуч прокручується коліщатком (коли вказівник над списком). Зверху та знизу видно, скільки вкладок приховано та в якому вони стані; червона плашка веде до вкладки, яка чекає на відповідь.'
+    ] },
     { v: '0.7.43', date: '21.12.2026', items: [
       'Оформлення: оновлено набори «Салют» (запуск ракети і три види залпів), «Новий рік», «Морські хвилі» (хвилі на всю ширину вікна, чайки махають крилами), «8 Березня» (нові квіти, метелики) і новий набір «Осінь» (листя, що опадає). Завантажте їх знову в Налаштування → Оформлення → «Завантажити набори…». Розстановка тепер як у дизайні: нижні малюнки стоять на нижній кромці, верхні під заголовком, квіти 8 Березня — кущами по боках; нове налаштування «Вітер» (випадковий / вліво / вправо) задає нахил дощу і знесення листя. Нове налаштування «Кількість об’єктів» (×0,25…×3) змінює кількість падаючих, летючих і підйомних об’єктів; у новорічному наборі прибрано бульбашки, що йдуть за екран. Агенти: відновлений після перезапуску чат і перемальовування при зміні розміру більше не дають зелену крапку.',
       'Агенти → Налаштування: «Показувати стан агентів» вимикає крапки, сповіщення і фонову перевірку повністю. Зелена крапка тепер означає, що на екрані змінюються слова (курсор, що блимає, або годинник TUI більше не вважаються роботою). Бібліотека коротких звуків (окремо для питання і тиші, гучність, прослуховування) і рядок, що біжить, з налаштуванням місця, швидкості й часу показу. «+ шаблон» у діагностиці можна скасувати.',
@@ -317,6 +335,15 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.63', date: '2026-12-26', items: [
+      'Quick phrases: `Ctrl+Shift+Space` or the lightning button, pick with a click or a digit. Edit the list in ⚙ → "Terminal"; each phrase has its own "send at once" box.',
+      '`Ctrl+,` opens the settings. The help window has a search box.',
+      'The "To the end" button (down arrow on the right) now always appears when a chat is scrolled up: in a plain terminal (it used to be missing when no new output arrived after scrolling) and in Claude Code and OpenCode chats.',
+      'Copying on a loaded machine: what you select in a Claude Code chat or a plain terminal now reaches the clipboard at once, even when memory is short or you have already switched to another window (the clipboard could keep the previous fragment).',
+      'The "Restore conversations" window no longer closes on a click beside it. After "Later" the list is kept: a "Restore conversations" button stays at the bottom of the window.',
+      'Status dot: starting an agent is not counted as work (yellow until you send it something), and once its "esc to interrupt / esc to stop" line is gone the dot turns yellow within seconds. While background agents run (their timers advance), the dot stays green. Typing, clicking or scrolling in an idle chat does not turn it green, and Claude Code questions about creating a file or approving a plan now turn it red. Alerts for claude are now on by default (switched on once for saved settings too; you can untick it).',
+      'The tab list on the left scrolls with the wheel (while the pointer is over the list). Strips at the top and bottom show how many tabs are hidden and their state; a red strip leads to the tab that is waiting for you.'
+    ] },
     { v: '0.7.43', date: '2026-12-21', items: [
       'Decorations: updated the Fireworks (rocket launch and three kinds of bursts), New Year, Sea waves (full-width waves, flapping gulls), 8 March (new flowers, butterflies) packs and a new Autumn pack (falling leaves). Download them again in Settings → Decorations → “Download packs…”. Placement now follows the design: bottom drawings stand on the bottom edge, top ones hang under the title bar, 8 March flowers sit in clusters at the sides; the new Wind setting (random / left / right) sets the slant of rain and the drift of leaves. New "Number of objects" setting (×0.25…×3) changes how many falling, flying and rising things there are; the New Year pack no longer has bubbles flying off-screen. Agents: a chat restored after a restart and the redraw after a resize no longer turn the dot green.',
       'Agents → Settings: “Show agent state” turns off the dots, the alerts and the background check completely. The green dot now means the words on screen are changing (a blinking cursor or a TUI clock no longer counts as work). A library of short sounds (separate for a question and for silence, volume, preview) and a running line with position, speed and show-time settings. “+ pattern” in diagnostics can be undone.',
@@ -528,10 +555,39 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
       sec.append(list(d.items)); plug.append(sec);
     }
     const dn = document.createElement('div'); dn.className = 'dimtxt'; dn.textContent = ui.deco; plug.append(dn);
+    const own = document.createElement('div'); own.className = 'dimtxt'; own.textContent = t('Любой плагин ставится под вашу ответственность: он работает внутри MiniTerm с полным доступом к программе и терминалам.'); plug.append(own);
   };
+  // search: only the matching lines stay; a matching section title keeps the whole section
+  const find = document.getElementById('helpQ') as HTMLInputElement;
+  const none = document.getElementById('helpNone')!;
+  const wasOpen = new Map<HTMLDetailsElement, boolean>();
+  const applyFind = () => {
+    const q = find.value.trim().toLowerCase();
+    ov.classList.toggle('searching', !!q);
+    let found = false;
+    for (const root of [guide, plug, rel]) {
+      const secs2 = root === rel ? Array.from(rel.children).filter(c => c.querySelector('.hlist')) : Array.from(root.querySelectorAll('.hsec'));
+      for (const sec of secs2 as HTMLElement[]) {
+        const head = sec.querySelector(':scope > summary, :scope > .relhead')?.textContent?.toLowerCase() ?? '';
+        const whole = !q || head.includes(q);
+        let any = whole;
+        sec.querySelectorAll('li').forEach(li => { li.hidden = !whole && !li.textContent!.toLowerCase().includes(q); if (!li.hidden) any = true; });
+        sec.hidden = !any;
+        if (any && !root.hidden) found = true;
+        if (sec instanceof HTMLDetailsElement) {
+          if (q) { if (!wasOpen.has(sec)) wasOpen.set(sec, sec.open); sec.open = any; }
+          else if (wasOpen.has(sec)) sec.open = wasOpen.get(sec)!;
+        }
+      }
+    }
+    if (!q) wasOpen.clear();
+    none.hidden = !q || found;
+  };
+  find.oninput = applyFind;
   const open = (v: boolean) => {
     ov.hidden = !v;
     if (v) buildPlugins();
+    if (v) { find.value = ''; applyFind(); }
     if (v) ver.textContent = t('Установлена версия') + ': ' + (opts.version() || '—'); else opts.onClose();
   };
   ov.querySelectorAll<HTMLElement>('.mtab').forEach(tb => {
@@ -540,10 +596,11 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
       guide.hidden = tb.dataset.tab !== 'guide';
       rel.hidden = tb.dataset.tab !== 'rel';
       plug.hidden = tb.dataset.tab !== 'plug';
+      applyFind();
     };
   });
   document.getElementById('helpClose')!.onclick = () => open(false);
   document.getElementById('btnHelp')!.onclick = () => open(ov.hidden);
   ov.addEventListener('mousedown', ev => { if (ev.target === ov) open(false); });
-  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) { e.preventDefault(); e.stopPropagation(); open(false); } }, true);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) { e.preventDefault(); e.stopPropagation(); if (find.value) { find.value = ''; applyFind(); } else open(false); } }, true);
 }

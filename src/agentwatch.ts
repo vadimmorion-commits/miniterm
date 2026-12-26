@@ -12,6 +12,7 @@ export type WatchCfg = {
   quiet: boolean;        // also alert for plain silence, not only for a recognised question
   silence: number;       // default seconds of silence that count as "maybe waiting"
   journal: boolean;      // keep the last screen lines of every wait (to tune the patterns)
+  claudeSeeded: boolean; // the one-time "watch claude" switch-on was applied; after that the user's own choice stays
   enabled: boolean;      // master switch: off = no dots on tabs, no alerts, and the 1 s watcher does no work at all
   soundAsk: string; soundQuiet: string; volume: number;   // sound ids from SOUNDS, volume 0..100
   tickOn: boolean; tickPos: 'top' | 'bottom'; tickSpeed: number; tickSecs: number; tickAsk: boolean; tickQuiet: boolean; // running line: speed px/s, show for N s (0 = while waiting)
@@ -22,7 +23,13 @@ export const DEFAULT_PATTERNS = [
   String.raw`[\[(]\s*y\s*/\s*n\s*(/\s*a\s*)?[\])]`,
   String.raw`\by\s*/\s*n\s*/\s*a\b`,
   String.raw`[\[(]\s*yes\s*/\s*no(\s*/\s*always)?\s*[\])]`,
-  String.raw`do you want to (proceed|continue|allow|make this edit)`,
+  String.raw`do you want to (proceed|continue|allow|make this edit|create|overwrite)`,
+  String.raw`would you like to proceed`,
+  String.raw`do you want to use this api key`,
+  String.raw`created or one you trust\?`,
+  String.raw`what do you want to do\?`,
+  String.raw`enter to confirm\b.*\besc to (cancel|reject|exit)`,
+  String.raw`enter to select\b.*\besc to cancel`,
   String.raw`\ballow (once|always)\b`,
   String.raw`press enter to continue`,
   String.raw`waiting for your approval`,
@@ -32,7 +39,7 @@ export const DEFAULT_PATTERNS = [
 ].join('\n');
 
 const KEY = 'miniterm.watch.v1';
-const DEFAULTS: WatchCfg = { agents: { mlai: { watch: true, silence: 0, patterns: '' } }, custom: [], flash: true, sound: false, title: true, remindMin: 5, quiet: false, silence: 20, journal: false, enabled: true, soundAsk: 'chime', soundQuiet: 'soft', volume: 60, tickOn: false, tickPos: 'bottom', tickSpeed: 80, tickSecs: 0, tickAsk: true, tickQuiet: true };
+const DEFAULTS: WatchCfg = { claudeSeeded: true, agents: { mlai: { watch: true, silence: 0, patterns: '' } }, custom: [], flash: true, sound: false, title: true, remindMin: 5, quiet: false, silence: 20, journal: false, enabled: true, soundAsk: 'chime', soundQuiet: 'soft', volume: 60, tickOn: false, tickPos: 'bottom', tickSpeed: 80, tickSecs: 0, tickAsk: true, tickQuiet: true };
 
 function sane(c: Partial<WatchCfg>): WatchCfg {
   const d: WatchCfg = { ...DEFAULTS, agents: { ...DEFAULTS.agents } };
@@ -40,6 +47,8 @@ function sane(c: Partial<WatchCfg>): WatchCfg {
     d.agents = {};
     for (const [k, v] of Object.entries(c.agents)) if (v && typeof v === 'object') d.agents[k] = { watch: !!v.watch, silence: Math.max(0, Math.min(3600, Number(v.silence) || 0)), patterns: typeof v.patterns === 'string' ? v.patterns.slice(0, 4000) : '' };
   }
+  // claude is watched by default, also for settings saved before that (once)
+  if (c.claudeSeeded !== true) d.agents.claude = { silence: d.agents.claude?.silence ?? 0, patterns: d.agents.claude?.patterns ?? '', watch: true };
   if (Array.isArray(c.custom)) d.custom = c.custom.filter(x => x && /^[a-z0-9._-]{1,40}$/i.test(String(x.key)) && /^[a-z0-9._-]{1,60}$/i.test(String(x.bin))).slice(0, 30).map(x => ({ key: String(x.key).toLowerCase(), bin: String(x.bin).toLowerCase(), flag: String(x.flag ?? '').slice(0, 40) }));
   for (const k of ['flash', 'sound', 'title', 'quiet', 'journal', 'enabled', 'tickOn', 'tickAsk', 'tickQuiet'] as const) if (typeof c[k] === 'boolean') d[k] = c[k]!;
   if (Number.isFinite(c.remindMin)) d.remindMin = Math.max(0, Math.min(120, Number(c.remindMin)));
@@ -84,6 +93,13 @@ export function findQuestion(key: string, lines: string[]): string {
   }
   return '';
 }
+/** The line a working agent keeps at the bottom of its screen (claude, codex, opencode: "esc to interrupt"; mlai: "esc to stop" and the input hint "Enter queues for after this turn"; gemini: "(esc to cancel, 12s)"). */
+// only the form of a status line counts (start of line, after "·" "(" a spinner or a timer): an answer that merely quotes «esc to stop» is not work
+const WORKING_RE = /(?:^\s*|[·•(⬝■▣]\s*|\d[smh]\s+)esc(?:ape)?\s+(?:to\s+)?(?:interrupt|stop)\b|^[\s│┃]*[›>❯]\s*enter queues for after this turn|\(esc to cancel,\s*\d/i;
+export const showsWorking = (lines: string[]) => lines.some(l => WORKING_RE.test(l));
+/** Running timers of claude ("32m 21s · ↓ 272.9k tokens": its spinner and the rows of background agents). A timer that advances is work even when no word on the screen changes. */
+const CLOCK_RE = /(?:\d+h\s*)?(?:\d+m\s*)?\d+s(?=\s+·\s+[↓↑])/g;
+export const runningClocks = (lines: string[]) => lines.flatMap(l => l.match(CLOCK_RE) ?? []).join('|');
 export const watchOn = (key: string) => !!cfg.agents[key]?.watch;
 export const silenceMs = (key: string) => (cfg.agents[key]?.silence || cfg.silence) * 1000;
 

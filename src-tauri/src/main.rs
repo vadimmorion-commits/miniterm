@@ -693,6 +693,45 @@ fn fs_stat(path: String) -> String {
     if p.is_dir() { "dir" } else if p.is_file() { "file" } else { "none" }.into()
 }
 
+/// Put text on the Windows clipboard. Unlike the web clipboard it works when the window is not focused; a clipboard
+/// held by another program (history, remote desktop) is retried for about half a second.
+#[tauri::command]
+async fn clip_write(window: tauri::WebviewWindow, text: String) -> Result<(), String> {
+    let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize; // without an owner window SetClipboardData fails
+    tauri::async_runtime::spawn_blocking(move || set_clipboard(owner as _, &text)).await.map_err(|e| e.to_string())?
+}
+
+fn set_clipboard(owner: windows_sys::Win32::Foundation::HWND, text: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{GetLastError, GlobalFree};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    const CF_UNICODETEXT: u32 = 13;
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut tries = 0;
+        while OpenClipboard(owner) == 0 {
+            tries += 1;
+            if tries > 20 { return Err(format!("clipboard busy ({})", GetLastError())); }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        // the memory is filled before the old content is dropped: if it cannot be had, the clipboard stays as it was
+        let res = (|| {
+            let mem = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+            if mem.is_null() { return Err(format!("no memory ({})", GetLastError())); }
+            let ptr = GlobalLock(mem) as *mut u16;
+            if ptr.is_null() { GlobalFree(mem); return Err(format!("lock failed ({})", GetLastError())); }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            GlobalUnlock(mem);
+            if EmptyClipboard() == 0 || SetClipboardData(CF_UNICODETEXT, mem).is_null() {
+                let e = GetLastError(); GlobalFree(mem); return Err(format!("clipboard write failed ({e})"));
+            }
+            Ok(()) // the system owns the memory now
+        })();
+        CloseClipboard();
+        res
+    }
+}
+
 /// Open like a double click in Windows Explorer (default program for the file type).
 #[tauri::command]
 fn open_default(path: String) -> Result<(), String> {
@@ -2001,7 +2040,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
+        .invoke_handler(tauri::generate_handler![pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, clip_write, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

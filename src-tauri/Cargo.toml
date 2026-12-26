@@ -1,6 +1,6 @@
 [package]
 name = "miniterm"
-version = "0.7.62"
+version = "0.7.63"
 edition = "2021"
 
 [build-dependencies]
@@ -23,7 +23,7 @@ sha2 = "0.10"
 parquet = { version = "57", default-features = false, features = ["json", "snap", "flate2-rust_backened", "zstd"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Credentials", "Win32_Foundation", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Security_Credentials", "Win32_Foundation", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_UI_WindowsAndMessaging", "Win32_System_DataExchange", "Win32_System_Memory"] }
 
 [profile.release]
 opt-level = "s"

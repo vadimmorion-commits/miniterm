@@ -73,6 +73,7 @@ import * as aw from './agentwatch';
 import { PhysicalPosition, PhysicalSize } from '@tauri-apps/api/dpi';
 import { initSideLayout } from './sidelayout';
 import { initHelp } from './help';
+import { closePhrases, initPhrases, phraseEditor, togglePhrases } from './phrases';
 import { THEME_LIST, THEME_CATS, isThemeId, xtermTheme, themeMainColor, themeAccent, psReadLineScript, type ThemeId } from './themes';
 import { FONTS, FONT_CATS, UI_FONTS } from './fonts';
 import { ic, fileIcon, hydrateIcons } from './icons';
@@ -137,7 +138,7 @@ type Tab = { root: Node; active: number; name?: string };
 type Pane = {
   id: number; term: Terminal; fit: FitAddon; search: SearchAddon; el: HTMLElement; cwd: string;
   unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
-  sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; inAt?: number; rsAt?: number; lastData: number;
+  sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; agentAt?: number; sentAt?: number; typedAt?: number; sawWork?: boolean; toEnd?: () => void; chatAtEnd?: () => void; clocks?: string; clockAt?: number; rsAt?: number; lastData: number;
   boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
   /** Provider keys given to this pane's shell, and the label shown in the pane when the agent was started from the provider pool. */
@@ -318,8 +319,18 @@ window.addEventListener('mousedown', e => { if (ctxMenu && !ctxMenu.contains(e.t
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtxMenu(); }, true);
 window.addEventListener('blur', closeCtxMenu);
 
-/** Clipboard write that survives a busy page / unfocused document: falls back to the old execCommand path. */
-async function copyText(text: string): Promise<boolean> {
+/** Clipboard write through Windows itself: the web clipboard refuses when the window has lost focus, which on a loaded
+ *  machine happens before a late copy runs (the clipboard then keeps the previous value). Web paths are the fallback.
+ *  Writes are chained so that the last copy wins. */
+let copyChain: Promise<unknown> = Promise.resolve();
+function copyText(text: string): Promise<boolean> {
+  const done = copyChain.then(() => writeClipboard(text));
+  copyChain = done;
+  return done;
+}
+async function writeClipboard(text: string): Promise<boolean> {
+  try { await invoke('clip_write', { text }); return true; }
+  catch (e) { dlog('copy-native', { err: String(e) }); }
   try { await navigator.clipboard.writeText(text); return true; }
   catch (e) {
     try {
@@ -391,6 +402,7 @@ function noteCommand(p: Pane) {
   const def = agentDefs().find(a => cands.some(t => a.bins.includes(exeName(t))));
   if (!def) return;
   p.agent = { key: def.key, cmd: cmd.replace(/^&\s*/, ''), cwd };
+  p.agentAt = Date.now();
   startBoot(p, 'agent');
 }
 const AGENT_GLYPH: Record<string, string> = { claude: '✻', mlai: 'M', codebuddy: 'CB', qodercli: 'Q', codex: 'Cx', gemini: '✦', opencode: 'OC', 'free-pi': 'π' };
@@ -413,6 +425,7 @@ window.setInterval(() => {
   }
   const sig = tabs.map(t => tabAgent(panes.get(t.active))).join(',');
   if (sig !== tabSig) { tabSig = sig; renderTabs(); }
+  drawLater();
 }, 2000);
 
 // ---------- agent status: busy / silent / waiting for an answer (tab dot, taskbar flash, title counter) ----------
@@ -434,7 +447,9 @@ function quietMs(p: Pane, now: number): number {
   // whitespace is dropped completely: re-wrapping lines (a side panel opened, the window resized) moves spaces and line breaks around
   const sig = screenTail(p, 12).join('\n').replace(/[\d\u2800-\u28ff\u2500-\u25ff\u2580-\u259f·•…]+/g, '').replace(/\s+/g, '');
   // the redraw that follows a resize (the agent's own, or ours) is not activity: take it as the new baseline
-  if (sig !== p.wSig) { p.wSig = sig; if (!p.rsAt || now - p.rsAt > 4000) p.wSigAt = now; }
+  // an idle agent also redraws to echo the user's own typing, a click or a scroll: not its work
+  const echo = p.wst === 'quiet' && now - (p.typedAt ?? 0) < 1500;
+  if (sig !== p.wSig) { p.wSig = sig; if (!echo && (!p.rsAt || now - p.rsAt > 4000)) p.wSigAt = now; }
   return now - Math.max(p.wSigAt ?? 0, 0);
 }
 /** Worst status among the panes of a tab. */
@@ -473,24 +488,32 @@ window.setInterval(() => {
   for (const p of panes.values()) {
     let st: Pane['wst'];
     let q = '';
-    let restored = false;
+    let untouched = false;
     const key = p.agent?.key;
-    if (key && p.spawned && !p.boot && !p.hold && !resumeStarting(p) && !atShellPrompt(p.term)) {
+    if (key && p.spawned && !p.boot && !p.hold && (!resumeStarting(p) || (!p.pendingResume && (p.sentAt ?? 0) > (p.resumedAt ?? 0))) && !atShellPrompt(p.term)) {
       const quiet = quietMs(p, now);
       // a visible question counts even while the screen keeps repainting (a "Working 9m 58s" timer ticks every second): it must stay on screen for 2 s
       q = aw.findQuestion(key, screenTail(p));
       if (q) { p.qSince ??= now; } else p.qSince = undefined;
+      // an agent that was just started or resumed only draws its screen until something is sent to it: not work (yellow, no alert)
+      const since = Math.max(p.agentAt ?? 0, p.resumedAt ?? 0);
+      untouched = since > 0 && (p.sentAt ?? 0) <= since;
+      // the agent says itself that it works ("esc to interrupt"); once that line has been seen, its disappearance means "done" within seconds
+      const working = aw.showsWorking(screenTail(p));
+      if (working) p.sawWork = true;
+      // background agents: only their timers move. A finished one keeps a still timer; a redraw after a resize is not a tick
+      const clocks = aw.runningClocks(screenTail(p, 20));
+      if (p.clocks !== undefined && clocks && clocks !== p.clocks && (!p.rsAt || now - p.rsAt > 4000)) p.clockAt = now;
+      p.clocks = clocks;
       if (q && now - p.qSince! >= 2000) st = 'ask';
-      else if (quiet < 1500) st = 'busy';
-      else st = quiet >= aw.silenceMs(key) ? 'quiet' : 'busy';
+      else if (working || now - (p.clockAt ?? 0) < 3000) st = 'busy';
+      else if (untouched) st = 'quiet';
+      else st = quiet >= (p.sawWork ? 3000 : aw.silenceMs(key)) ? 'quiet' : 'busy';
       if (st !== 'ask') q = '';
-      // a resumed chat only redraws its history until somebody types: that is not the agent working (yellow, and no alert)
-      restored = !!p.resumedAt && (p.inAt ?? 0) <= p.resumedAt;
-      if (restored && st !== 'ask') st = 'quiet';
     }
     // somebody is looking at this very pane: nothing to announce
     const watched = !!cur && cur.active === p.id && document.hasFocus();
-    const wants = !!key && aw.watchOn(key) && (st === 'ask' || (st === 'quiet' && aw.cfg.quiet && !restored));
+    const wants = !!key && aw.watchOn(key) && (st === 'ask' || (st === 'quiet' && aw.cfg.quiet && !untouched));
     if (st !== p.wst || (st === 'ask' && q !== p.wq)) {
       const was = p.wst;
       p.wst = st; p.wq = q; p.wAt = now;
@@ -576,7 +599,9 @@ function resumeCommand(a: AgentRec, picker: boolean): string {
   return def ? def.resume(a.cmd, picker) : a.cmd;
 }
 /** Something other than the resume command itself was sent to the pane (dictation, snippets, palette): from now on activity is the agent's. */
-function noteInput(id: number) { const p = panes.get(id); if (p) p.inAt = Date.now(); }
+function noteInput(id: number, text: string) { const p = panes.get(id); if (!p) return; if (text.endsWith('\r')) noteSent(p); else p.typedAt = Date.now(); }
+/** Something was sent to the agent: from now on screen activity is its work, and the "working" line is looked for anew. */
+function noteSent(p: Pane) { p.sentAt = Date.now(); p.typedAt = 0; p.sawWork = false; }
 async function runResume(p: Pane) {
   const cmd = p.pendingResume;
   if (!cmd) return;
@@ -684,10 +709,24 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   term.open(el);
   // selection -> clipboard right away (xterm drops its selection on resize/redraw; the native menu's "Copy" is always grey
   // because xterm's selection is not a DOM selection); right click: copy the selection, or paste when nothing is selected
+  // the text is taken at once: on a loaded machine output redraws and drops the selection before the timer runs
   let selT = 0;
   term.onSelectionChange(() => {
+    const picked = ui.copyOnSelect && term.hasSelection() ? term.getSelection() : '';
+    if (!picked.trim()) return;
     window.clearTimeout(selT);
-    selT = window.setTimeout(() => { if (ui.copyOnSelect && term.hasSelection()) { const t = term.getSelection(); if (t.trim()) void copyText(t); } }, 200);
+    selT = window.setTimeout(() => void copyText(picked), 200);
+  });
+  // OSC 52: a program that captures the mouse (Claude Code) copies by itself. Besides this sequence it starts a
+  // PowerShell to set the clipboard, which is slow or fails when memory is short. Write only: reading is never answered.
+  term.parser.registerOscHandler(52, data => {
+    const b64 = data.slice(data.indexOf(';') + 1);
+    if (!b64 || b64 === '?') return true;
+    try {
+      const text = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+      if (text) void copyText(text);
+    } catch { /* not base64 */ }
+    return true;
   });
   el.addEventListener('contextmenu', ev => {
     ev.preventDefault();
@@ -713,9 +752,48 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   toBottom.className = 'tobottom'; toBottom.hidden = true; toBottom.title = t('В конец (Ctrl+Shift+End)');
   toBottom.innerHTML = ic('chevron-down', 16);
   toBottom.onmousedown = ev => ev.preventDefault();
-  toBottom.onclick = () => { term.scrollToBottom(); term.focus(); };
   el.appendChild(toBottom);
-  const syncToBottom = () => { const b = term.buffer.active; toBottom.hidden = b.viewportY >= b.baseY; };
+  // A full-screen chat (Claude Code) scrolls by itself and xterm has no history there: it counts as scrolled up once
+  // the wheel moved its text up, and as back at the end when the wheel down no longer changes anything.
+  let altUp = false, upFrom: string | null = null, checks: number[] = [];
+  const chatScroll = () => !!pane.agent && term.buffer.active.type === 'alternate' && term.modes.mouseTrackingMode !== 'none';
+  const topRows = () => { const b = term.buffer.active; let s = ''; for (let i = 0; i < term.rows >> 1; i++) s += (b.getLine(b.baseY + i)?.translateToString(true) ?? '') + '\n'; return s; };
+  const syncToBottom = () => { const b = term.buffer.active; toBottom.hidden = b.type === 'alternate' ? !altUp : b.viewportY >= b.baseY; };
+  const chatAtEnd = () => { checks.forEach(c => window.clearTimeout(c)); checks = []; altUp = false; upFrom = null; syncToBottom(); };
+  const chatMoved = (up: boolean) => {
+    checks.forEach(c => window.clearTimeout(c));
+    const was = up ? (upFrom ??= topRows()) : topRows();
+    if (!up) upFrom = null;
+    const check = (last: boolean) => () => {
+      if (up && topRows() !== was) altUp = true;
+      else if (!up && topRows() === was) altUp = false;
+      if (last) upFrom = null;
+      syncToBottom();
+    };
+    // a loaded machine redraws late: look twice
+    checks = up ? [window.setTimeout(check(false), 400), window.setTimeout(check(true), 1500)] : [window.setTimeout(check(true), 1200)];
+  };
+  el.addEventListener('wheel', ev => { if (ev.deltaY && !ev.ctrlKey && !ev.shiftKey && chatScroll()) chatMoved(ev.deltaY < 0); }, { capture: true, passive: true });
+  // The chat's own way to its end. Its "Jump to ... ↓" line, when on screen, is clicked (every program binds its own keys:
+  // OpenCode ignores Ctrl+End); without it the key is sent: Ctrl+Alt+G for OpenCode, Ctrl+End for the rest.
+  const jumpInput = () => {
+    const b = term.buffer.active;
+    for (let y = term.rows - 1; y >= 0; y--) {
+      const m = /Jump to (?:latest|bottom)\b.*↓/.exec(b.getLine(b.baseY + y)?.translateToString(true) ?? '');
+      if (m) { const at = `0;${m.index + 3};${y + 1}`; return `\x1b[<${at}M\x1b[<${at}m`; }
+    }
+    return pane.agent?.key === 'opencode' ? '\x1b\x07' : '\x1b[1;5F';
+  };
+  pane.toEnd = () => {
+    if (chatScroll()) { void invoke('pty_write', { id, data: jumpInput() }); chatAtEnd(); }
+    else term.scrollToBottom();
+    term.focus();
+  };
+  pane.chatAtEnd = chatAtEnd;
+  toBottom.onclick = () => pane.toEnd!();
+  // term.onScroll is silent when the user scrolls back with the wheel or the scrollbar: listen to the viewport too
+  term.element?.querySelector('.xterm-viewport')?.addEventListener('scroll', () => syncToBottom(), { passive: true });
+  term.buffer.onBufferChange(chatAtEnd);
   term.onScroll(syncToBottom); term.onWriteParsed(syncToBottom); term.onResize(syncToBottom);
 
   term.parser.registerOscHandler(7, data => {
@@ -737,8 +815,11 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   }
   term.onData(d => {
     if (pane.spawnErr) { if (d === '\r') { pane.spawnErr = false; void spawnPane(pane); } return; }
-    if (!/^\x1b\[(?:[IO]|<)/.test(d)) pane.inAt = Date.now(); // real input (not focus / mouse reports)
+    // Enter: something was sent (before noteCommand, so starting an agent does not count). A multi-line paste is still typing; the terminal's own replies are neither
+    if (d.includes('\r') && !d.startsWith('\x1b[200~')) noteSent(pane);
+    else if (!/^\x1b\[[?>]?[\d;]*[Rc]$/.test(d)) pane.typedAt = Date.now();
     if (d === '\r') noteCommand(pane);
+    if (d === '\r' || d === '\x1b[1;5F') pane.chatAtEnd?.();
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
     void invoke('pty_write', { id, data: d });
     if (ui.debug && !/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(d)) dlog('input', { pane: id, data: /^[\x20-\x7e\u00a0-\uffff]+$/.test(d) ? '<text>' : d.slice(0, 20), len: d.length });   // typed text is never written to the log: only control sequences
@@ -958,6 +1039,7 @@ let lastTabClick = { i: -1, at: 0 };
 function startRename(i: number) { if (!tabs[i]) return; renameIdx = i; renderTabs(); }
 function renderTabs() {
   if (renameIdx >= 0 && $tabs.querySelector('input.trename')) return; // do not tear the input down while it is being typed in
+  const scrolled = $tabs.scrollTop;
   $tabs.replaceChildren();
   const q = $tabq.value.trim().toLowerCase();
   tabs.forEach((tb, i) => {
@@ -1007,6 +1089,7 @@ function renderTabs() {
     el.onmousedown = ev => { if (ev.button === 0 && !(ev.target as HTMLElement).closest('.x')) startTabDrag(ev, el, i); };
     $tabs.appendChild(el);
   });
+  $tabs.scrollTop = scrolled;
 }
 
 // ---------- reorder / group tabs ----------
@@ -1024,20 +1107,31 @@ function startTabDrag(ev: MouseEvent, row: HTMLElement, from: number) {
   const x0 = ev.clientX, y0 = ev.clientY;
   const rows = () => Array.from($tabs.children) as HTMLElement[];
   let dragging = false, to = from;
+  let y = y0, edge = 0; // dragging near the top/bottom edge scrolls the list
   const clear = () => rows().forEach(r => r.classList.remove('dropbefore', 'dropafter', 'dragging'));
   const move = (m: MouseEvent) => {
     if (!dragging) {
       if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 6) return;
       dragging = true; row.classList.add('dragging'); document.body.classList.add('tabdrag');
+      edge = window.setInterval(() => {
+        const b = $tabs.getBoundingClientRect(), before = $tabs.scrollTop;
+        if (y < b.top + 34) $tabs.scrollTop -= 8; else if (y > b.bottom - 34) $tabs.scrollTop += 8;
+        if ($tabs.scrollTop !== before) mark();
+      }, 30);
     }
+    y = m.clientY;
+    mark();
+  };
+  const mark = () => {
     const rs = rows();
     to = rs.length;
-    for (let k = 0; k < rs.length; k++) { const b = rs[k].getBoundingClientRect(); if (m.clientY < b.top + b.height / 2) { to = k; break; } }
+    for (let k = 0; k < rs.length; k++) { const b = rs[k].getBoundingClientRect(); if (y < b.top + b.height / 2) { to = k; break; } }
     rs.forEach((r, k) => { r.classList.toggle('dropbefore', k === to); r.classList.toggle('dropafter', to === rs.length && k === rs.length - 1); });
   };
   const up = () => {
     window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
     document.body.classList.remove('tabdrag');
+    window.clearInterval(edge);
     clear();
     if (dragging) { tabDragEnd = Date.now() + 300; moveTab(from, to); }
   };
@@ -1226,7 +1320,8 @@ window.setInterval(() => {
 
 // ---------- confirm dialog ----------
 let confirmOpen = false;
-function confirmDialog(title: string, text: string, okLabel: string): Promise<boolean> {
+/** `sticky`: a click beside the dialog does nothing, the OK button is preselected and Cancel reads "Later". */
+function confirmDialog(title: string, text: string, okLabel: string, sticky = false): Promise<boolean> {
   if (confirmOpen) return Promise.resolve(false);
   confirmOpen = true;
   return new Promise(resolve => {
@@ -1236,7 +1331,7 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     const h = document.createElement('div'); h.className = 'cdlg-t'; h.textContent = title;
     const p = document.createElement('div'); p.className = 'cdlg-p'; p.textContent = text;
     const row = document.createElement('div'); row.className = 'cdlg-b';
-    const no = document.createElement('button'); no.className = 'btn'; no.textContent = t('Отмена');
+    const no = document.createElement('button'); no.className = 'btn'; no.textContent = sticky ? t('Позже') : t('Отмена');
     const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = okLabel;
     const foot = document.createElement('div'); foot.className = 'cdlg-f';
     const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = t('←/→ — выбор, Enter — нажать, Esc — отмена');
@@ -1254,8 +1349,8 @@ function confirmDialog(title: string, text: string, okLabel: string): Promise<bo
     };
     window.addEventListener('keydown', onKey, true);
     no.onclick = () => done(false); yes.onclick = () => done(true);
-    ov.onmousedown = ev => { if (ev.target === ov) done(false); };
-    no.focus();
+    ov.onmousedown = ev => { if (ev.target !== ov) return; if (sticky) ev.preventDefault(); else done(false); };
+    (sticky ? yes : no).focus();
   });
 }
 async function askCloseTab(tb: Tab) {
@@ -1462,7 +1557,7 @@ function histPick(i: number) {
   const text = histShown[i]?.cmd;
   histClose();
   const tab = tabs[activeTab];
-  if (text && tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active); }
+  if (text && tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active, text); }
 }
 $histq.addEventListener('input', () => { histSel = 0; histRender(); });
 $histq.addEventListener('keydown', e => {
@@ -1531,7 +1626,7 @@ window.addEventListener('keydown', e => {
   else if (c && !s && !a && e.code === 'KeyW') { stop(); if (tab) void askClosePane(tab.active); }
   else if (c && !a && e.code === 'Tab') { stop(); switchTab((activeTab + (s ? -1 : 1) + tabs.length) % tabs.length); }
   else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(Number(e.code.slice(5)) - 1); }
-  else if (c && s && !a && e.code === 'End') { stop(); if (tab) { const t = panes.get(tab.active)?.term; t?.scrollToBottom(); t?.focus(); } }
+  else if (c && s && !a && e.code === 'End') { stop(); if (tab) { panes.get(tab.active)?.toEnd?.(); } }
   else if (c && s && !a && e.code === 'KeyF') { stop(); if (tab) openPaneSearch(tab.active); }
   else if (c && s && e.code === 'KeyD') { stop(); void splitActive('row'); }
   else if (c && s && e.code === 'KeyE') { stop(); void splitActive('col'); }
@@ -1548,7 +1643,24 @@ window.addEventListener('keydown', e => {
   else if (c && !s && !a && e.code === 'KeyB') { stop(); toggleSide(); }
   else if (c && s && !a && e.code === 'KeyB') { stop(); toggleFiles(); }
   else if (c && s && !a && e.code === 'KeyJ') { stop(); toggleTools(); }
+  else if (c && s && !a && e.code === 'Space') { stop(); if ($settings.hidden && $keys.hidden) togglePhrases(); }
+  else if (c && !s && !a && e.code === 'Comma') { stop(); openSettings($settings.hidden); }
 }, true);
+
+// ---------- quick phrases ----------
+const activePane = () => { const tab = tabs[activeTab]; return tab ? panes.get(tab.active) : undefined; };
+initPhrases({
+  pane: () => activePane()?.el,
+  focus: () => activePane()?.term.focus(),
+  edit: () => { openSettings(true); showSetTab('term'); },
+  insert: ph => {
+    const p = activePane(); if (!p) return;
+    p.term.paste(ph.text); p.term.focus();
+    // Enter goes a moment later, as its own key press: a chat must not take it as part of the pasted text
+    if (ph.send) window.setTimeout(() => { if (panes.has(p.id)) p.term.input('\r'); }, 150);
+  },
+});
+document.getElementById('btnPhrases')!.onclick = () => togglePhrases();
 
 document.getElementById('newbtn')!.onclick = () => void newTab();
 
@@ -1747,12 +1859,12 @@ const KEYS: { sec: string; rows: [string, string][] }[] = [
     [t('Следующая / предыдущая вкладка'), 'Ctrl+Tab | Ctrl+Shift+Tab'], [t('Переименовать вкладку'), t('два клика по вкладке')], [t('Вкладка по номеру'), 'Ctrl+1 … 9'],
     [t('Разделить вправо / вниз'), 'Ctrl+Shift+D | Ctrl+Shift+E'], [t('Перейти между панелями'), 'Alt+← → ↑ ↓'] ] },
   { sec: t('Терминал и чат'), rows: [
-    [t('Перенос строки в чате (не отправлять)'), 'Shift+Enter'], [t('Прыжок в конец чата'), 'Ctrl+Shift+End'], [t('Поиск в выводе панели'), 'Ctrl+Shift+F'], [t('Открыть ссылку в выводе'), 'Ctrl + клик'],
+    [t('Перенос строки в чате (не отправлять)'), 'Shift+Enter'], [t('Прыжок в конец чата'), 'Ctrl+Shift+End'], [t('Быстрые фразы'), 'Ctrl+Shift+Space'], [t('Поиск в выводе панели'), 'Ctrl+Shift+F'], [t('Открыть ссылку в выводе'), 'Ctrl + клик'],
     [t('Копировать (при выделении)'), 'Ctrl+C'], [t('Копировать всегда'), 'Ctrl+Shift+C'], [t('Вставить'), 'Ctrl+V | Shift+Insert'],
     [t('Размер шрифта: больше / меньше / сброс'), 'Ctrl+= | Ctrl+- | Ctrl+0'] ] },
   { sec: t('Панели и поиск'), rows: [
     [t('Поиск по истории команд и избранное'), 'Ctrl+R'], [t('Боковая панель'), 'Ctrl+B'], [t('Проводник'), 'Ctrl+Shift+B'],
-    [t('Инструменты'), 'Ctrl+Shift+J'], [t('Следующий / предыдущий блок (терминал, вкладки, проводник, инструменты)'), 'Ctrl+F6 | Ctrl+Shift+F6'], [t('Это окно'), 'F1'] ] },
+    [t('Инструменты'), 'Ctrl+Shift+J'], [t('Следующий / предыдущий блок (терминал, вкладки, проводник, инструменты)'), 'Ctrl+F6 | Ctrl+Shift+F6'], [t('Настройки'), 'Ctrl+,'], [t('Это окно'), 'F1'] ] },
 ];
 const $keys = document.getElementById('keys')!;
 (() => {
@@ -1784,7 +1896,7 @@ window.addEventListener('keydown', e => {
 
 const $decorBox = document.getElementById('decorBox')!;
 function fillDecorBox() { if (!$decorBox.childElementCount) $decorBox.replaceChildren(decorSettings()); }
-function openSettings(v: boolean) { $settings.hidden = !v; if (v) { drawThemeCards(); syncLookUi(); $decorBox.replaceChildren(); if ($setQ.value) { $setQ.value = ''; applySetSearch(); } else if (setTab === 'decor') fillDecorBox(); } }
+function openSettings(v: boolean) { $settings.hidden = !v; if (v) { closePhrases(); phraseEditor(document.getElementById('phraseBox')!); drawThemeCards(); syncLookUi(); $decorBox.replaceChildren(); if ($setQ.value) { $setQ.value = ''; applySetSearch(); } else if (setTab === 'decor') fillDecorBox(); } }
 document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden);
 document.getElementById('setClose')!.onclick = () => openSettings(false);
 $settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
@@ -1929,7 +2041,7 @@ document.getElementById('fsMinus')!.onclick = () => setFont(ui.fontSize - 1);
 const $dbgOn = document.getElementById('dbgOn') as HTMLInputElement;
 $dbgOn.checked = ui.debug; $dbgOn.onchange = () => { ui.debug = $dbgOn.checked; ui.debugAt = ui.debug ? Date.now() : 0; saveUi(); };
 initStt({
-  insert: text => { const tb = tabs[activeTab]; if (tb) { void invoke('pty_write', { id: tb.active, data: text }); noteInput(tb.active); } },
+  insert: text => { const tb = tabs[activeTab]; if (tb) { void invoke('pty_write', { id: tb.active, data: text }); noteInput(tb.active, text); } },
   focus: () => { const tb = tabs[activeTab]; if (tb) panes.get(tb.active)?.term.focus(); },
 });
 
@@ -2097,7 +2209,7 @@ const apiFor = (id: string): PluginApi => ({
 });
 const pluginApi: PluginApi = {
   getSelection: () => { const t = tabs[activeTab]; return (t && panes.get(t.active)?.term.getSelection()) || ''; },
-  copy: text => { void navigator.clipboard.writeText(text); },
+  copy: text => { void copyText(text); },
   invoke: <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args),
   ui: { h: domH as PluginApi['ui']['h'], btn: domBtn },
   t, tErr,
@@ -2238,7 +2350,7 @@ const psQuote = (p: string) => `'${p.replace(/'/g, "''")}'`;
 
 function sendToActive(text: string) {
   const tab = tabs[activeTab];
-  if (tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active); panes.get(tab.active)?.term.focus(); }
+  if (tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active, text); panes.get(tab.active)?.term.focus(); }
 }
 function cdTo(path: string) { sendToActive(`cd ${psQuote(path)}\r`); }
 
@@ -2429,14 +2541,68 @@ async function offerResumeInner(only?: Tab[]) {
   if (!items.length) return;
   let ok = ui.resumeMode === 'auto' && !only;
   if (!ok) ok = await confirmDialog(t('Вернуть разговоры ({n})?', { n: items.length }),
-    items.map(i => `${basename(i.p.agent!.cwd) || i.p.agent!.cwd}: ${i.cmd}`).join('\n'), t('Вернуть'));
-  if (!ok) { for (const i of items) i.p.agent = undefined; return; }
+    items.map(i => `${basename(i.p.agent!.cwd) || i.p.agent!.cwd}: ${i.cmd}`).join('\n'), t('Вернуть'), true);
+  if (!ok) {
+    // not lost: the list is kept (also over restarts) and offered by a button until the chats are back
+    const add = items.map(i => ({ sid: i.p.sid, agent: i.p.agent! }));
+    saveLater([...loadLater().filter(o => !add.some(a => a.sid === o.sid)), ...add]);
+    for (const i of items) i.p.agent = undefined;
+    drawLater(); return;
+  }
+  startResume(items);
+}
+function startResume(items: { p: Pane; cmd: string }[]) {
   for (const i of items) i.p.pendingResume = i.cmd;
   // the visible tab first, the others one after another (six agents started at once froze the window for 12 s)
   const vis = new Set(tabs[activeTab] ? leaves(tabs[activeTab].root).map(l => l.id) : []);
   for (const i of items) if (vis.has(i.p.id)) { if (i.p.spawned) void runResume(i.p); else void spawnPane(i.p); }
   void drainResume(items.filter(i => !vis.has(i.p.id)).map(i => i.p));
 }
+// ---------- conversations answered with "Later" ----------
+const LATER_KEY = 'miniterm.resume.v1';
+type Later = { sid: string; agent: AgentRec };
+function loadLater(): Later[] {
+  try { const v = JSON.parse(localStorage.getItem(LATER_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => x && x.sid && x.agent?.key) : []; } catch { return []; }
+}
+function saveLater(v: Later[]) { try { if (v.length) localStorage.setItem(LATER_KEY, JSON.stringify(v)); else localStorage.removeItem(LATER_KEY); } catch { /* ignore */ } }
+let laterReady = false; // only once every tab is restored: before that a missing pane means nothing
+const $later = document.createElement('div'); $later.className = 'resumechip'; $later.hidden = true; document.body.append($later);
+const $laterGo = document.createElement('button'); $laterGo.className = 'btn';
+const $laterDrop = document.createElement('button'); $laterDrop.className = 'ib sm'; $laterDrop.innerHTML = ic('x', 12);
+$later.append($laterGo, $laterDrop);
+const paneBySid = (sid: string) => [...panes.values()].find(p => p.sid === sid);
+function drawLater() {
+  if (!laterReady) return;
+  const all = loadLater();
+  // a closed pane, or one where an agent is running again, needs no offer any more
+  const left = all.filter(x => { const p = paneBySid(x.sid); return !!p && !p.agent; });
+  if (left.length !== all.length) saveLater(left);
+  $later.hidden = !left.length;
+  if (!left.length) return;
+  $laterGo.textContent = t('Вернуть разговоры ({n})', { n: left.length });
+  $laterGo.title = left.map(x => `${basename(x.agent.cwd) || x.agent.cwd}: ${x.agent.cmd}`).join('\n');
+  $laterDrop.title = t('Убрать это напоминание');
+}
+$laterGo.onclick = () => {
+  const items: { p: Pane; cmd: string }[] = [];
+  const seen = new Set<string>();
+  for (const x of loadLater()) {
+    const p = paneBySid(x.sid);
+    // never type into a pane where something else is running: it stays in the list
+    if (!p || p.agent || (p.spawned && !atShellPrompt(p.term))) continue;
+    const k = x.agent.key + '|' + x.agent.cwd.toLowerCase();
+    p.agent = x.agent;
+    items.push({ p, cmd: resumeCommand(x.agent, seen.has(k)) });
+    seen.add(k);
+  }
+  startResume(items);
+  drawLater(); save();
+};
+$laterDrop.onclick = async () => {
+  if (!await confirmDialog(t('Убрать это напоминание?'), t('Список разговоров для возврата будет удалён. Сами разговоры у агентов останутся.'), t('Убрать'))) return;
+  saveLater([]); drawLater();
+};
+
 async function drainResume(list: Pane[]) {
   for (const p of list) {
     if (!panes.has(p.id) || !p.pendingResume) continue;
@@ -2507,6 +2673,7 @@ mark('module');
     render();
     mark('render');
     window.setTimeout(startPlugins, 100);
+    laterReady = true; drawLater();
     void offerResume();
   } else {
     await newTab('');

@@ -80,6 +80,13 @@ To publish: bump `version` in `src-tauri/tauri.conf.json`, `npx tauri build --no
 - Design polish
 - Themes, backgrounds, fonts
 - Plugins ("mini toolbox"): JSON viewer and diff, Parquet viewer, Unix time converter
+- Agent monitor: one window with every chat, its status, a click to jump to it (quick-reply buttons to be decided)
+- Settings export and import, to move to another machine
+- Git overview: branch, changed files, diff
+- Shell choice: cmd, WSL, Git Bash besides PowerShell
+
+## Plugins
+Install any plugin at your own risk: it runs inside MiniTerm with full access to the program and the terminals.
 
 ## License
 MIT

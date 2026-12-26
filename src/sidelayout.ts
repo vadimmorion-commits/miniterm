@@ -2,7 +2,9 @@
  * Smart layout of the left sidebar: chat tabs on top, plugin section (saved HTTP requests) below.
  * - the splitter between them can be dragged (double-click = back to automatic);
  * - in automatic mode the area you are working in gets priority, the other one is squeezed;
- * - rows that do not fit are folded into a "ещё N" popup; picking one jumps straight to it.
+ * - chat tabs that do not fit are scrolled (wheel over the list only); strips at the edges tell how many are
+ *   above/below and which states they are in, so a tab waiting for an answer is never out of sight unnoticed;
+ * - plugin rows that do not fit are folded into a "ещё N" popup; picking one jumps straight to it.
  * Rows take part by having class `fitrow` (+ optional data-label); a row is "current" when it
  * has class `active` or `cur`. Picking from the popup just clicks the row.
  */
@@ -43,6 +45,73 @@ export function initSideLayout(o: Opts) {
   window.addEventListener('mousedown', e => { if (pop && !pop.contains(e.target as Node)) closePop(); }, true);
   window.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); }, true);
 
+  // ---------- chat tabs: a scrolled list with "N above / N below" strips over its edges ----------
+  const STRIP_H = 26;
+  const STATES = ['ask', 'busy', 'quiet'] as const;
+  const list = o.tablist;
+  const tabRows = () => [...list.querySelectorAll<HTMLElement>('.fitrow')];
+  const strip = (dir: -1 | 1) => {
+    const s = document.createElement('div'); s.className = 'tabmore ' + (dir < 0 ? 'up' : 'down'); s.hidden = true;
+    o.side.append(s);
+    s.addEventListener('wheel', e => { list.scrollTop += e.deltaY; }, { passive: true });
+    return s;
+  };
+  const up = strip(-1), down = strip(1);
+
+  /** Scroll so that the row is fully visible and not covered by a strip. */
+  function reveal(r: HTMLElement) {
+    const top = r.offsetTop - STRIP_H, bottom = r.offsetTop + r.offsetHeight + STRIP_H - list.clientHeight;
+    if (list.scrollTop > top) list.scrollTop = top;
+    else if (list.scrollTop < bottom) list.scrollTop = bottom;
+  }
+
+  function fillStrip(s: HTMLElement, dir: -1 | 1, hidden: HTMLElement[]) {
+    s.hidden = !hidden.length;
+    if (s.hidden) return;
+    const label = document.createElement('span');
+    const arrow = document.createElement('b'); arrow.textContent = dir < 0 ? '▲' : '▼';
+    const text = document.createElement('span'); text.className = 'tx';
+    text.textContent = dir < 0 ? t('{n} выше', { n: hidden.length }) : t('{n} ниже', { n: hidden.length });
+    label.append(arrow, text);
+    const dots = document.createElement('span'); dots.className = 'dots';
+    for (const st of STATES) {
+      const n = hidden.filter(r => r.querySelector('.wdot.' + st)).length;
+      if (!n) continue;
+      const d = document.createElement('i'); d.className = st; dots.append(d);
+      if (n > 1) dots.append(String(n));
+    }
+    s.replaceChildren(label, dots);
+    // a waiting tab: the click leads to the nearest one; otherwise one page further
+    const asking = hidden.filter(r => r.querySelector('.wdot.ask'));
+    const target = dir < 0 ? asking[asking.length - 1] : asking[0];
+    s.classList.toggle('ask', !!target);
+    s.onclick = () => { if (target) reveal(target); else list.scrollTop += dir * Math.max(40, list.clientHeight - 2 * STRIP_H); };
+  }
+
+  function strips() {
+    const h = list.clientHeight, y = list.scrollTop;
+    const from = y > 2 ? y + STRIP_H : y;
+    const to = y + h < list.scrollHeight - 2 ? y + h - STRIP_H : y + h;
+    const rows = tabRows();
+    const mid = (r: HTMLElement) => r.offsetTop + r.offsetHeight / 2;
+    fillStrip(up, -1, rows.filter(r => mid(r) < from));
+    fillStrip(down, 1, rows.filter(r => mid(r) > to));
+    for (const s of [up, down]) { s.style.left = list.offsetLeft + 'px'; s.style.width = list.offsetWidth + 'px'; }
+    up.style.top = list.offsetTop + 'px';
+    down.style.top = list.offsetTop + h - STRIP_H + 'px';
+  }
+  list.addEventListener('scroll', strips, { passive: true });
+
+  // the list follows the current tab only when it changes, so it does not fight the wheel
+  let shownCur = '';
+  function followCurrent() {
+    const rows = tabRows(); const i = rows.findIndex(isCur);
+    const key = i < 0 ? '' : i + ':' + (rows[i].dataset.label ?? '');
+    if (key && key !== shownCur) reveal(rows[i]);
+    shownCur = key;
+    strips();
+  }
+
   function reset(c: HTMLElement): HTMLElement[] {
     c.querySelectorAll('.fitmore').forEach(x => x.remove());
     const rows = [...c.querySelectorAll<HTMLElement>('.fitrow')];
@@ -78,14 +147,13 @@ export function initSideLayout(o: Opts) {
 
   function layout() {
     raf = 0;
-    if (o.side.hidden) return;
+    if (o.side.hidden) { up.hidden = down.hidden = true; return; }
     obs.disconnect();
     // collapsing/expanding the panel below resets inner scrollers (tool trees): remember and put back
-    const keep = [...o.plug.querySelectorAll<HTMLElement>('[data-keepscroll]')].map(e => [e, e.scrollTop] as const);
+    const keep = [list, ...o.plug.querySelectorAll<HTMLElement>('[data-keepscroll]')].map(e => [e, e.scrollTop] as const);
     const restore = () => { for (const [e, t] of keep) if (e.scrollTop !== t) e.scrollTop = t; };
     const plugOn = !o.plug.hidden;
     o.split.hidden = !plugOn;
-    const crows = reset(o.tablist);
     const prows = plugOn ? reset(o.plug) : [];
     o.tablist.style.flex = 'none'; o.tablist.style.height = 'auto';
     o.plug.style.flex = 'none'; o.plug.style.height = 'auto';
@@ -93,8 +161,8 @@ export function initSideLayout(o: Opts) {
     if (!plugOn) {
       o.tablist.style.flex = '1 1 0'; o.tablist.style.height = '';
       o.plug.style.flex = ''; o.plug.style.height = '';
-      fit(o.tablist, crows);
-      watch(); obs.takeRecords(); restore();
+      restore(); followCurrent();
+      watch(); obs.takeRecords();
       return;
     }
     const natC = o.tablist.offsetHeight, natR = o.plug.offsetHeight;
@@ -107,9 +175,9 @@ export function initSideLayout(o: Opts) {
     chatH = Math.max(Math.min(natC, MIN), chatH);
     o.tablist.style.flex = `0 0 ${chatH}px`; o.tablist.style.height = '';
     o.plug.style.flex = '1 1 0'; o.plug.style.height = '';
-    fit(o.tablist, crows);
     fit(o.plug.querySelector<HTMLElement>('.sideplug-sec:not([hidden])') ?? o.plug, prows);
-    watch(); obs.takeRecords(); restore();
+    restore(); followCurrent();
+    watch(); obs.takeRecords();
   }
   function schedule() { if (!raf) raf = requestAnimationFrame(layout); }
 

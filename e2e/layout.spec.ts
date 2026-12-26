@@ -107,10 +107,12 @@ test('ошибка запуска оболочки показывается в �
 const agentLayout = (n = 1) => ({ activeTab: 0, tabs: Array.from({ length: n }, (_, i) =>
   ({ root: { t: 'leaf', cwd: `C:\\e2e\\a${i}`, agent: { key: 'mlai', cmd: 'mlai', cwd: `C:\\e2e\\a${i}` } }, active: 0 })) });
 
-test('возобновление агентов, режим «спрашивать»: диалог с числом агентов; «Отмена» ничего не запускает', async ({ page }) => {
+test('возобновление агентов, режим «спрашивать»: диалог с числом агентов; «Позже» ничего не запускает, но список остаётся на кнопке', async ({ page }) => {
   await openApp(page, { ui: { ...ui, resumeMode: 'ask' }, layout: agentLayout(1) });
   await expect(page.locator('.cdlg')).toContainText('(1)');
-  await page.locator('.cdlg .btn', { hasText: 'Отмена' }).click();
+  await page.locator('.cdlg-ov').click({ position: { x: 5, y: 5 } }); // мимо окна: не закрывается
+  await page.locator('.cdlg .btn', { hasText: 'Позже' }).click();
+  await expect(page.locator('.resumechip')).toContainText('(1)');
   await page.waitForTimeout(1500);
   const writes = await page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'pty_write').map((c: any) => c.args.data ?? c.args.text ?? JSON.stringify(c.args)));
   expect(writes.join('')).not.toContain('mlai');
