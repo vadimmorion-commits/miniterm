@@ -89,7 +89,7 @@ import { initStt, mountSttSettings } from './stt';
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
 const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
-  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, glSleep: false, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
 // the debug log writes on every cursor move: it is switched off by itself after a day so it does not stay on for months
@@ -677,6 +677,26 @@ function setWebgl(p: Pane, on: boolean) {
   if (!noted) void invoke('js_beat', { note: `webgl: created for pane ${p.id}` }).catch(() => {});
 }
 
+/** Frees the pane's GPU context and its canvases; xterm falls back to the DOM renderer until setWebgl() is called again. */
+function releaseWebgl(p: Pane) {
+  const canvases = Array.from(p.el.querySelectorAll('canvas'));
+  setWebgl(p, false);
+  for (const c of canvases) c.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext(); // do not wait for the garbage collector
+}
+const GL_SLEEP_MS = 5000;
+let glSleepTimer = 0;
+/** Option "free graphics of hidden tabs": 5 s after the last tab change the panes that are not shown give up WebGL. */
+function sleepHiddenGl() {
+  window.clearTimeout(glSleepTimer);
+  if (!ui.glSleep || !ui.webgl) return;
+  glSleepTimer = window.setTimeout(() => {
+    const tab = tabs[activeTab], shown = new Set(tab ? leaves(tab.root).map(l => l.id) : []);
+    let n = 0;
+    for (const p of panes.values()) if (p.gl && !shown.has(p.id)) { releaseWebgl(p); n++; }
+    if (n) void invoke('js_beat', { note: `webgl: released ${n} hidden panes` }).catch(() => {});
+  }, GL_SLEEP_MS);
+}
+
 async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec } = {}): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
@@ -1023,10 +1043,12 @@ function render(reuse = false) {
   // keep the new content invisible until it is fitted and repainted (2 frames), so no half-drawn state shows
   w.style.visibility = 'hidden';
   renderTabs();
+  sleepHiddenGl();
   requestAnimationFrame(() => {
     fitAll();
     for (const l of ls) {
       const p = panes.get(l.id)!;
+      if (ui.glSleep) setWebgl(p, ui.webgl); // before the tab becomes visible: no switch of renderers on screen
       void spawnPane(p);
       // re-attaching the DOM desyncs xterm's scroll viewport (wheel stops working): resync it
       if (fresh) p.term.scrollToLine(p.term.buffer.active.viewportY);
@@ -2000,7 +2022,7 @@ $langSel.onchange = () => {
 };
 function syncLookUi() {
   { const fs = document.getElementById('fontSel') as HTMLSelectElement | null; if (fs) fs.value = ui.fontFamily; }
-  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink; $glOn.checked = ui.webgl; $scrollSel.value = String(ui.scrollback); $csOn.checked = ui.copyOnSelect; $resumeSel.value = ui.resumeMode;
+  $lhSel.value = String(ui.lineHeight); $blinkOn.checked = ui.cursorBlink; $glOn.checked = ui.webgl; $glSleep.checked = ui.glSleep; $scrollSel.value = String(ui.scrollback); $csOn.checked = ui.copyOnSelect; $resumeSel.value = ui.resumeMode;
   document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.cursorStyle));
   document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => b.classList.toggle('on', b.dataset.v === ui.density));
   $fsVal.textContent = String(ui.fontSize);
@@ -2050,6 +2072,11 @@ $uiFontSel.onchange = () => { ui.uiFont = $uiFontSel.value; applyUiFont(); saveU
 $lhSel.onchange = () => { ui.lineHeight = Number($lhSel.value) || 1.2; applyLook(); };
 $blinkOn.onchange = () => { ui.cursorBlink = $blinkOn.checked; applyLook(); };
 $glOn.onchange = () => { ui.webgl = $glOn.checked; applyLook(); };
+const $glSleep = document.getElementById('glSleep') as HTMLInputElement;
+$glSleep.onchange = () => {
+  ui.glSleep = $glSleep.checked; applyLook();
+  if (ui.glSleep) sleepHiddenGl(); else { window.clearTimeout(glSleepTimer); for (const p of panes.values()) setWebgl(p, ui.webgl); }
+};
 $scrollSel.onchange = () => { ui.scrollback = Number($scrollSel.value) || 10000; saveUi(); for (const p of panes.values()) p.term.options.scrollback = ui.scrollback; };
 $csOn.onchange = () => { ui.copyOnSelect = $csOn.checked; saveUi(); };
 $resumeSel.onchange = () => { ui.resumeMode = $resumeSel.value as typeof ui.resumeMode; saveUi(); };

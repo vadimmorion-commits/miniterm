@@ -56,6 +56,8 @@ export const D: Dict = {
   'Возвращать сами': { uk: 'Повертати автоматично', en: 'Restore automatically' },
   'Не возвращать': { uk: 'Не повертати', en: 'Do not restore' },
   'Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите': { uk: 'Швидке відмальовування на GPU. Якщо текст виглядає розтягнутим або розмитим — вимкніть', en: 'Fast GPU rendering. If text looks stretched or blurry, turn it off' },
+  'Освобождать графику скрытых вкладок': { uk: 'Звільняти графіку прихованих вкладок', en: 'Free graphics of hidden tabs' },
+  'Через 5 секунд после переключения скрытые вкладки освобождают графическую память и получают её обратно при открытии. Если miniterm начнёт зависать или моргать при переключении — выключите.': { uk: 'Через 5 секунд після перемикання приховані вкладки звільняють графічну пам’ять і отримують її назад під час відкриття. Якщо miniterm почне зависати або блимати під час перемикання — вимкніть.', en: 'Five seconds after switching, hidden tabs free their graphics memory and get it back when opened. Turn it off if miniterm starts to hang or flicker on switching.' },
   'Ускоренная отрисовка (WebGL)': { uk: 'Прискорене відмальовування (WebGL)', en: 'Accelerated rendering (WebGL)' },
   'Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется).': { uk: 'Виділений текст одразу копіюється в буфер обміну (виділення в чаті може зникнути саме, а скопійоване залишиться).', en: 'Selected text is copied to the clipboard immediately (a selection in a chat may disappear on its own, but the copied text stays).' },
   'Копировать при выделении': { uk: 'Копіювати при виділенні', en: 'Copy on select' },

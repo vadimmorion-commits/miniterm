@@ -391,3 +391,18 @@ test('поиск по справке: остаются подходящие ст
   await page.keyboard.press('Escape');
   await expect(page.locator('#help')).toBeHidden();
 });
+
+test('освобождать графику скрытых вкладок: через 5 с у скрытых нет холстов, при открытии они возвращаются', async ({ page }) => {
+  const layout = { activeTab: 0, tabs: [0, 1, 2].map(i => ({ root: { t: 'leaf', cwd: `C:\\e2e\\t${i}` }, active: 0 })) };
+  const errors = await openApp(page, { ui: { webgl: true, glSleep: true }, layout });
+  const tab = (i: number) => page.locator('#tablist .tab').nth(i);
+  for (const i of [1, 2, 0]) { await tab(i).click(); await page.waitForTimeout(300); }
+  const canvases = () => page.evaluate(() => { const all = Array.from(document.querySelectorAll('.xterm')); const shown = all.filter(x => (x as HTMLElement).offsetParent); const n = (l: Element[]) => l.reduce((s, x) => s + x.querySelectorAll('canvas').length, 0); return { shown: n(shown), hidden: n(all.filter(x => !shown.includes(x))) }; });
+  expect((await canvases()).shown).toBeGreaterThan(0);
+  expect((await canvases()).hidden).toBeGreaterThan(0);
+  await expect.poll(async () => (await canvases()).hidden, { timeout: 10_000 }).toBe(0);
+  expect((await canvases()).shown).toBeGreaterThan(0);
+  await tab(1).click();
+  await expect.poll(async () => (await canvases()).shown).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

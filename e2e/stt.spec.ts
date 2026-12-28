@@ -88,3 +88,55 @@ test('настройки диктовки: сохранённые аккаунт
   expect(await page.evaluate(() => localStorage.getItem('miniterm.stt.v1'))).not.toContain(SECRET);   // в настройках значения ключа нет
   expect(errors).toEqual([]);
 });
+
+test('диктовка: долгое распознавание отменяется Esc, поздний ответ не вставляется', async ({ page }) => {
+  await openStt(page, [acc('g1')]);
+  await page.evaluate(() => (window as any).__mt.override('stt_post', () => new Promise(r => setTimeout(() => r([200, JSON.stringify({ text: 'поздно', language: 'ru' })]), 6000))));
+  await dictate(page);
+  await expect(page.locator('#btnStt')).toContainText('… 3', { timeout: 8000 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toContainText('Распознавание отменено');
+  await page.waitForTimeout(3500);
+  expect(await page.evaluate(() => (window as any).__mt.calls.some((c: any) => c.cmd === 'pty_write' && c.args.data === 'поздно'))).toBe(false);
+});
+
+test('диктовка: долгое нажатие на кнопку останавливает запись (кнопка не перерисовывается под курсором)', async ({ page }) => {
+  await openStt(page, [acc('g1')]);
+  await page.evaluate(() => (window as any).__mt.override('stt_post', () => [200, JSON.stringify({ text: 'ок', language: 'ru' })]));
+  await page.locator('#btnStt').click();
+  await expect(page.locator('#btnStt')).toHaveClass(/on/);
+  await page.locator('#btnStt svg').hover();
+  await page.mouse.down();
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  await expect.poll(async () => (await calls(page, 'stt_post')).length, { timeout: 10_000 }).toBe(1);
+});
+
+test('локальное распознавание: установка добавляет аккаунт первым, диктовка идёт на 127.0.0.1, удаление убирает его', async ({ page }) => {
+  const errors = await openStt(page, [acc('g1')]);
+  await page.evaluate(() => {
+    const mt = (window as any).__mt; let on = false;
+    mt.override('local_stt_status', () => on);
+    mt.override('local_stt_install', () => { on = true; return null; });
+    mt.override('local_stt_remove', () => { on = false; return null; });
+    mt.override('local_stt_url', () => ['http://127.0.0.1:5555/v1', 'tok']);
+    mt.override('stt_post', () => [200, JSON.stringify({ text: 'локально', language: 'ru' })]);
+  });
+  const settings = async () => { await page.locator('#btnSet').click(); await page.locator('.mtab[data-tab="stt"]').click(); };
+  await settings();
+  await page.locator('#sttLocal button').click();
+  await expect(page.locator('#sttLocal button')).toHaveText('Удалить');
+  const provs = () => page.evaluate(() => JSON.parse(localStorage.getItem('miniterm.stt.v1')!).accs.map((a: any) => a.prov));
+  expect(await provs()).toEqual(['local', 'groq']);
+  await page.keyboard.press('Escape');
+  await dictate(page);
+  await expect.poll(async () => (await calls(page, 'stt_post')).length, { timeout: 15_000 }).toBe(1);
+  const req = (await calls(page, 'stt_post'))[0].req;
+  expect(req.url).toBe('http://127.0.0.1:5555/v1/audio/transcriptions');
+  expect(req.headers).toEqual([['Authorization', 'Bearer tok']]);
+  await settings();
+  await page.locator('#sttLocal button').click();
+  await expect(page.locator('#sttLocal button')).toHaveText('Установить');
+  expect(await provs()).toEqual(['groq']);
+  expect(errors).toEqual([]);
+});

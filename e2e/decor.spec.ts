@@ -138,3 +138,21 @@ test('декор: салют — ракета, вспышка и взрыв ид
   expect(await page.locator('#decor .m-rise').count()).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('декор: частота кадров по умолчанию 30, анимации идут шагами; при 60 — плавно', async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('miniterm.decor.v1')) localStorage.setItem('miniterm.decor.v1', JSON.stringify({ sel: 'e2e-pack' })); });
+  const errors = await openApp(page, { ui: { webgl: false } });
+  await page.evaluate(async src => {
+    const d = await import('/src/decor.ts' as string);
+    const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    d.registerDecorPack((await import(/* @vite-ignore */ url)).default);
+  }, PACK);
+  const easings = () => page.evaluate(() => document.querySelector('#decor')!.getAnimations({ subtree: true }).map(a => a.effect!.getTiming().easing));
+  await expect.poll(async () => (await easings()).length).toBeGreaterThan(0);
+  expect((await easings()).every(e => e!.startsWith('steps('))).toBe(true);
+  await openDecor(page);
+  await page.locator('#decorFps').selectOption('60');
+  expect((await easings()).some(e => e!.startsWith('steps('))).toBe(false);
+  expect((await decorSet(page)).fps).toBe(60);
+  expect(errors).toEqual([]);
+});

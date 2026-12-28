@@ -34,14 +34,16 @@ export interface DecorPack {
 }
 type Mode = 'static' | 'move';
 /** One thing at a time: 'auto' (holiday packs by their dates), 'none', a pack id, or 'pet:cat' / 'pet:dog' / 'pet:spider'. */
-interface Settings { opacity: number; color: 'accent' | 'text'; amount: number; speed: number; sel: string; mode: Mode; act: PetAction; wind: 'random' | 'left' | 'right' }
+interface Settings { opacity: number; color: 'accent' | 'text'; amount: number; speed: number; sel: string; mode: Mode; act: PetAction; wind: 'random' | 'left' | 'right'; fps: number }
 
 const KEY = 'miniterm.decor.v1';
-const set: Settings = { opacity: 0.35, color: 'accent', amount: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto', wind: 'random' };
+const set: Settings = { opacity: 0.35, color: 'accent', amount: 1, speed: 1, sel: 'auto', mode: 'move', act: 'auto', wind: 'random', fps: 30 };
+const FPS = [60, 50, 40, 30, 20];
 try { Object.assign(set, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
 set.speed = Math.min(3, Math.max(0.25, Number(set.speed) || 1));
 { const old = (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } })(); if (old.amount === undefined && Number(old.density) > 0) set.amount = Number(old.density); } // the former Fewer / Normal / More select (0.5 / 1 / 2)
 set.amount = Math.min(3, Math.max(0.25, Number(set.amount) || 1));
+if (!FPS.includes(set.fps)) set.fps = 30;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(set)); } catch { /* ignore */ } };
 
 const packs: DecorPack[] = [];
@@ -353,6 +355,21 @@ export function render() {
     }
   }
   host.replaceChildren(...kids);
+  limitFrames(host);
+}
+/** The load of an animation grows with the number of new pictures per second, not with the number of drawings: every one of them
+ *  makes the whole window be composed again. Below 60 the animations move in steps, all on one frame grid (so they change together). */
+function limitFrames(host: HTMLElement) {
+  if (set.fps >= 60) return;
+  const frame = 1000 / set.fps, snap = (ms: number) => Math.round(ms / frame) * frame;
+  const start = snap(Number(document.timeline.currentTime ?? 0));
+  for (const a of host.getAnimations({ subtree: true })) {
+    const tm = a.effect?.getTiming(), dur = Number(tm?.duration);
+    if (!tm || !dur) continue;
+    const n = Math.max(1, Math.round(dur / frame));
+    a.effect!.updateTiming({ duration: n * frame, delay: snap(Number(tm.delay ?? 0)), easing: `steps(${n})` });
+    if (a.playState === 'running') a.startTime = start;
+  }
 }
 let rsz = 0;
 window.addEventListener('resize', () => { clearTimeout(rsz); rsz = window.setTimeout(render, 300); }); // standing things are placed in pixels: place them again for the new size
@@ -427,6 +444,11 @@ export function decorSettings(): HTMLElement {
   for (const [v, l] of [['accent', t('Цвет акцента темы')], ['text', t('Цвет текста темы')]] as [string, string][]) { const o = document.createElement('option'); o.value = v; o.textContent = l; cl.append(o); }
   cl.value = set.color; cl.onchange = () => { set.color = cl.value as Settings['color']; again(); };
   mk(t('Цвет'), cl);
+  const fr = document.createElement('select'); fr.className = 'field'; fr.id = 'decorFps';
+  for (const v of FPS) { const o = document.createElement('option'); o.value = String(v); o.textContent = String(v); fr.append(o); }
+  fr.value = String(set.fps); fr.onchange = () => { set.fps = Number(fr.value); again(); };
+  fr.title = t('Меньше кадров — меньше нагрузка на компьютер, движение чуть менее плавное');
+  mk(t('Кадров в секунду'), fr);
   const dl = document.createElement('button'); dl.className = 'field'; dl.textContent = t('Скачать наборы…');
   const panel = document.createElement('div'); panel.className = 'decordl'; panel.hidden = true;
   dl.onclick = () => { panel.hidden = !panel.hidden; if (!panel.hidden) void fillCatalog(panel, () => box.replaceWith(decorSettings())); };

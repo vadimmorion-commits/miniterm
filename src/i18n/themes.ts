@@ -61,6 +61,8 @@ export const D: Dict = {
   'Цвет текста темы': { uk: 'Колір тексту теми', en: 'Theme text colour' },
   'Цвет': { uk: 'Колір', en: 'Colour' },
   'Скорость анимации': { uk: 'Швидкість анімації', en: 'Animation speed' },
+  'Кадров в секунду': { uk: 'Кадрів за секунду', en: 'Frames per second' },
+  'Меньше кадров — меньше нагрузка на компьютер, движение чуть менее плавное': { uk: 'Менше кадрів — менше навантаження на комп’ютер, рух трохи менш плавний', en: 'Fewer frames mean less load on the computer and slightly less smooth motion' },
   'Показывать': { uk: 'Показувати', en: 'Show' },
   'Авто по праздникам': { uk: 'Авто за святами', en: 'Auto by holidays' },
   'Ничего': { uk: 'Нічого', en: 'Nothing' },

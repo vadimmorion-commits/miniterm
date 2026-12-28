@@ -5,7 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { t, tErr } from './i18n';
 import { ic } from './icons';
 
-export type Prov = 'groq' | 'openai' | 'mistral' | 'cloudflare' | 'azure' | 'custom';
+export type Prov = 'local' | 'groq' | 'openai' | 'mistral' | 'cloudflare' | 'azure' | 'custom';
 type Acc = { id: string; prov: Prov; label: string; model: string; base: string; on: boolean; hide?: boolean };
 type Lng = 'auto' | 'uk' | 'ru' | 'en';
 type Cfg = {
@@ -16,6 +16,7 @@ type Cfg = {
 
 const KEY = 'miniterm.stt.v1';
 const PROVS: Record<Prov, { name: string; base: string; model: string; models: string[]; hint: string }> = {
+  local: { name: 'Локально (TinyASR)', base: '', model: 'en-ru-uk', models: [], hint: 'Работает на этом компьютере: без ключа, без лимитов, звук никуда не уходит' },
   groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', model: 'whisper-large-v3', models: ['whisper-large-v3', 'whisper-large-v3-turbo'], hint: 'console.groq.com → API Keys' },
   openai: { name: 'OpenAI', base: 'https://api.openai.com/v1', model: 'whisper-1', models: ['whisper-1', 'gpt-4o-mini-transcribe', 'gpt-4o-transcribe'], hint: 'platform.openai.com → API keys' },
   mistral: { name: 'Mistral (Voxtral)', base: 'https://api.mistral.ai/v1', model: 'voxtral-mini-latest', models: ['voxtral-mini-latest'], hint: 'console.mistral.ai → API keys' },
@@ -114,7 +115,7 @@ async function candidates(): Promise<Acc[]> {
   const on: Acc[] = [];
   for (const a of cfg.accs) { // accounts without a key are skipped (a local server may need none)
     if (!a.on) continue;
-    if (a.prov !== 'custom' && !(await invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }))) { setMsg(a, '— ' + t('нет ключа, пропущен')); continue; }
+    if (a.prov !== 'custom' && a.prov !== 'local' && !(await invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }))) { setMsg(a, '— ' + t('нет ключа, пропущен')); continue; }
     on.push(a);
   }
   if (!on.length) return [];
@@ -171,6 +172,10 @@ async function callAzure(a: Acc, key: string, b64: string, lang: string): Promis
 }
 
 async function callAcc(a: Acc, b64: string): Promise<string> {
+  if (a.prov === 'local') { // the optional program on this computer: one language per recording, so «Auto» means the main one
+    const [base, token] = await invoke<[string, string]>('local_stt_url');
+    return (await callOpenAi({ ...a, base }, token, b64, cfg.lang === 'auto' ? cfg.primary : cfg.lang)).text;
+  }
   const key = await keyOf(a);
   if (!key && a.prov !== 'custom') throw new Error(t('нет ключа'));
   const run = (l: string) => a.prov === 'cloudflare' ? callCloudflare(a, key, b64, l) : a.prov === 'azure' ? callAzure(a, key, b64, l) : callOpenAi(a, key, b64, l);
@@ -218,25 +223,41 @@ function post(raw: string): string {
 export type SttDeps = { insert: (text: string) => void; focus: () => void };
 let deps: SttDeps; let $btn: HTMLButtonElement; let flash = '';
 
-function draw() {
+/** The button's parts are created once and only updated: replacing them on every tick swallowed clicks
+ *  (the pressed element was gone before the mouse button came up). */
+let $lang: HTMLElement, $time: HTMLElement, $flash: HTMLElement;
+function build() {
   $btn.innerHTML = ic('mic', 14);
-  const k = document.createElement('span'); k.className = 'k'; k.textContent = cfg.lang === 'auto' ? 'AUTO' : cfg.lang.toUpperCase();
-  k.title = t('Язык диктовки — клик переключит') + (cfg.hkLang ? ` (${cfg.hkLang})` : '');
-  k.onclick = ev => { ev.stopPropagation(); cycleLang(); };
-  k.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  $btn.append(k);
-  if (state === 'rec') { const s = Math.floor((Date.now() - startedAt) / 1000); const x = document.createElement('span'); x.className = 'm'; x.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $btn.append(x); }
-  if (state === 'busy' || state === 'start') { const x = document.createElement('span'); x.className = 'm'; x.textContent = '…'; $btn.append(x); }
-  if (flash) { const x = document.createElement('span'); x.className = 'm'; x.textContent = flash; $btn.append(x); }
+  const part = (cls: string) => { const x = document.createElement('span'); x.className = cls; $btn.append(x); return x; };
+  $lang = part('k'); $time = part('m'); $flash = part('m');
+  $lang.onclick = ev => { ev.stopPropagation(); cycleLang(); };
+  $lang.onmousedown = ev => { ev.preventDefault(); ev.stopPropagation(); };
+}
+function draw() {
+  $lang.textContent = cfg.lang === 'auto' ? 'AUTO' : cfg.lang.toUpperCase();
+  $lang.title = t('Язык диктовки — клик переключит') + (cfg.hkLang ? ` (${cfg.hkLang})` : '');
+  const part = (x: HTMLElement, text: string) => { if (x.textContent !== text) x.textContent = text; x.style.display = text ? '' : 'none'; };
+  const s = state === 'rec' ? Math.floor((Date.now() - startedAt) / 1000) : state === 'busy' ? Math.floor((Date.now() - busyAt) / 1000) : 0;
+  part($time, state === 'rec' ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : state === 'idle' ? '' : s >= 3 ? `… ${s} ${t('с')}` : '…');
+  part($flash, flash);
   $btn.classList.toggle('on', state === 'rec');
   $btn.classList.toggle('busy', state === 'busy' || state === 'start');
   $btn.classList.toggle('err', !!flash && flash.startsWith('⚠'));
   const hk = cfg.hk ? ` (${cfg.hk})` : '';
-  $btn.title = state === 'rec' ? t('Идёт запись — клик остановит и распознает (Esc — отмена)') : state === 'busy' ? t('Распознаю…') : state === 'start' ? t('Открываю микрофон — говорите, когда кнопка загорится') : t('Голосовой ввод') + hk + ': ' + t('клик — запись, второй клик — вставить текст');
+  $btn.title = state === 'rec' ? t('Идёт запись — клик остановит и распознает (Esc — отмена)') : state === 'busy' ? t('Распознаю… (Esc после 3 секунд — отменить)') : state === 'start' ? t('Открываю микрофон — говорите, когда кнопка загорится') : t('Голосовой ввод') + hk + ': ' + t('клик — запись, второй клик — вставить текст');
   if (flash) $btn.title = flash;
 }
 function say(msg: string, ms = 4000) { flash = msg; draw(); window.setTimeout(() => { if (flash === msg) { flash = ''; draw(); } }, ms); }
 function cycleLang() { cfg.lang = LCYCLE[(LCYCLE.indexOf(cfg.lang) + 1) % LCYCLE.length]; save(); draw(); }
+
+/** Recognition in progress: since when, and its number (a cancelled one is ignored when its answer arrives). */
+let busyAt = 0, job = 0;
+/** Dictation steps and how long they took go to hang.log: the evidence when it "does not react". Never text or keys. */
+const note = (s: string) => { void invoke('js_beat', { note: 'dictation: ' + s }).catch(() => {}); };
+function giveUp() {
+  note(`cancelled after ${Date.now() - busyAt} ms of recognition`);
+  job++; clearInterval(tick); state = 'idle'; say(t('Распознавание отменено')); deps.focus();
+}
 
 async function toggle() {
   if (state === 'busy' || state === 'start') return;
@@ -244,24 +265,29 @@ async function toggle() {
     if (!cfg.accs.some(x => x.on)) { say('⚠ ' + t('Не добавлен ни один аккаунт (⚙ → Диктовка)'), 8000); return; }
     if (cfg.focusStart) deps.focus();
     state = 'start'; draw(); // instant feedback: opening the microphone takes a moment
-    try { await startRec(); state = 'rec'; flash = ''; tick = window.setInterval(draw, 500); draw(); if (holdReleased && cfg.hkMode === 'hold') { holdReleased = false; void toggle(); } }
-    catch (e) { state = 'idle'; say('⚠ ' + t('нет доступа к микрофону') + ': ' + String((e as Error)?.message ?? e), 6000); }
+    const t0 = Date.now();
+    try { await startRec(); note(`microphone opened in ${Date.now() - t0} ms`); state = 'rec'; flash = ''; tick = window.setInterval(draw, 500); draw(); if (holdReleased && cfg.hkMode === 'hold') { holdReleased = false; void toggle(); } }
+    catch (e) { note(`microphone failed after ${Date.now() - t0} ms`); state = 'idle'; say('⚠ ' + t('нет доступа к микрофону') + ': ' + String((e as Error)?.message ?? e), 6000); }
     return;
   }
   clearInterval(tick);
   const pcm = stopRec();
-  state = 'busy'; draw();
+  state = 'busy'; busyAt = Date.now(); tick = window.setInterval(draw, 500); draw();
+  const mine = ++job;
+  note(`stopped, ${(pcm.length / rate).toFixed(1)} s of sound`);
   try {
     const lv = rms(pcm), secs = pcm.length / rate;
     if (secs < 0.4 || lv < 0.0008) { say(t('Тишина — ничего не записано') + ` (${secs.toFixed(1)} с, ${lv.toFixed(4)})`, 8000); return; }
     const b64 = await toB64(toWav16k(pcm));
     const { text, acc } = await recognize(b64);
+    if (mine !== job) return;
+    note(`recognized in ${Date.now() - busyAt} ms (${acc.prov})`);
     const out = post(text);
     if (!out) { say(t('Речь не распознана')); return; }
     deps.insert(out + (cfg.trail ? ' ' : ''));
     say('✓ ' + (acc.label || PROVS[acc.prov].name), 2500);
-  } catch (e) { say('⚠ ' + tErr(e), 8000); }
-  finally { state = 'idle'; draw(); deps.focus(); }
+  } catch (e) { if (mine === job) { note(`failed after ${Date.now() - busyAt} ms`); say('⚠ ' + tErr(e), 8000); } }
+  finally { if (mine === job) { clearInterval(tick); state = 'idle'; draw(); deps.focus(); } }
 }
 function cancel() { if (state !== 'rec') return; clearInterval(tick); stopRec(); state = 'idle'; draw(); }
 
@@ -282,6 +308,7 @@ export function initStt(d: SttDeps) {
   $btn = document.getElementById('btnStt') as HTMLButtonElement;
   $btn.onmousedown = ev => ev.preventDefault();
   $btn.onclick = () => void toggle();
+  build();
   window.addEventListener('keydown', e => {
     if ((e.target as HTMLElement | null)?.dataset?.sttKey) return; // a hotkey field is being edited
     if (hit(e, cfg.hk)) {
@@ -290,6 +317,8 @@ export function initStt(d: SttDeps) {
       if (cfg.hkMode === 'hold') { if (state === 'idle') { holdReleased = false; void toggle(); } } else void toggle();
     } else if (hit(e, cfg.hkLang)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) cycleLang(); }
     else if (e.key === 'Escape' && state === 'rec') { e.preventDefault(); e.stopPropagation(); cancel(); }
+    // a slow server: after 3 s Esc gives up waiting (earlier it stays the terminal's own Esc)
+    else if (e.key === 'Escape' && state === 'busy' && Date.now() - busyAt > 3000) { e.preventDefault(); e.stopPropagation(); giveUp(); }
   }, true);
   window.addEventListener('keyup', e => {
     if (cfg.hkMode === 'hold' && keyName(e) === mainKey(cfg.hk)) { e.preventDefault(); e.stopPropagation(); if (state === 'rec') void toggle(); else holdReleased = true; }
@@ -338,6 +367,7 @@ export function mountSttSettings(host: HTMLElement) {
       void invoke<boolean>('db_cred_has', { id: 'stt-' + a.id }).then(h => { if (h) key.placeholder = '•••••••• ' + t('сохранён'); });
       key.onchange = () => { void invoke('key_unbind', { id: 'stt-' + a.id }).catch(() => {}); void invoke('db_cred_set', { id: 'stt-' + a.id, secret: key.value.trim() }).then(() => { key.value = ''; key.placeholder = '•••••••• ' + t('сохранён'); cool.delete(a.id); }).catch(e => { key.placeholder = tErr(e); }); };
       g.append(lab(t('Модель'), mbox), lab(t('Ключ'), key));
+      if (a.prov === 'local') g.replaceChildren(); // nothing to set up: no key, one model
       card.prepend(top, g);
       if (a.prov === 'custom' || a.prov === 'cloudflare' || a.prov === 'azure') {
         const b = el('input', 'field mono'); b.value = a.base; b.oninput = () => { a.base = b.value.trim(); save(); void invoke('key_unbind', { id: 'stt-' + a.id }).catch(() => {}); };
@@ -356,9 +386,10 @@ export function mountSttSettings(host: HTMLElement) {
       list.append(card);
     }
     host.append(list);
+    host.append(localBox(draw2));
 
     const add = el('div', 'row2');
-    const sel = el('select', 'field'); for (const [id, p] of Object.entries(PROVS)) { const o = el('option'); o.value = id; o.textContent = t(p.name); sel.append(o); }
+    const sel = el('select', 'field'); for (const [id, p] of Object.entries(PROVS)) { if (id === 'local') continue; const o = el('option'); o.value = id; o.textContent = t(p.name); sel.append(o); }
     const addBtn = el('button', 'btn primary', t('+ Добавить аккаунт'));
     addBtn.onclick = () => {
       const prov = sel.value as Prov, n = cfg.accs.filter(x => x.prov === prov).length + 1;
@@ -396,6 +427,33 @@ export function mountSttSettings(host: HTMLElement) {
     host.append(c1, c2);
   };
   draw2();
+}
+
+/** Install / remove the optional local recognition. Nothing is downloaded before the button is pressed. */
+function localBox(redraw: () => void): HTMLElement {
+  const box = el('div', 'card'); box.id = 'sttLocal'; box.style.cssText = 'flex-direction:column;align-items:stretch;gap:6px';
+  const row = el('div', 'row2'), btn = el('button', 'btn', '…'), msg = el('div', 'dimtxt');
+  btn.disabled = true;
+  row.append(el('b', '', t('Локальное распознавание')), btn);
+  box.append(row, el('div', 'dimtxt', t('Модель TinyASR (русский, украинский, английский) работает на этом компьютере: без ключей и лимитов. Скачивается около 37 МБ, при работе занимает около 100 МБ памяти. Отдельная программа под лицензией GPL-3.0.')), msg);
+  let installed = false;
+  const show = () => { btn.disabled = false; btn.textContent = installed ? t('Удалить') : t('Установить'); btn.classList.toggle('primary', !installed); };
+  void invoke<boolean>('local_stt_status').then(x => { installed = x === true; show(); }).catch(() => show());
+  btn.onclick = async () => {
+    btn.disabled = true; msg.textContent = installed ? t('Удаляю…') : t('Скачиваю…');
+    try {
+      if (installed) {
+        await invoke('local_stt_remove');
+        cfg.accs = cfg.accs.filter(a => a.prov !== 'local');
+      } else {
+        await invoke('local_stt_install');
+        // first in the list: it is used first, the accounts added before stay as a fallback
+        if (!cfg.accs.some(a => a.prov === 'local')) cfg.accs.unshift({ id: uid(), prov: 'local', label: '', model: PROVS.local.model, base: '', on: true, hide: false });
+      }
+      save(); redraw();
+    } catch (e) { msg.textContent = '✗ ' + tErr(e); show(); }
+  };
+  return box;
 }
 
 // microphone check: permission, device list, live level for 5 seconds

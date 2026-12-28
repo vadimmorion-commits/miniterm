@@ -1,0 +1,21 @@
+# Local speech recognition for MiniTerm: an optional program, downloaded only when the user presses "Install".
+# It links TinyASR (GPL-3.0-or-later), so it is GPL too. MiniTerm itself only talks to it over 127.0.0.1.
+[package]
+name = "tinyasr-server"
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "39021c5" }
+flate2 = "1"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
