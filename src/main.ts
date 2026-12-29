@@ -1,3 +1,4 @@
+import { exportSettings, importSettings } from './settings-io'; // first: applies imported settings before anything reads them
 import { initKeyNav } from './keynav';
 import './style.css';
 import { t, tErr, translateDom, lang, setLang, LANGS, type Lang } from './i18n';
@@ -1342,6 +1343,19 @@ async function newTab(cwd?: string) {
   render(); save();
 }
 
+/** A tab whose shell is elevated through Windows `sudo` (see src-tauri/src/admin.rs). The tab itself is an ordinary one. */
+async function newAdminTab() {
+  let cmd: string;
+  try { cmd = await invoke<string>('admin_tab_prepare', { agents: agentDefs().flatMap(a => a.bins), lang }); }
+  catch (e) { void confirmDialog(t('Вкладка от администратора'), tErr(e), 'OK'); return; }
+  if (!cmd) return; // the Windows prompt was declined
+  await newTab();
+  const p = panes.get(tabs[activeTab].active)!;
+  // wait for the shell prompt: first output and then ~0.6 s of silence
+  for (let i = 0; i < 150 && !(p.lastData > 0 && Date.now() - p.lastData > 600); i++) await new Promise(r => setTimeout(r, 100));
+  if (panes.get(p.id) === p) await invoke('pty_write', { id: p.id, data: cmd + '\r' });
+}
+
 function switchTab(i: number) {
   if (i < 0 || i >= tabs.length || i === activeTab) return;
   const t0 = performance.now();
@@ -1361,7 +1375,7 @@ window.setInterval(() => {
 // ---------- confirm dialog ----------
 let confirmOpen = false;
 /** `sticky`: a click beside the dialog does nothing, the OK button is preselected and Cancel reads "Later". */
-function confirmDialog(title: string, text: string, okLabel: string, sticky = false): Promise<boolean> {
+function confirmDialog(title: string, text: string, okLabel: string, sticky = false, single = false): Promise<boolean> {
   if (confirmOpen) return Promise.resolve(false);
   confirmOpen = true;
   return new Promise(resolve => {
@@ -1375,7 +1389,8 @@ function confirmDialog(title: string, text: string, okLabel: string, sticky = fa
     const yes = document.createElement('button'); yes.className = 'btn danger'; yes.textContent = okLabel;
     const foot = document.createElement('div'); foot.className = 'cdlg-f';
     const hint = document.createElement('span'); hint.className = 'cdlg-h'; hint.textContent = t('←/→ — выбор, Enter — нажать, Esc — отмена');
-    row.append(no, yes); foot.append(hint, row);
+    if (single) row.append(yes); else row.append(no, yes); // a notice has one button
+    foot.append(...(single ? [row] : [hint, row]));
     const head = document.createElement('div'); head.append(h, p); box.append(head, foot); ov.append(box); document.body.append(ov);
     const done = (v: boolean) => {
       window.removeEventListener('keydown', onKey, true);
@@ -1390,7 +1405,7 @@ function confirmDialog(title: string, text: string, okLabel: string, sticky = fa
     window.addEventListener('keydown', onKey, true);
     no.onclick = () => done(false); yes.onclick = () => done(true);
     ov.onmousedown = ev => { if (ev.target !== ov) return; if (sticky) ev.preventDefault(); else done(false); };
-    (sticky ? yes : no).focus();
+    (sticky || single ? yes : no).focus();
   });
 }
 async function askCloseTab(tb: Tab) {
@@ -1703,6 +1718,7 @@ initPhrases({
 document.getElementById('btnPhrases')!.onclick = () => togglePhrases();
 
 document.getElementById('newbtn')!.onclick = () => void newTab();
+document.getElementById('adminbtn')!.onclick = () => void newAdminTab();
 
 // ---------- layout: sidebar, explorer, settings, window controls ----------
 const MAIN_MIN = 440; // the terminal never gets narrower than this (~45 columns): ConPTY clips prompts when squeezed further
@@ -1947,6 +1963,7 @@ let setTab = 'appearance';
 const paneOf = (id: string) => document.getElementById('pane-' + id)!;
 const paneItems = (pane: HTMLElement) => Array.from(((pane.querySelector('[data-items]') as HTMLElement | null) ?? pane).children).filter(c => !c.classList.contains('sechd')) as HTMLElement[];
 // TEMPORARY diagnostics (2026-12-22): what the agent watcher sees per pane and why it does or does not alert. Remove with aw.mountDiag.
+/* switched off 2026-12-29; to bring it back: uncomment and pass diagRows to mountAgentSettings below
 function diagRows(): aw.DiagRow[] {
   const now = Date.now();
   const out: aw.DiagRow[] = [];
@@ -1975,7 +1992,8 @@ function diagRows(): aw.DiagRow[] {
   });
   return out;
 }
-function mountAgents() { aw.mountAgentSettings(document.getElementById('tab-agents')!, AGENTS.map(a => a.key), () => renderTabs(), diagRows); }
+*/
+function mountAgents() { aw.mountAgentSettings(document.getElementById('tab-agents')!, AGENTS.map(a => a.key), () => renderTabs()); }
 function sttMounted() { const h = document.getElementById('tab-stt')!; if (!h.childElementCount) mountSttSettings(h); }
 function showSetTab(id: string) {
   setTab = id;
@@ -2662,6 +2680,32 @@ async function drainResume(list: Pane[]) {
     await new Promise(r => setTimeout(r, 300));
   }
 }
+
+// ---------- export / import of the settings ----------
+const $xsMsg = document.getElementById('xsMsg')!;
+const $xsFile = document.getElementById('xsFile') as HTMLInputElement;
+const xsSay = (s: string, err = false) => { $xsMsg.textContent = s; $xsMsg.style.color = err ? 'var(--danger)' : ''; };
+const saveSettingsFile = (name: string) => invoke<string>('write_downloads', { name, text: exportSettings() });
+document.getElementById('xsExport')!.onclick = async () => {
+  try { xsSay(t('Настройки сохранены: {path}', { path: await saveSettingsFile('miniterm-settings.json') })); }
+  catch (e) { xsSay(tErr(e), true); }
+};
+document.getElementById('xsImport')!.onclick = () => $xsFile.click();
+$xsFile.onchange = async () => {
+  const f = $xsFile.files?.[0]; $xsFile.value = '';
+  if (!f) return;
+  try {
+    const text = await f.text();
+    const title = t('Импорт настроек');
+    if (!importSettings(text)) { // said in a window: a line in the card went unnoticed
+      const why = /"miniterm"\s*:\s*"tabs"/.test(text) ? t('Это список вкладок. Его загружает кнопка «Импорт…» в блоке «Список вкладок».') : t('Это не файл настроек MiniTerm');
+      xsSay(why, true); void confirmDialog(title, why, 'OK', false, true); return;
+    }
+    const backup = await saveSettingsFile('miniterm-settings-before-import.json'); // the way back (the import only waits for the next start)
+    const done = t('Настройки из файла {file} приняты, но ещё не применены. Закройте MiniTerm и запустите снова. Прежние настройки сохранены: {path}', { file: f.name, path: backup });
+    xsSay(done); void confirmDialog(title, done, 'OK', false, true);
+  } catch (e) { xsSay(tErr(e), true); }
+};
 
 // ---------- export / import of the tab list (to move between two copies of the exe) ----------
 const $xtMsg = document.getElementById('xtMsg')!;

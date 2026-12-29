@@ -1,6 +1,11 @@
 import type { Dict } from '../i18n';
 /** Translations for the main module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
+  'Настройки сохранены: {path}': { uk: 'Налаштування збережено: {path}', en: 'Settings saved: {path}' },
+  'Это не файл настроек MiniTerm': { uk: 'Це не файл налаштувань MiniTerm', en: 'This is not a MiniTerm settings file' },
+  'Импорт настроек': { uk: 'Імпорт налаштувань', en: 'Settings import' },
+  'Это список вкладок. Его загружает кнопка «Импорт…» в блоке «Список вкладок».': { uk: 'Це список вкладок. Його завантажує кнопка «Імпорт…» у блоці «Список вкладок».', en: 'This is a tab list. Load it with “Import…” in the “Tab list” card.' },
+  'Настройки из файла {file} приняты, но ещё не применены. Закройте MiniTerm и запустите снова. Прежние настройки сохранены: {path}': { uk: 'Налаштування з файлу {file} прийнято, але ще не застосовано. Закрийте MiniTerm і запустіть знову. Попередні налаштування збережено: {path}', en: 'The settings from {file} are accepted but not applied yet. Close MiniTerm and start it again. The previous settings are saved: {path}' },
   'Копировать': { uk: 'Копіювати', en: 'Copy' },
   'Вставить': { uk: 'Вставити', en: 'Paste' },
   'Выделить всё': { uk: 'Виділити все', en: 'Select all' },
@@ -17,6 +22,7 @@ export const D: Dict = {
   'В ней {n} панели, запущенные процессы будут оборваны.': { uk: 'У ній {n} панелі, запущені процеси буде перервано.', en: 'It has {n} panes; running processes will be terminated.' },
   'Запущенный в ней процесс (например агент) будет оборван.': { uk: 'Запущений у ній процес (наприклад, агент) буде перервано.', en: 'The process running in it (e.g. an agent) will be terminated.' },
   'Закрыть': { uk: 'Закрити', en: 'Close' },
+  'Вкладка от администратора': { uk: 'Вкладка від адміністратора', en: 'Administrator tab' },
   'Закрыть панель?': { uk: 'Закрити панель?', en: 'Close pane?' },
   'Короткая подпись: что делает команда': { uk: 'Короткий підпис: що робить команда', en: 'Short label: what the command does' },
   'Папка': { uk: 'Тека', en: 'Folder' },

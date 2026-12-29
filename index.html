@@ -32,6 +32,7 @@
         <label class="sbox"><span id="tabsearchico" data-ic="search" data-sz="14"></span><input id="tabq" placeholder="Поиск вкладок…" /></label>
         <button id="groupbtn" class="sbtn" title="Сгруппировать вкладки по проектам" data-ic="layers" data-sz="14" hidden></button>
         <button id="newbtn" class="sbtn" title="Новая вкладка (Ctrl+T)" data-ic="plus" data-sz="14"></button>
+        <button id="adminbtn" class="sbtn" title="Новая вкладка от администратора" data-ic="shield" data-sz="14"></button>
       </div>
       <div id="tablist"></div>
       <div id="sidesplit" hidden title="Потяните или кликните дважды для авто-высоты"></div>
@@ -179,8 +180,11 @@
         </div>
         <div class="card" title="Чтобы перенести список чатов в другую копию MiniTerm (другой exe)"><div><b>Список вкладок: перенос между копиями</b>
           <label class="icb"><input type="checkbox" id="xtAgents" checked><span>С агентами (вернуть разговоры claude, mlai…)</span></label>
-          <div class="dimtxt" id="xtMsg">Экспорт сохраняет файл в «Загрузки». Импорт добавляет вкладки к текущим.</div></div>
+          <div class="dimtxt" id="xtMsg">Файл miniterm-tabs.json в «Загрузках». Импорт добавляет вкладки к текущим.</div></div>
           <div class="btncol"><button class="btn" id="xtExport">Экспорт</button><button class="btn" id="xtImport">Импорт…</button><input type="file" id="xtFile" accept=".json,application/json" hidden></div></div>
+        <div class="card" title="Чтобы перенести настройки на другой компьютер"><div><b>Настройки: перенос на другой компьютер</b>
+          <div class="dimtxt" id="xsMsg">Файл miniterm-settings.json: без вкладок и ключей API. Импорт применяется после перезапуска.</div></div>
+          <div class="btncol"><button class="btn" id="xsExport">Экспорт настроек</button><button class="btn" id="xsImport">Импорт настроек…</button><input type="file" id="xsFile" accept=".json,application/json" hidden></div></div>
           </div>
           <div class="dimtxt" id="setNone" hidden>Ничего не найдено</div>
         </div>

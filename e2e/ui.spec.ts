@@ -209,3 +209,37 @@ test('история команд: бейдж Esc кликабелен и зак
   await page.locator('#histX').click();
   await expect(page.locator('#hist')).toBeHidden();
 });
+
+test('настройки: экспорт берёт только настройки; импорт применяется после перезапуска, чужой файл отклоняется', async ({ page }) => {
+  const errors = await openApp(page, { ui: { webgl: false } });
+  await page.evaluate(() => (window as any).__mt.override('write_downloads', (a: any) => 'C:\\Downloads\\' + a.name));
+  await page.locator('#btnSet').click();
+  const pick = (body: string) => page.setInputFiles('#xsFile', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(body) });
+  await page.locator('.mtab[data-tab="system"]').click();
+  await page.locator('#xsExport').click();
+  await expect(page.locator('#xsMsg')).toContainText('miniterm-settings.json');
+  const file = JSON.parse(await page.evaluate(() => (window as any).__mt.last('write_downloads').text));
+  expect(Object.keys(file.data)).toContain('miniterm.ui.v1');
+  expect(Object.keys(file.data)).not.toContain('miniterm.layout.v1');
+
+  await pick('{"miniterm":"tabs"}');
+  const ok = page.locator('.cdlg button', { hasText: 'OK' });
+  await expect(page.locator('.cdlg')).toContainText('Это список вкладок');
+  await ok.click();
+  await pick('не json');
+  await expect(page.locator('.cdlg')).toContainText('не файл настроек');
+  await ok.click();
+
+  await pick(JSON.stringify({ miniterm: 'settings', v: 1, data: { 'miniterm.phrases.v1': [{ text: 'из файла', send: false }], 'miniterm.layout.v1': { bad: 1 } } }));
+  await expect(page.locator('.cdlg')).toContainText('ещё не применены');
+  await expect(page.locator('.cdlg button')).toHaveCount(1);
+  await ok.click();
+  const read = () => page.evaluate(() => [localStorage.getItem('miniterm.phrases.v1') || '', localStorage.getItem('miniterm.layout.v1') || '']);
+  expect((await read())[0]).not.toContain('из файла');
+  await page.reload();
+  await page.waitForSelector('.xterm');
+  const [phrases, layout] = await read();
+  expect(phrases).toContain('из файла');
+  expect(layout).not.toContain('bad');
+  expect(errors).toEqual([]);
+});

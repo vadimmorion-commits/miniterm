@@ -1,6 +1,10 @@
 import type { Dict } from '../i18n';
 /** Messages produced by the Rust side (Russian). `{x}` = any text; matched line by line in tErr(). */
 export const D: Dict = {
+  'В этой Windows нет sudo (нужна Windows 11 24H2 или новее)': { uk: 'У цій Windows немає sudo (потрібна Windows 11 24H2 або новіша)', en: 'This Windows has no sudo (Windows 11 24H2 or later is needed)' },
+  'Вкладка от администратора уже открывается, подождите несколько секунд': { uk: 'Вкладка від адміністратора вже відкривається, зачекайте кілька секунд', en: 'The administrator tab is already opening, wait a few seconds' },
+  'не удалось запустить с правами администратора (код {r})': { uk: 'не вдалося запустити з правами адміністратора (код {r})', en: 'could not start with administrator rights (code {r})' },
+  'Windows не включила sudo (возможно, это запрещено политикой)': { uk: 'Windows не увімкнула sudo (можливо, це заборонено політикою)', en: 'Windows did not turn sudo on (a policy may forbid it)' },
   'не удалось сохранить пароль в диспетчере учётных данных Windows': { uk: 'не вдалося зберегти пароль у диспетчері облікових даних Windows', en: 'could not save the password in Windows Credential Manager' },
   'только Windows': { uk: 'лише Windows', en: 'Windows only' },
   'файл не найден: {p}': { uk: 'файл не знайдено: {p}', en: 'file not found: {p}' },

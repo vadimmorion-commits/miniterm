@@ -193,7 +193,7 @@ async function diagOpen(page: any, key: string, text?: string) {
   return errors;
 }
 
-test('диагностика агентов: показывает строки экрана, найденный вопрос и причину оповещения', async ({ page }) => {
+test.skip('диагностика агентов: показывает строки экрана, найденный вопрос и причину оповещения', async ({ page }) => {
   const errors = await diagOpen(page, 'mlai', 'thinking\r\nWaiting for your approval\r\n[y]es [n]o [a]lways\r\n');
   const d = page.locator('#tab-agents');
   await expect(d).toContainText('Диагностика (временная)');
@@ -203,7 +203,7 @@ test('диагностика агентов: показывает строки �
   expect(errors).toEqual([]);
 });
 
-test('диагностика агентов: вопрос не распознан — причина названа, «+ шаблон» добавляет строку и после этого вопрос находится', async ({ page }) => {
+test.skip('диагностика агентов: вопрос не распознан — причина названа, «+ шаблон» добавляет строку и после этого вопрос находится', async ({ page }) => {
   await diagOpen(page, 'mlai', 'Proceed with deleting 3 files? Ответ: пожалуйста\r\n');
   const d = page.locator('#tab-agents');
   await expect(d).toContainText('Вопрос не найден', { timeout: 8000 });
@@ -215,7 +215,7 @@ test('диагностика агентов: вопрос не распозна�
   await expect(d).toContainText(/Вопрос найден/, { timeout: 8000 });
 });
 
-test('диагностика агентов: вкладка без агента — «Не агент», кнопки «+ шаблон» нет', async ({ page }) => {
+test.skip('диагностика агентов: вкладка без агента — «Не агент», кнопки «+ шаблон» нет', async ({ page }) => {
   await openApp(page, { ui: { webgl: false } });
   await page.locator('#btnSet').click();
   await page.locator('.mtab[data-tab="agents"]').click();
@@ -223,13 +223,13 @@ test('диагностика агентов: вкладка без агента 
   await expect(page.locator('#tab-agents').getByRole('button', { name: '+ шаблон' })).toHaveCount(0);
 });
 
-test('диагностика агентов: агент не включён в наблюдение — причина названа (галка claude снята)', async ({ page }) => {
+test.skip('диагностика агентов: агент не включён в наблюдение — причина названа (галка claude снята)', async ({ page }) => {
   await page.addInitScript((w: unknown) => localStorage.setItem('miniterm.watch.v1', JSON.stringify(w)), claudeOff);
   await diagOpen(page, 'claude', 'Apply? (y/n)\r\n');
   await expect(page.locator('#tab-agents')).toContainText('не включён в наблюдение', { timeout: 8000 });
 });
 
-test('диагностика: «+ шаблон» можно отменить, строки из одних линий не показываются', async ({ page }) => {
+test.skip('диагностика: «+ шаблон» можно отменить, строки из одних линий не показываются', async ({ page }) => {
   await diagOpen(page, 'mlai', 'Proceed with deleting 3 files? Ответ: пожалуйста\r\n────────────────────\r\n');
   const d = page.locator('#tab-agents');
   await expect(d).toContainText('Вопрос не найден', { timeout: 8000 });

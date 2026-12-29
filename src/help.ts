@@ -9,7 +9,9 @@ type Pack = { guide: Sec[]; rel: Rel[] };
 const RU: Pack = {
   guide: [
     { h: 'Вкладки и панели', items: [
+      'Настройки на другой компьютер: ⚙ → «Система» → «Экспорт настроек», там «Импорт настроек…» и перезапуск. Вкладки и ключи API не переносятся; прежние настройки перед импортом сохраняются в «Загрузки».',
       'Новая вкладка — `Ctrl+T` или `+` над списком. Закрыть — `Ctrl+W` (всегда спрашивает, чтобы не оборвать агента).',
+      'Вкладка от администратора: кнопка со щитом над списком вкладок. Windows спросит подтверждение (если sudo был выключен — два раза: включить sudo и запустить оболочку), после запуска sudo сам выключается обратно. В приглашении такой вкладки написано `[ADMIN]`, `exit` возвращает обычную оболочку. Агенты (claude, codex, opencode и другие из списка) по имени в ней не запускаются — выводится предупреждение; это защита от случайности, а не запрет: по полному пути они запустятся. Агента с правами администратора лучше не запускать: он меняет систему без вопросов.',
       'Разделить панель: `Ctrl+Shift+D` (вправо), `Ctrl+Shift+E` (вниз); между панелями — `Alt+стрелки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
       'Перетащить вкладку мышью — поменять порядок. Замок в ⚙ отключает перетаскивание, чтобы не переставить случайно.',
       'Группировка по проектам: вкладки одной папки встают рядом (кнопка в ⚙, по желанию — кнопка над списком вкладок).',
@@ -61,6 +63,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.66', date: '29.12.2026', items: [
+      'Вкладка от администратора: кнопка со щитом над списком вкладок (через `sudo` Windows 11; включается только на время запуска).',
+      'Экспорт и импорт настроек для переноса на другой компьютер (⚙ → «Система»).',
+    ] },
     { v: '0.7.64', date: '28.12.2026', items: [
       'Диктовка: пока идёт распознавание, на кнопке видно, сколько секунд прошло; после 3 секунд `Esc` отменяет ожидание.',
       'Диктовка: кнопка микрофона больше не «проглатывает» щелчки.',
@@ -154,7 +160,9 @@ const RU: Pack = {
 const UK: Pack = {
   guide: [
     { h: 'Вкладки та панелі', items: [
+      'Налаштування на інший комп’ютер: ⚙ → «Система» → «Експорт налаштувань», там «Імпорт налаштувань…» і перезапуск. Вкладки та ключі API не переносяться; попередні налаштування перед імпортом зберігаються в «Завантаження».',
       'Нова вкладка — `Ctrl+T` або `+` над списком. Закрити — `Ctrl+W` (завжди питає, щоб не обірвати агента).',
+      'Вкладка від адміністратора: кнопка зі щитом над списком вкладок. Windows попросить підтвердження (якщо sudo був вимкнений — двічі: увімкнути sudo і запустити оболонку), після запуску sudo сам вимикається назад. У запрошенні такої вкладки написано `[ADMIN]`, `exit` повертає звичайну оболонку. Агенти (claude, codex, opencode та інші зі списку) за назвою в ній не запускаються — виводиться попередження; це захист від випадковості, а не заборона: за повним шляхом вони запустяться. Агента з правами адміністратора краще не запускати: він змінює систему без запитань.',
       'Розділити панель: `Ctrl+Shift+D` (праворуч), `Ctrl+Shift+E` (вниз); між панелями — `Alt+стрілки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
       'Перетягніть вкладку мишею, щоб змінити порядок. Замок у ⚙ вимикає перетягування, щоб не переставити випадково.',
       'Групування за проєктами: вкладки однієї теки стають поруч (кнопка в ⚙, за бажанням — кнопка над списком вкладок).',
@@ -206,6 +214,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.66', date: '29.12.2026', items: [
+      'Вкладка від адміністратора: кнопка зі щитом над списком вкладок (через `sudo` Windows 11; вмикається лише на час запуску).',
+      'Експорт та імпорт налаштувань для перенесення на інший комп’ютер (⚙ → «Система»).',
+    ] },
     { v: '0.7.64', date: '28.12.2026', items: [
       'Диктування: поки триває розпізнавання, на кнопці видно, скільки секунд минуло; після 3 секунд `Esc` скасовує очікування.',
       'Диктування: кнопка мікрофона більше не «ковтає» клацання.',
@@ -299,7 +311,9 @@ const UK: Pack = {
 const EN: Pack = {
   guide: [
     { h: 'Tabs and panes', items: [
+      'Settings to another computer: ⚙ → “System” → “Export settings”, then “Import settings…” there and restart. Tabs and API keys are not carried over; the previous settings are saved to Downloads before the import.',
       'New tab: `Ctrl+T` or `+` above the list. Close: `Ctrl+W` (always asks, so a running agent is not cut off).',
+      'Administrator tab: the shield button above the tab list. Windows asks for confirmation (twice if sudo was off: to turn sudo on and to start the shell); sudo is switched back off once the shell has started. The prompt of such a tab says `[ADMIN]`, `exit` returns to the ordinary shell. Agents (claude, codex, opencode and the others on the list) do not start there by name, a warning is shown instead; it guards against accidents and is not a lock: a full path still works. Better not run an agent with administrator rights: it changes the system without asking.',
       'Split a pane: `Ctrl+Shift+D` (right), `Ctrl+Shift+E` (down); move between panes with `Alt+arrows`. Tabs: `Ctrl+Tab`, `Ctrl+1..9`.',
       'Drag a tab with the mouse to reorder. The lock in ⚙ turns dragging off so nothing is moved by accident.',
       'Group by project: tabs of the same folder end up together (button in ⚙, optionally a button above the tab list).',
@@ -351,6 +365,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.66', date: '2026-12-29', items: [
+      'Administrator tab: the shield button above the tab list (Windows 11 `sudo`, on only while it starts).',
+      'Settings export and import to move to another computer (⚙ → “System”).',
+    ] },
     { v: '0.7.64', date: '2026-12-28', items: [
       'Dictation: while recognizing, the button shows the seconds passed; after 3 seconds `Esc` gives up waiting.',
       'Dictation: the microphone button no longer swallows clicks.',

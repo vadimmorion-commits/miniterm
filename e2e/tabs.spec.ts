@@ -120,3 +120,31 @@ test('окно: кнопки свернуть/развернуть/закрыт�
   await page.locator('#wMax').click();
   await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.some((c: any) => /maximize|toggle_maximize/.test(c.cmd)))).toBe(true);
 });
+
+test('вкладка от администратора: обычная вкладка, в неё печатается команда sudo', async ({ page }) => {
+  const errors = await openApp(page);
+  await page.evaluate(() => (window as any).__mt.override('admin_tab_prepare', () => 'sudo.exe pwsh -NoExit'));
+  const tabs = page.locator('#tablist .tab');
+  const before = await tabs.count();
+  const spawns = await page.evaluate(() => (window as any).__mt.count('pty_spawn'));
+  await page.click('#adminbtn');
+  await expect(tabs).toHaveCount(before + 1);
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('pty_spawn'))).toBe(spawns + 1);
+  await page.waitForTimeout(300);
+  // the mock shell is silent: emulate its prompt
+  await page.evaluate(() => { const m = (window as any).__mt; m.emit(`pty-data-${m.last('pty_spawn').id}`, 'PS> '); });
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'pty_write').map((c: any) => c.args.data)), { timeout: 20_000 }).toContain('sudo.exe pwsh -NoExit\r');
+  expect(errors).toEqual([]);
+});
+
+test('вкладка от администратора: отказ в окне Windows не открывает вкладку', async ({ page }) => {
+  const errors = await openApp(page);
+  await page.evaluate(() => (window as any).__mt.override('admin_tab_prepare', () => ''));
+  const tabs = page.locator('#tablist .tab');
+  const before = await tabs.count();
+  await page.click('#adminbtn');
+  await expect.poll(() => page.evaluate(() => (window as any).__mt.count('admin_tab_prepare'))).toBe(1);
+  await page.waitForTimeout(300);
+  await expect(tabs).toHaveCount(before);
+  expect(errors).toEqual([]);
+});

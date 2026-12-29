@@ -1,6 +1,11 @@
 import type { Dict } from '../i18n';
 /** Translations for the static module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
+  'Чтобы перенести настройки на другой компьютер': { uk: 'Щоб перенести налаштування на інший комп’ютер', en: 'To move the settings to another computer' },
+  'Настройки: перенос на другой компьютер': { uk: 'Налаштування: перенесення на інший комп’ютер', en: 'Settings: move to another computer' },
+  'Файл miniterm-settings.json: без вкладок и ключей API. Импорт применяется после перезапуска.': { uk: 'Файл miniterm-settings.json: без вкладок і ключів API. Імпорт застосовується після перезапуску.', en: 'File miniterm-settings.json: no tabs, no API keys. The import applies after a restart.' },
+  'Экспорт настроек': { uk: 'Експорт налаштувань', en: 'Export settings' },
+  'Импорт настроек…': { uk: 'Імпорт налаштувань…', en: 'Import settings…' },
   // top bar
   'Боковая панель (Ctrl+B)': { uk: 'Бічна панель (Ctrl+B)', en: 'Sidebar (Ctrl+B)' },
   'Проводник (Ctrl+Shift+B)': { uk: 'Провідник (Ctrl+Shift+B)', en: 'File explorer (Ctrl+Shift+B)' },
@@ -21,6 +26,7 @@ export const D: Dict = {
   // sidebar
   'Свернуть панель вкладок': { uk: 'Згорнути панель вкладок', en: 'Collapse tab panel' },
   'Поиск вкладок…': { uk: 'Пошук вкладок…', en: 'Search tabs…' },
+  'Новая вкладка от администратора': { uk: 'Нова вкладка від адміністратора', en: 'New administrator tab' },
   'Новая вкладка (Ctrl+T)': { uk: 'Нова вкладка (Ctrl+T)', en: 'New tab (Ctrl+T)' },
   'Потяните или кликните дважды для авто-высоты': { uk: 'Потягніть або клацніть двічі для авто-висоти', en: 'Drag or double-click for auto height' },
 
@@ -70,7 +76,7 @@ export const D: Dict = {
   'Чтобы перенести список чатов в другую копию MiniTerm (другой exe)': { uk: 'Щоб перенести список чатів в іншу копію MiniTerm (інший exe)', en: 'To move the chat list to another MiniTerm copy (another exe)' },
   'Список вкладок: перенос между копиями': { uk: 'Список вкладок: перенесення між копіями', en: 'Tab list: move between copies' },
   'С агентами (вернуть разговоры claude, mlai…)': { uk: 'З агентами (повернути розмови claude, mlai…)', en: 'With agents (bring back claude, mlai… conversations)' },
-  'Экспорт сохраняет файл в «Загрузки». Импорт добавляет вкладки к текущим.': { uk: 'Експорт зберігає файл у «Завантаження». Імпорт додає вкладки до поточних.', en: 'Export saves a file to Downloads. Import adds the tabs to the current ones.' },
+  'Файл miniterm-tabs.json в «Загрузках». Импорт добавляет вкладки к текущим.': { uk: 'Файл miniterm-tabs.json у «Завантаженнях». Імпорт додає вкладки до поточних.', en: 'File miniterm-tabs.json in Downloads. Import adds the tabs to the current ones.' },
   'Это не файл списка вкладок MiniTerm': { uk: 'Це не файл списку вкладок MiniTerm', en: 'This is not a MiniTerm tab list file' },
   'Добавлено вкладок: {n}': { uk: 'Додано вкладок: {n}', en: 'Tabs added: {n}' },
   'Экспорт': { uk: 'Експорт', en: 'Export' },
