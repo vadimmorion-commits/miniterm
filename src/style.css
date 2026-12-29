@@ -941,3 +941,24 @@ body.toolswide #main { display:none; }
 #helpNone { margin:10px 16px 0; }
 #help.searching .hnav { display:none; }
 #help .hsec[hidden], #help li[hidden] { display:none; }
+
+/* Git overview (tools panel) */
+.gitpane { min-height:0; }
+.githead { display:flex; align-items:center; gap:8px; }
+.githead b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.githead .gitref { margin-left:auto; }
+.gitlist { display:flex; flex-direction:column; flex:none; max-height:45%; overflow:auto; }
+.gitgrp { color:var(--text-muted); font-size:var(--text-xs); padding:6px 0 2px; }
+.gitrow { display:flex; align-items:baseline; gap:8px; flex:none; width:100%; padding:2px 6px; border:0; border-radius:var(--r-sm); background:none; color:var(--text-primary); font-size:var(--text-sm); text-align:left; cursor:pointer; white-space:nowrap; }
+.gitrow:hover { background:var(--bg-hover); }
+.gitrow.on { background:var(--bg-active); }
+.gitcode { width:12px; flex:none; font-family:var(--font-term); color:var(--accent); }
+.gitcode[data-c="D"], .gitcode[data-c="!"] { color:var(--danger); }
+.gitname { flex:none; }
+.gitdir { overflow:hidden; text-overflow:ellipsis; color:var(--text-muted); font-size:var(--text-xs); }
+.gitdiff { flex:1; min-height:120px; margin:0; overflow:auto; font-size:var(--text-xs); border:1px solid var(--border-subtle); border-radius:var(--r-md); padding:6px; }
+.gitdiff[hidden] { display:none; }
+.gitdiff > div { min-width:max-content; }
+.gitdiff .ga { background:color-mix(in srgb, #2ea043 18%, transparent); }
+.gitdiff .gd { background:var(--danger-soft); }
+.gitdiff .gh { color:var(--text-muted); }

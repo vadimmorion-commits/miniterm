@@ -1045,8 +1045,12 @@ function render(reuse = false) {
   w.style.visibility = 'hidden';
   renderTabs();
   sleepHiddenGl();
+  // breadcrumbs for hang.log: after a hang the last one tells which step never returned
+  const step = (s: string) => { if (fresh) void invoke('js_beat', { note: `render tab ${activeTab}: ${s}` }).catch(() => {}); };
   requestAnimationFrame(() => {
+    step('fit');
     fitAll();
+    step('panes');
     for (const l of ls) {
       const p = panes.get(l.id)!;
       if (ui.glSleep) setWebgl(p, ui.webgl); // before the tab becomes visible: no switch of renderers on screen
@@ -1055,6 +1059,7 @@ function render(reuse = false) {
       if (fresh) p.term.scrollToLine(p.term.buffer.active.viewportY);
       p.term.refresh(0, p.term.rows - 1);
     }
+    step('painted');
     // WebGL repaints after a resize on the NEXT frame: reveal one frame later so a stretched/stale canvas is never shown
     requestAnimationFrame(() => requestAnimationFrame(() => {
       w!.style.visibility = '';
@@ -1431,7 +1436,9 @@ function closeTab(i: number) {
   tabs.splice(i, 1);
   if (!tabs.length) { void newTab(); return; }
   activeTab = Math.min(activeTab, tabs.length - 1);
-  render(); save();
+  // the other tabs did not change: show the next one as on a tab switch, do not rebuild it (the page hung right
+  // after such a rebuild of an agent's tab, hang.log 2026-12-29)
+  render(true); save();
 }
 
 async function splitActive(dir: 'row' | 'col') {
@@ -2276,6 +2283,8 @@ const pluginApi: PluginApi = {
   invoke: <T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args),
   ui: { h: domH as PluginApi['ui']['h'], btn: domBtn },
   t, tErr,
+  cwd: () => panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '',
+  onCwd: cb => { cwdListeners.push(cb); },
   launch: launchPooled,
   relaunch: relaunchPooled,
 };
@@ -2417,10 +2426,12 @@ function sendToActive(text: string) {
 }
 function cdTo(path: string) { sendToActive(`cd ${psQuote(path)}\r`); }
 
+const cwdListeners: (() => void)[] = []; // tools that follow the folder of the active pane
 function syncExplorer(force = false) {
   const cwd = panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '';
   if (cwd && (cwd !== lastSync || force)) {
     lastSync = cwd; explRoot = cwd;
+    for (const f of cwdListeners) f();
     if (ui.files) void explRender();
   }
 }

@@ -14,6 +14,9 @@ export interface PluginApi {
   launch(o: { cwd?: string; command: string; env: { var: string; key_id: string; value?: string }[]; label: string; tag?: string }): Promise<void>;
   /** Restarts the shell of the tab launched with this tag (new env, command typed again); false when that tab is gone. */
   relaunch(o: { cwd?: string; command: string; env: { var: string; key_id: string; value?: string }[]; label: string; tag: string }): Promise<boolean>;
+  /** Folder of the active terminal pane, and a call when it changes (tab switched, `cd`). */
+  cwd?(): string;
+  onCwd?(cb: () => void): void;
   /** A section in the left sidebar, below the chat tabs; shown only while this tool is open. */
   sidebar?(): HTMLElement;
 }

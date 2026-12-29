@@ -1,6 +1,9 @@
 import type { Dict } from '../i18n';
 /** Messages produced by the Rust side (Russian). `{x}` = any text; matched line by line in tErr(). */
 export const D: Dict = {
+  'Git не установлен или не найден в PATH': { uk: 'Git не встановлено або не знайдено в PATH', en: 'Git is not installed or not found in PATH' },
+  'не удалось запустить git: {e}': { uk: 'не вдалося запустити git: {e}', en: 'could not start git: {e}' },
+  'git не ответил за 15 секунд': { uk: 'git не відповів за 15 секунд', en: 'git did not answer within 15 seconds' },
   'В этой Windows нет sudo (нужна Windows 11 24H2 или новее)': { uk: 'У цій Windows немає sudo (потрібна Windows 11 24H2 або новіша)', en: 'This Windows has no sudo (Windows 11 24H2 or later is needed)' },
   'Вкладка от администратора уже открывается, подождите несколько секунд': { uk: 'Вкладка від адміністратора вже відкривається, зачекайте кілька секунд', en: 'The administrator tab is already opening, wait a few seconds' },
   'не удалось запустить с правами администратора (код {r})': { uk: 'не вдалося запустити з правами адміністратора (код {r})', en: 'could not start with administrator rights (code {r})' },

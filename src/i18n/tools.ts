@@ -1,6 +1,16 @@
 import type { Dict } from '../i18n';
 /** Translations for the tools module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
+  'Конфликты': { uk: 'Конфлікти', en: 'Conflicts' },
+  'Подготовлено к коммиту': { uk: 'Підготовлено до коміту', en: 'Staged' },
+  'Изменено': { uk: 'Змінено', en: 'Changed' },
+  'Новые файлы': { uk: 'Нові файли', en: 'New files' },
+  'Показано не всё: различия слишком большие': { uk: 'Показано не все: відмінності надто великі', en: 'Not everything is shown: the diff is too large' },
+  'Различий в тексте нет': { uk: 'Відмінностей у тексті немає', en: 'No text differences' },
+  'В этой папке нет репозитория Git': { uk: 'У цій теці немає репозиторію Git', en: 'This folder is not a Git repository' },
+  'Коммиты: ↑ не отправлены, ↓ не получены': { uk: 'Коміти: ↑ не надіслані, ↓ не отримані', en: 'Commits: ↑ not pushed, ↓ not pulled' },
+  'Показаны не все файлы': { uk: 'Показані не всі файли', en: 'Not all files are shown' },
+  'Изменений нет': { uk: 'Змін немає', en: 'No changes' },
   // time
   'г.': { uk: 'р.', en: 'y' },
   'мес.': { uk: 'міс.', en: 'mo' },

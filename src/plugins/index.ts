@@ -3,6 +3,7 @@ import { jsonViewer } from './json';
 import { jsonDiff } from './jsondiff';
 import { parquetViewer } from './parquet';
 import { timeTool } from './time';
+import { mountGit } from './git';
 import { t } from '../i18n';
 
 const httpTool: Plugin = {
@@ -29,6 +30,8 @@ const dbTool: Plugin = {
   },
 };
 
+const gitTool: Plugin = { id: 'git', title: 'Git', icon: 'git-branch', mount: (root, api) => { mountGit(root, api); } };
+
 /** Register new tools here. */
-export const plugins: Plugin[] = [jsonViewer, jsonDiff, parquetViewer, timeTool, httpTool, dbTool];
+export const plugins: Plugin[] = [jsonViewer, jsonDiff, parquetViewer, timeTool, httpTool, dbTool, gitTool];
 export type { Plugin, PluginApi, PluginHandle } from './types';

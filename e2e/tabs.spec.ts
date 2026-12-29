@@ -148,3 +148,22 @@ test('вкладка от администратора: отказ в окне W
   await expect(tabs).toHaveCount(before);
   expect(errors).toEqual([]);
 });
+
+test('вкладки: закрытие вкладки не пересобирает соседнюю, она видна и принимает ввод', async ({ page }) => {
+  const errors = await openApp(page, { ui });
+  await page.click('#newbtn');
+  await page.click('#newbtn');
+  const tabs = page.locator('#tablist .tab');
+  await expect(tabs).toHaveCount(3);
+  await tabs.nth(2).click();
+  await tabs.nth(1).click();
+  // mark the DOM of the third tab: it must survive the closing of the second one
+  await tabs.nth(2).click();
+  await page.evaluate(() => { (document.querySelector('.slot:not([style*="display: none"]) .xterm') as any).closest('.slot').dataset.mark = 'kept'; });
+  await tabs.nth(1).click();
+  await tabs.nth(1).click({ button: 'middle' });
+  await page.locator('.cdlg button.danger').click();
+  await expect(tabs).toHaveCount(2);
+  await expect(page.locator('.slot[data-mark="kept"]')).toBeVisible();
+  expect(errors).toEqual([]);
+});
