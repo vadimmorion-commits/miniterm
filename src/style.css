@@ -275,6 +275,17 @@ aside[hidden] { display:none; }
 .sbox:focus-within { border-color:var(--accent); }
 .sbox input { flex:1; min-width:0; background:transparent; border:none; outline:none; color:var(--text-primary); padding:0; }
 .sbtn { width:28px; height:var(--ctrl-h); display:inline-flex; align-items:center; justify-content:center; border-radius:var(--r-md); background:var(--bg-elevated); border:1px solid var(--border-subtle); color:var(--text-primary); cursor:pointer; flex:none; padding:0; }
+/* tab panel header: the buttons in one row; the magnifier opens the search on its own row below */
+#side > .shead { flex-wrap:wrap; }
+#side > .shead .sbox { order:1; flex:1 0 100%; }
+#side > .shead .sbox[hidden] { display:none; }
+#searchbtn { width:40px; gap:2px; }
+#searchbtn span { display:inline-flex; }
+#searchbtn[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+#sidemin { margin-right:auto; }
+/* the arrow is one control with "new tab" */
+#newbtn { border-top-right-radius:0; border-bottom-right-radius:0; }
+#shellbtn { width:18px; margin-left:-7px; border-top-left-radius:0; border-bottom-left-radius:0; }
 .sbtn:hover { border-color:var(--border-default); background:var(--bg-hover); }
 #fpath { flex:1; min-width:0; height:26px; padding:0 10px; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--r-md); outline:none; color:var(--text-secondary); font-family:var(--font-term); font-size:var(--text-sm); text-overflow:ellipsis; }
 #fpath:focus { border-color:var(--accent); color:var(--text-primary); }
@@ -312,10 +323,12 @@ body.tabdrag, body.tabdrag * { cursor:grabbing !important; }
 .tab .ti { flex:1; min-width:0; }
 .tab .t1 { display:flex; align-items:center; gap:6px; font-size:var(--text-sm); font-weight:600; overflow:hidden; white-space:nowrap; }
 #side.min { width:52px; }
-#side.min .shead { flex-direction:column; padding:8px 6px; }
+#side.min .shead { flex-direction:column; flex-wrap:nowrap; padding:8px 6px; }
 #side.min .shead .sbtn { width:100%; }
-#side.min .sbox { flex:none; width:100%; justify-content:center; padding:0; cursor:pointer; }
-#side.min .sbox input { display:none; }
+#side.min #sidemin { margin-right:0; }
+#side.min #newbtn { border-radius:var(--r-md); }
+#side.min #shellbtn { margin-left:0; border-radius:var(--r-md); }
+#side.min > .shead .sbox { display:none; }
 #side.min #tablist { padding:0 6px 8px; }
 #side.min .tab { justify-content:center; padding:8px 0; }
 #side.min .tab .t2, #side.min .tab .t1 > span:not(.abadge):not(.ico):not(.wdot), #side.min .tab .x { display:none; }

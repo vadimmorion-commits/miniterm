@@ -146,6 +146,8 @@ type Pane = {
   envKeys?: EnvKey[]; pool?: string; poolTag?: string; relaunchUntil?: number;
   /** The shell could not be started: the pane says why and Enter tries again. */
   spawnErr?: boolean;
+  /** A shell other than PowerShell ('cmd', 'gitbash', 'wsl:<name>'): a plain terminal - no agent memory, no restart when it ends. */
+  shell?: string; spawnedAt?: number;
   /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
   /** Screen text cached for saveScreens: a pane whose output has not changed is not read again (scrData = lastData at that read). */
   scrData?: number; scrText?: string; qSince?: number;
@@ -166,7 +168,7 @@ const $main = document.getElementById('main')!;
 /** Keys handed to a shell as environment variables: only names and ids, never the secret (it is read in Rust). */
 type EnvKey = { var: string; key_id: string; value?: string };
 type AgentRec = { key: string; cmd: string; cwd: string; env?: EnvKey[]; pool?: string; tag?: string };
-type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
+type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec; shell?: string } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
 type SState = { tabs: { root: SNode; active: number; name?: string }[]; activeTab: number };
 
 function ser(n: Node, activeId: number, out: { idx: number }): SNode {
@@ -175,7 +177,7 @@ function ser(n: Node, activeId: number, out: { idx: number }): SNode {
     leafOrder++;
     const p = panes.get(n.id);
     const agent = p?.agent; // cleared only by the watcher (agentWatch), never at save/close time
-    return { t: 'leaf', cwd: p?.cwd ?? '', sid: p?.sid, agent };
+    return { t: 'leaf', cwd: p?.cwd ?? '', sid: p?.sid, agent, shell: p?.shell };
   }
   return { t: 'split', dir: n.dir, a: ser(n.a, activeId, out), b: ser(n.b, activeId, out), r: n.r };
 }
@@ -390,6 +392,7 @@ function agentDefs(): typeof AGENTS {
 const exeName = (t: string) => t.replace(/^["']|["']$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/(\.exe|\.cmd|\.ps1|@latest)$/, '');
 /** Called on Enter: read the command line from the screen (works for typed, pasted and recalled commands). */
 function noteCommand(p: Pane) {
+  if (p.shell) return; // agents are remembered and resumed in PowerShell tabs only
   const line = cursorLine(p.term);
   const m = PROMPT_RE.exec(line);
   if (!m) return; // Enter inside a running program, not at the shell prompt
@@ -574,7 +577,11 @@ function drawBoot(p: Pane) {
   if (warn && b.badge.childElementCount < 3) {
     const mk = (label: string, run: () => void) => { const x = document.createElement('button'); x.textContent = label; x.onclick = ev => { ev.stopPropagation(); run(); }; b.badge!.append(x); };
     mk(t('Ждать'), () => { b.dismissed = true; drawBoot(p); });
-    mk(t('Перезапустить'), () => { endBoot(p); p.exitTyped = false; p.respawnedAt = undefined; void onShellExit(p); });
+    mk(t('Перезапустить'), () => {
+      endBoot(p); p.exitTyped = false; p.respawnedAt = undefined;
+      if (p.shell) void invoke('pty_kill', { id: p.id }).then(() => { p.spawned = false; p.lastData = 0; return spawnPane(p); });
+      else void onShellExit(p);
+    });
   }
 }
 window.setInterval(() => {
@@ -698,7 +705,7 @@ function sleepHiddenGl() {
   }, GL_SLEEP_MS);
 }
 
-async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec } = {}): Promise<number> {
+async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec; shell?: string } = {}): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
   el.className = 'pane';
@@ -723,7 +730,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   term.loadAddon(search);
   // Ctrl+click opens a link (a plain click is for selecting text); only web addresses
   term.loadAddon(new WebLinksAddon((ev, uri) => { if ((ev.ctrlKey || ev.metaKey) && /^https?:\/\//i.test(uri)) void invoke('open_default', { path: uri }).catch(() => {}); }));
-  const pane: Pane = { id, term, fit, search, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0 };
+  const pane: Pane = { id, term, fit, search, el, cwd, unlisten: [], spawned: false, sid: opts.sid ?? newSid(), agent: opts.agent, hold: !!opts.agent, lastData: 0, shell: opts.shell };
   if (opts.agent?.pool) { pane.envKeys = opts.agent.env; pane.pool = opts.agent.pool; pane.poolTag = opts.agent.tag; showPoolBadge(pane); }
   panes.set(id, pane);
 
@@ -935,8 +942,9 @@ async function spawnPane(pane: Pane) {
   try {
     await invoke('pty_spawn', {
       id: pane.id, cwd: pane.cwd || null,
-      cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5), envKeys: pane.envKeys,
+      cols: Math.max(pane.term.cols, 20), rows: Math.max(pane.term.rows, 5), envKeys: pane.envKeys, shell: pane.shell,
     });
+    pane.spawnedAt = Date.now();
   } catch (e) {
     // an empty dead pane told nothing: show the reason (no pwsh, a key missing from the store, ...) and let Enter try again
     endBoot(pane);
@@ -952,6 +960,14 @@ async function spawnPane(pane: Pane) {
 async function onShellExit(p: Pane) {
   if (!panes.has(p.id)) return;
   if (p.relaunchUntil !== undefined && Date.now() < p.relaunchUntil) return;   // the exit caused by relaunchPooled itself
+  if (p.shell) {
+    // `exit` cannot be seen at these prompts, so an ended shell closes its pane. One that ends right at the start stays, to show why
+    if (Date.now() - (p.spawnedAt ?? 0) >= 3000) { closePane(p.id, true); return; }
+    endBoot(p); p.spawned = false; p.spawnErr = true;
+    await invoke('pty_kill', { id: p.id });
+    p.term.write('\r\n\x1b[31m' + t('Оболочка сразу завершилась') + '\x1b[0m\r\n\x1b[2m' + t('Enter — повторить попытку') + '\x1b[0m\r\n');
+    return;
+  }
   if (p.exitTyped || (p.respawnedAt !== undefined && Date.now() - p.respawnedAt < 15_000)) { closePane(p.id, true); return; }
   p.respawnedAt = Date.now();
   const ag = p.agent ?? (p.lastAgent && Date.now() - p.lastAgent.at < 120_000 ? p.lastAgent.rec : undefined);
@@ -1341,8 +1357,8 @@ async function relaunchPooled(o: { cwd?: string; command: string; env: EnvKey[];
   return true;
 }
 
-async function newTab(cwd?: string) {
-  const id = await createPane(cwd ?? panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '');
+async function newTab(cwd?: string, shell?: string) {
+  const id = await createPane(cwd ?? panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '', { shell });
   tabs.push({ root: { t: 'leaf', id }, active: id });
   activeTab = tabs.length - 1;
   render(); save();
@@ -1359,6 +1375,17 @@ async function newAdminTab() {
   // wait for the shell prompt: first output and then ~0.6 s of silence
   for (let i = 0; i < 150 && !(p.lastData > 0 && Date.now() - p.lastData > 600); i++) await new Promise(r => setTimeout(r, 100));
   if (panes.get(p.id) === p) await invoke('pty_write', { id: p.id, data: cmd + '\r' });
+}
+
+/** The arrow next to "new tab": a tab with another shell or as administrator. Ctrl+T and the plus button stay PowerShell. */
+async function shellMenu(btn: HTMLElement) {
+  const list = await invoke<{ id: string; name: string }[]>('shells_list').catch(() => []);
+  const r = btn.getBoundingClientRect();
+  showCtxMenu(r.left, r.bottom + 4, [
+    { label: 'PowerShell', hint: 'Ctrl+T', run: () => void newTab() },
+    ...list.map(s => ({ label: s.name, run: () => void newTab(undefined, s.id) })),
+    { label: t('PowerShell от администратора'), run: () => void newAdminTab() },
+  ]);
 }
 
 function switchTab(i: number) {
@@ -1445,7 +1472,7 @@ async function splitActive(dir: 'row' | 'col') {
   const tab = tabs[activeTab];
   if (!tab) return;
   const cur = findLeaf(tab.root, tab.active)!;
-  const id = await createPane(panes.get(tab.active)?.cwd ?? '');
+  const id = await createPane(panes.get(tab.active)?.cwd ?? '', { shell: panes.get(tab.active)?.shell });
   const sp: Split = { t: 'split', dir, a: cur, b: { t: 'leaf', id }, r: 0.5 };
   tab.root = replaceNode(tab.root, cur, sp);
   tab.active = id;
@@ -1725,7 +1752,7 @@ initPhrases({
 document.getElementById('btnPhrases')!.onclick = () => togglePhrases();
 
 document.getElementById('newbtn')!.onclick = () => void newTab();
-document.getElementById('adminbtn')!.onclick = () => void newAdminTab();
+document.getElementById('shellbtn')!.onclick = e => void shellMenu(e.currentTarget as HTMLElement);
 
 // ---------- layout: sidebar, explorer, settings, window controls ----------
 const MAIN_MIN = 440; // the terminal never gets narrower than this (~45 columns): ConPTY clips prompts when squeezed further
@@ -1797,8 +1824,21 @@ function applyLayout() {
 }
 $sideMin.onclick = () => { ui.sideMin = !ui.sideMin; applyLayout(); };
 // collapsed: the search icon expands the panel and focuses the search; typing in the search always expands it
-document.getElementById('tabsearchico')!.onclick = () => { if (ui.sideMin) { ui.sideMin = false; applyLayout(); $tabq.focus(); } };
-$tabq.addEventListener('input', () => { if (ui.sideMin) { ui.sideMin = false; applyLayout(); } });
+/** Tab search is hidden until the magnifier is pressed; closing it drops the filter, so no tab stays hidden unnoticed. */
+const $searchBtn = document.getElementById('searchbtn')!;
+const $searchBox = $tabq.parentElement as HTMLElement;
+function setTabSearch(open: boolean) {
+  if (open && ui.sideMin) { ui.sideMin = false; applyLayout(); }
+  $searchBox.hidden = !open;
+  $searchBtn.setAttribute('aria-expanded', String(open));
+  if (open) $tabq.focus();
+  else {
+    if ($tabq.value) { $tabq.value = ''; renderTabs(); }
+    panes.get(tabs[activeTab]?.active ?? -1)?.term.focus();
+  }
+}
+$searchBtn.onclick = () => setTabSearch($searchBox.hidden || ui.sideMin);
+$tabq.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); setTabSearch(false); } });
 function toggleSide() { ui.side = !ui.side; applyLayout(); }
 function toggleFiles() {
   ui.files = !ui.files; applyLayout();
@@ -2424,7 +2464,15 @@ function sendToActive(text: string) {
   const tab = tabs[activeTab];
   if (tab) { void invoke('pty_write', { id: tab.active, data: text }); noteInput(tab.active, text); panes.get(tab.active)?.term.focus(); }
 }
-function cdTo(path: string) { sendToActive(`cd ${psQuote(path)}\r`); }
+/** `cd` in the words of the shell the active pane runs. */
+function cdCommand(shell: string | undefined, path: string): string {
+  const sh = (p: string) => `'${p.replace(/'/g, `'\\''`)}'`;
+  if (!shell) return `cd ${psQuote(path)}`;
+  if (shell === 'cmd') return `cd /d "${path}"`;
+  if (shell === 'gitbash') return `cd ${sh(path.replace(/\\/g, '/'))}`;
+  return `cd "$(wslpath ${sh(path)})"`;
+}
+function cdTo(path: string) { sendToActive(cdCommand(panes.get(tabs[activeTab]?.active ?? -1)?.shell, path) + '\r'); }
 
 const cwdListeners: (() => void)[] = []; // tools that follow the folder of the active pane
 function syncExplorer(force = false) {
@@ -2584,7 +2632,7 @@ $fq.addEventListener('input', () => { clearTimeout(fqTimer); fqTimer = window.se
 let savedScreens: Record<string, string> = {};
 async function restoreNode(s: SNode, ids: number[]): Promise<Node> {
   if (s.t === 'leaf') {
-    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent });
+    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent, shell: s.shell });
     ids.push(id);
     return { t: 'leaf', id };
   }
@@ -2727,7 +2775,7 @@ document.getElementById('xtExport')!.onclick = async () => {
     const withAgents = (document.getElementById('xtAgents') as HTMLInputElement).checked;
     const st = snapshot();
     const strip = (n: SNode): SNode => n.t === 'leaf'
-      ? { t: 'leaf', cwd: n.agent?.cwd || n.cwd, ...(withAgents && n.agent ? { agent: n.agent } : {}) } // no sid: the screen history stays with the source copy
+      ? { t: 'leaf', cwd: n.agent?.cwd || n.cwd, ...(n.shell ? { shell: n.shell } : {}), ...(withAgents && n.agent ? { agent: n.agent } : {}) } // no sid: the screen history stays with the source copy
       : { ...n, a: strip(n.a), b: strip(n.b) };
     st.tabs = st.tabs.map(tb => ({ ...tb, root: strip(tb.root) }));
     const text = JSON.stringify({ miniterm: 'tabs', v: 1, withAgents, state: st }, null, 2);

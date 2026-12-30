@@ -64,6 +64,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.68', date: '29.12.2026', items: [
+      'Другие оболочки: стрелка рядом с «+» открывает вкладку с cmd, Git Bash или WSL. Это обычный терминал: агенты в нём не запоминаются, история команд и цвета темы только в PowerShell.',
+      'Вкладка от администратора перенесена в это же меню (кнопки со щитом больше нет); поиск вкладок открывается кнопкой с лупой (`Esc` закрывает).',
+    ] },
     { v: '0.7.67', date: '29.12.2026', items: [
       'Обзор Git в инструментах: ветка, изменённые файлы и различия (только просмотр).',
     ] },
@@ -219,6 +223,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.68', date: '29.12.2026', items: [
+      'Інші оболонки: стрілка поруч із «+» відкриває вкладку з cmd, Git Bash або WSL. Це звичайний термінал: агенти в ньому не запам’ятовуються, історія команд і кольори теми лише в PowerShell.',
+      'Вкладку від адміністратора перенесено в це ж меню (кнопки зі щитом більше немає); пошук вкладок відкривається кнопкою з лупою (`Esc` закриває).',
+    ] },
     { v: '0.7.67', date: '29.12.2026', items: [
       'Огляд Git в інструментах: гілка, змінені файли та відмінності (лише перегляд).',
     ] },
@@ -374,6 +382,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.68', date: '2026-12-29', items: [
+      'Other shells: the arrow next to “+” opens a tab with cmd, Git Bash or WSL. It is a plain terminal: agents are not remembered there; command history and theme colours are PowerShell only.',
+      'The administrator tab moved into the same menu (the shield button is gone); tab search opens with the magnifier button (`Esc` closes it).',
+    ] },
     { v: '0.7.67', date: '2026-12-29', items: [
       'Git overview in the tools panel: branch, changed files and diffs (view only).',
     ] },

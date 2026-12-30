@@ -26,7 +26,7 @@ export const D: Dict = {
   // sidebar
   'Свернуть панель вкладок': { uk: 'Згорнути панель вкладок', en: 'Collapse tab panel' },
   'Поиск вкладок…': { uk: 'Пошук вкладок…', en: 'Search tabs…' },
-  'Новая вкладка от администратора': { uk: 'Нова вкладка від адміністратора', en: 'New administrator tab' },
+  'Другая вкладка: cmd, Git Bash, WSL, от администратора': { uk: 'Інша вкладка: cmd, Git Bash, WSL, від адміністратора', en: 'Another tab: cmd, Git Bash, WSL, administrator' },
   'Новая вкладка (Ctrl+T)': { uk: 'Нова вкладка (Ctrl+T)', en: 'New tab (Ctrl+T)' },
   'Потяните или кликните дважды для авто-высоты': { uk: 'Потягніть або клацніть двічі для авто-висоти', en: 'Drag or double-click for auto height' },
 

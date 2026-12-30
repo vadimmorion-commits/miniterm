@@ -1,10 +1,20 @@
 import type { Dict } from '../i18n';
 /** Messages produced by the Rust side (Russian). `{x}` = any text; matched line by line in tErr(). */
 export const D: Dict = {
+  'не удалось получить список процессов': { uk: 'не вдалося отримати список процесів', en: 'could not get the process list' },
+  'не удалось открыть процесс (уже завершён или запущен от администратора)': { uk: 'не вдалося відкрити процес (уже завершений або запущений від адміністратора)', en: 'could not open the process (already gone, or it runs as administrator)' },
+  'Windows не дала завершить процесс': { uk: 'Windows не дала завершити процес', en: 'Windows did not let the process be ended' },
+  'это уже другой процесс, ничего не завершено': { uk: 'це вже інший процес, нічого не завершено', en: 'it is a different process now, nothing was ended' },
+  'в диспетчере учётных данных Windows нет входа GitHub для этого аккаунта': { uk: 'у диспетчері облікових даних Windows немає входу GitHub для цього акаунта', en: 'Windows Credential Manager has no GitHub sign-in for this account' },
+  'неверные параметры проверки (репозиторий, ветка или аккаунт)': { uk: 'неправильні параметри перевірки (репозиторій, гілка або акаунт)', en: 'wrong check settings (repository, branch or account)' },
+  'GitHub: нет доступа к репозиторию у этого аккаунта или нет такой ветки (404)': { uk: 'GitHub: цей акаунт не має доступу до репозиторію або немає такої гілки (404)', en: 'GitHub: this account cannot see the repository, or there is no such branch (404)' },
+  'на этой ветке нет успешных сборок': { uk: 'на цій гілці немає успішних збірок', en: 'this branch has no successful builds' },
   'Git не установлен или не найден в PATH': { uk: 'Git не встановлено або не знайдено в PATH', en: 'Git is not installed or not found in PATH' },
   'не удалось запустить git: {e}': { uk: 'не вдалося запустити git: {e}', en: 'could not start git: {e}' },
   'git не ответил за 15 секунд': { uk: 'git не відповів за 15 секунд', en: 'git did not answer within 15 seconds' },
   'В этой Windows нет sudo (нужна Windows 11 24H2 или новее)': { uk: 'У цій Windows немає sudo (потрібна Windows 11 24H2 або новіша)', en: 'This Windows has no sudo (Windows 11 24H2 or later is needed)' },
+  'Git Bash не найден': { uk: 'Git Bash не знайдено', en: 'Git Bash was not found' },
+  'Такой оболочки нет на этом компьютере': { uk: 'Такої оболонки немає на цьому комп’ютері', en: 'There is no such shell on this computer' },
   'Вкладка от администратора уже открывается, подождите несколько секунд': { uk: 'Вкладка від адміністратора вже відкривається, зачекайте кілька секунд', en: 'The administrator tab is already opening, wait a few seconds' },
   'не удалось запустить с правами администратора (код {r})': { uk: 'не вдалося запустити з правами адміністратора (код {r})', en: 'could not start with administrator rights (code {r})' },
   'Windows не включила sudo (возможно, это запрещено политикой)': { uk: 'Windows не увімкнула sudo (можливо, це заборонено політикою)', en: 'Windows did not turn sudo on (a policy may forbid it)' },

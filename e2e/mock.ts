@@ -19,6 +19,7 @@ const INIT = () => {
       case 'store_read': return store()[a.name] ?? null;
       case 'store_write': { const s = store(); s[a.name] = a.text ?? a.data; setStore(s); return null; }
       case 'pty_spawn': return ptySeq++;
+      case 'shells_list': return [{ id: 'cmd', name: 'cmd' }, { id: 'gitbash', name: 'Git Bash' }];
       case 'app_info': return { version: '0.0.0-e2e', dev: true, data_dir: 'C:\\e2e' };
       case 'plugins_read': return [];
       case 'list_dir': case 'list_dir_meta': case 'search_paths': case 'read_history': case 'plugins_dir': return cmd === 'plugins_dir' ? 'C:\\e2e\\plugins' : [];

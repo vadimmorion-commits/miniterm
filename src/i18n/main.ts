@@ -22,6 +22,8 @@ export const D: Dict = {
   'В ней {n} панели, запущенные процессы будут оборваны.': { uk: 'У ній {n} панелі, запущені процеси буде перервано.', en: 'It has {n} panes; running processes will be terminated.' },
   'Запущенный в ней процесс (например агент) будет оборван.': { uk: 'Запущений у ній процес (наприклад, агент) буде перервано.', en: 'The process running in it (e.g. an agent) will be terminated.' },
   'Закрыть': { uk: 'Закрити', en: 'Close' },
+  'Оболочка сразу завершилась': { uk: 'Оболонка одразу завершилась', en: 'The shell ended right away' },
+  'PowerShell от администратора': { uk: 'PowerShell від адміністратора', en: 'PowerShell as administrator' },
   'Вкладка от администратора': { uk: 'Вкладка від адміністратора', en: 'Administrator tab' },
   'Закрыть панель?': { uk: 'Закрити панель?', en: 'Close pane?' },
   'Короткая подпись: что делает команда': { uk: 'Короткий підпис: що робить команда', en: 'Short label: what the command does' },

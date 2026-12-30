@@ -4,7 +4,9 @@ mod db;
 mod local_stt;
 mod admin;
 mod git;
+mod shells;
 mod keys;
+mod svc;
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::{
     collections::HashMap,
@@ -227,7 +229,14 @@ fn spawn_shell(
     cwd: &Option<String>,
     hist_log: &Option<String>,
     env: &[(String, String)],
+    shell: &Option<String>,
 ) -> Result<Box<dyn Child + Send + Sync>, String> {
+    if let Some(id) = shell {
+        // another shell: no PowerShell init (history log, theme colours) and no fallback to a different program
+        let mut cmd = shells::command(id, cwd.as_deref())?;
+        shell_env(&mut cmd, env);
+        return pair.slave.spawn_command(cmd).map_err(|e| e.to_string());
+    }
     let mut last = String::new();
     for exe in ["pwsh.exe", "powershell.exe"] {
         let mut cmd = CommandBuilder::new(exe);
@@ -244,14 +253,7 @@ fn spawn_shell(
                 cmd.cwd(c);
             }
         }
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        // the parent's environment must not turn colours off for the shell and the agents inside it
-        cmd.env_remove("NO_COLOR");
-        cmd.env_remove("FORCE_COLOR");
+        shell_env(&mut cmd, env);
         match pair.slave.spawn_command(cmd) {
             Ok(c) => return Ok(c),
             Err(e) => last = e.to_string(),
@@ -260,22 +262,33 @@ fn spawn_shell(
     Err(last)
 }
 
+fn shell_env(cmd: &mut CommandBuilder, env: &[(String, String)]) {
+    cmd.env("TERM", "xterm-256color");
+    cmd.env("COLORTERM", "truecolor");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    // the parent's environment must not turn colours off for the shell and the agents inside it
+    cmd.env_remove("NO_COLOR");
+    cmd.env_remove("FORCE_COLOR");
+}
+
 #[tauri::command]
-async fn pty_spawn(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Option<Vec<keys::EnvKey>>) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || pty_spawn_blocking(app, id, cwd, cols, rows, env_keys.unwrap_or_default()))
+async fn pty_spawn(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Option<Vec<keys::EnvKey>>, shell: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || pty_spawn_blocking(app, id, cwd, cols, rows, env_keys.unwrap_or_default(), shell))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn pty_spawn_blocking(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Vec<keys::EnvKey>) -> Result<(), String> {
+fn pty_spawn_blocking(app: AppHandle, id: u32, cwd: Option<String>, cols: u16, rows: u16, env_keys: Vec<keys::EnvKey>, shell: Option<String>) -> Result<(), String> {
     let _t = track("pty_spawn");
-    hlog(&format!("pty {id}: spawn {cols}x{rows} cwd={}", cwd.as_deref().unwrap_or("-")));
+    hlog(&format!("pty {id}: spawn {cols}x{rows} cwd={} shell={}", cwd.as_deref().unwrap_or("-"), shell.as_deref().unwrap_or("powershell")));
     let pair = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
     let hist_log = store_path(&app, "history.log").ok().map(|p| p.to_string_lossy().into_owned());
     let env = keys::env_pairs(&env_keys)?; // secrets are read here; they are never logged
-    let mut child = spawn_shell(&pair, &cwd, &hist_log, &env)?;
+    let mut child = spawn_shell(&pair, &cwd, &hist_log, &env, &shell)?;
     let killer = child.clone_killer();
     let gen = PTY_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // the exit event is sent once per shell (reader EOF or process end, whichever comes first) and only while this shell is still the registered one
@@ -2043,7 +2056,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![git::git_overview, git::git_file_diff, admin::admin_tab_prepare, pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, clip_write, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs, local_stt::local_stt_status, local_stt::local_stt_install, local_stt::local_stt_remove, local_stt::local_stt_url])
+        .invoke_handler(tauri::generate_handler![git::git_overview, git::git_file_diff, admin::admin_tab_prepare, shells::shells_list, pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, clip_write, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs, local_stt::local_stt_status, local_stt::local_stt_install, local_stt::local_stt_remove, local_stt::local_stt_url, svc::proc_list, svc::proc_kill, svc::exe_info, svc::ci_status])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

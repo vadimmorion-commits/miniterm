@@ -127,7 +127,8 @@ test('вкладка от администратора: обычная вкла�
   const tabs = page.locator('#tablist .tab');
   const before = await tabs.count();
   const spawns = await page.evaluate(() => (window as any).__mt.count('pty_spawn'));
-  await page.click('#adminbtn');
+  await page.click('#shellbtn');
+  await page.locator('.ctxm .ctxi', { hasText: 'администратора' }).click();
   await expect(tabs).toHaveCount(before + 1);
   await expect.poll(() => page.evaluate(() => (window as any).__mt.count('pty_spawn'))).toBe(spawns + 1);
   await page.waitForTimeout(300);
@@ -142,7 +143,8 @@ test('вкладка от администратора: отказ в окне W
   await page.evaluate(() => (window as any).__mt.override('admin_tab_prepare', () => ''));
   const tabs = page.locator('#tablist .tab');
   const before = await tabs.count();
-  await page.click('#adminbtn');
+  await page.click('#shellbtn');
+  await page.locator('.ctxm .ctxi', { hasText: 'администратора' }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__mt.count('admin_tab_prepare'))).toBe(1);
   await page.waitForTimeout(300);
   await expect(tabs).toHaveCount(before);
@@ -166,4 +168,56 @@ test('вкладки: закрытие вкладки не пересобира�
   await expect(tabs).toHaveCount(2);
   await expect(page.locator('.slot[data-mark="kept"]')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test('другая оболочка: стрелка открывает вкладку с cmd, она запоминается; «+» остаётся PowerShell', async ({ page }) => {
+  await openApp(page, { ui });
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).length).toBe(1);
+  await page.locator('#shellbtn').click();
+  await expect(page.locator('.ctxm .ctxi')).toHaveText(['PowerShellCtrl+T', 'cmd', 'Git Bash', 'PowerShell от администратора']);
+  await page.locator('.ctxm .ctxi', { hasText: 'cmd' }).click();
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).length).toBe(2);
+  expect((await calls(page, 'pty_spawn'))[1].shell).toBe('cmd');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('miniterm.layout.v1') ?? '')).toContain('"shell":"cmd"');
+  await page.locator('#newbtn').click();
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).length).toBe(3);
+  expect((await calls(page, 'pty_spawn'))[2].shell).toBeFalsy();
+});
+
+test('другая оболочка: после перезапуска вкладка запускает ту же; закрытие оболочки закрывает вкладку, мгновенный выход — нет', async ({ page }) => {
+  const layout = { activeTab: 0, tabs: [{ root: { t: 'leaf', cwd: 'C:\\a' }, active: 0, name: 'PS' }, { root: { t: 'leaf', cwd: 'C:\\b', shell: 'gitbash' }, active: 0, name: 'bash' }] };
+  await openApp(page, { ui, layout });
+  await page.locator('#tablist .tab').nth(1).click();
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).filter((a: any) => a.shell === 'gitbash').length).toBe(1);
+  const id = (await calls(page, 'pty_spawn')).find((a: any) => a.shell === 'gitbash').id;
+  await page.evaluate(i => (window as any).__mt.emit(`pty-exit-${i}`, null), id);
+  await page.waitForTimeout(300);
+  expect(await names(page)).toEqual(['PS', 'bash']);
+  // Enter tries again; an exit after a normal life closes the tab
+  await page.locator('.xterm:visible').click();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await calls(page, 'pty_spawn')).filter((a: any) => a.shell === 'gitbash').length).toBe(2);
+  await page.waitForTimeout(3100);
+  await page.evaluate(i => (window as any).__mt.emit(`pty-exit-${i}`, null), id);
+  await expect.poll(() => names(page)).toEqual(['PS']);
+});
+
+test('поиск вкладок: открывается лупой, Esc и повторное нажатие закрывают и снимают фильтр', async ({ page }) => {
+  await openApp(page, { ui, layout: layoutOf([['Альфа', 'C:\\a'], ['Бета', 'C:\\b']]) });
+  const q = page.locator('#tabq'), shown = page.locator('#tablist .tab:visible');
+  await expect(q).toBeHidden();
+  await page.locator('#searchbtn').click();
+  await expect(q).toBeFocused();
+  await q.fill('бет');
+  await expect(shown).toHaveCount(1);
+  await q.press('Escape');
+  await expect(q).toBeHidden();
+  await expect(shown).toHaveCount(2);
+  await page.locator('#searchbtn').click();
+  await q.fill('бет');
+  await page.locator('#searchbtn').click();
+  await expect(shown).toHaveCount(2);
+  await page.locator('#sidemin').click();
+  await page.locator('#searchbtn').click();
+  await expect(q).toBeFocused();
 });

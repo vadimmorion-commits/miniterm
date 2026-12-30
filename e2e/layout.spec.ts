@@ -65,6 +65,7 @@ test('поиск вкладок фильтрует список по имени'
   ] };
   await openApp(page, { ui, layout });
   await expect(page.locator('#tablist .tab')).toHaveCount(3);
+  await page.locator('#searchbtn').click();
   await page.locator('#tabq').fill('бет');
   await expect(page.locator('#tablist .tab')).toHaveCount(1);
   await expect(page.locator('#tablist .tab')).toContainText('Бета');
