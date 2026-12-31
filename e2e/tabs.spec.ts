@@ -222,3 +222,23 @@ test('поиск вкладок: открывается лупой, Esc и по�
   await page.locator('#searchbtn').click();
   await expect(q).toBeFocused();
 });
+
+test('вкладка: усыпить из контекстного меню и разбудить, разговор агента продолжается', async ({ page }) => {
+  const errors = await openApp(page, { ui: { webgl: false, resumeMode: 'auto' }, layout: { activeTab: 0, tabs: [
+    { active: 0, root: { t: 'leaf', cwd: 'C:/e2e/a', agent: { key: 'claude', cmd: 'claude', cwd: 'C:/e2e/a' } } },
+    { active: 0, root: { t: 'leaf', cwd: 'C:/e2e/b', asleep: true, agent: { key: 'claude', cmd: 'claude', cwd: 'C:/e2e/b' } } },
+  ] } });
+  const count = (cmd: string) => page.evaluate(c => (window as any).__mt.count(c), cmd);
+  const rows = page.locator('#tablist .tab');
+  await expect(rows.nth(1)).toHaveClass(/asleep/);
+  await expect.poll(() => count('pty_spawn')).toBe(1); // the sleeping tab is not started on restore
+  await rows.nth(0).click({ button: 'right' });
+  await page.locator('.ctxm').getByText('Усыпить', { exact: true }).click();
+  await expect(rows.nth(0)).toHaveClass(/asleep/);
+  await expect(page.locator('.sleepcover:visible')).toContainText('claude');
+  await rows.nth(0).click({ button: 'right' });
+  await page.locator('.ctxm').getByText('Разбудить', { exact: true }).click();
+  await expect(rows.nth(0)).not.toHaveClass(/asleep/);
+  await expect.poll(() => count('pty_spawn')).toBe(2);
+  expect(errors).toEqual([]);
+});

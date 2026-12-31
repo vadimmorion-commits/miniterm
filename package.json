@@ -1,11 +1,11 @@
 {
   "name": "miniterm",
   "private": true,
-  "version": "0.7.70",
+  "version": "0.7.71",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && node scripts/plugins-build.mjs && vite build",
     "tauri": "tauri",
     "e2e": "playwright test"
   },

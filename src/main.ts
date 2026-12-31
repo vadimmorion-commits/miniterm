@@ -146,6 +146,8 @@ type Pane = {
   envKeys?: EnvKey[]; pool?: string; poolTag?: string; relaunchUntil?: number;
   /** The shell could not be started: the pane says why and Enter tries again. */
   spawnErr?: boolean;
+  /** Put to sleep from the tab menu: no process runs; the screen, the folder and the agent record wait for "Wake". */
+  asleep?: boolean; sleepEl?: HTMLElement;
   /** A shell other than PowerShell ('cmd', 'gitbash', 'wsl:<name>'): a plain terminal - no agent memory, no restart when it ends. */
   shell?: string; spawnedAt?: number;
   /** Agent status shown on the tab: output flowing / silent / asking a question; wq = the question line, wAt = when it began, wRemind = last alert. */
@@ -168,7 +170,7 @@ const $main = document.getElementById('main')!;
 /** Keys handed to a shell as environment variables: only names and ids, never the secret (it is read in Rust). */
 type EnvKey = { var: string; key_id: string; value?: string };
 type AgentRec = { key: string; cmd: string; cwd: string; env?: EnvKey[]; pool?: string; tag?: string };
-type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec; shell?: string } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
+type SNode = { t: 'leaf'; cwd: string; sid?: string; agent?: AgentRec; shell?: string; asleep?: boolean } | { t: 'split'; dir: 'row' | 'col'; a: SNode; b: SNode; r: number };
 type SState = { tabs: { root: SNode; active: number; name?: string }[]; activeTab: number };
 
 function ser(n: Node, activeId: number, out: { idx: number }): SNode {
@@ -177,7 +179,7 @@ function ser(n: Node, activeId: number, out: { idx: number }): SNode {
     leafOrder++;
     const p = panes.get(n.id);
     const agent = p?.agent; // cleared only by the watcher (agentWatch), never at save/close time
-    return { t: 'leaf', cwd: p?.cwd ?? '', sid: p?.sid, agent, shell: p?.shell };
+    return { t: 'leaf', cwd: p?.cwd ?? '', sid: p?.sid, agent, shell: p?.shell, asleep: p?.asleep || undefined };
   }
   return { t: 'split', dir: n.dir, a: ser(n.a, activeId, out), b: ser(n.b, activeId, out), r: n.r };
 }
@@ -705,7 +707,7 @@ function sleepHiddenGl() {
   }, GL_SLEEP_MS);
 }
 
-async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec; shell?: string } = {}): Promise<number> {
+async function createPane(cwd: string, opts: { sid?: string; screen?: string; agent?: AgentRec; shell?: string; asleep?: boolean } = {}): Promise<number> {
   const id = nextId++;
   const el = document.createElement('div');
   el.className = 'pane';
@@ -859,7 +861,13 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
       return true;
     });
   }
+  if (opts.asleep) {
+    pane.asleep = true; pane.hold = false;
+    if (pane.restore) { term.write('\x1b[2m' + pane.restore + '\x1b[0m'); pane.restore = undefined; } // shown at once: nothing will be started
+    releaseWebgl(pane); showSleepCover(pane);
+  }
   term.onData(d => {
+    if (pane.asleep) { if (d === '\r') void wakePanes([pane]); return; }
     if (pane.spawnErr) { if (d === '\r') { pane.spawnErr = false; void spawnPane(pane); } return; }
     // Enter: something was sent (before noteCommand, so starting an agent does not count). A multi-line paste is still typing; the terminal's own replies are neither
     if (d.includes('\r') && !d.startsWith('\x1b[200~')) noteSent(pane);
@@ -918,7 +926,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
 }
 
 async function spawnPane(pane: Pane) {
-  if (pane.spawned) return;
+  if (pane.spawned || pane.asleep) return;
   // wait until the pane has a real size, otherwise the shell draws its prompt in a tiny grid
   const shown = () => pane.el.isConnected && pane.el.clientWidth > 150 && pane.el.clientHeight > 60;
   // a pane in a hidden tab (resumed agent) takes the size of the visible area: an agent started at 80x24 and resized later redraws as garbage
@@ -930,7 +938,7 @@ async function spawnPane(pane: Pane) {
     }
     await new Promise(r => setTimeout(r, 50));
   }
-  if (pane.spawned) return;
+  if (pane.spawned || pane.asleep) return;
   pane.spawned = true;
   if (pane.restore) {
     // previous session -> scrollback; the cursor goes home so the new prompt starts at the top of the clean screen
@@ -958,7 +966,7 @@ async function spawnPane(pane: Pane) {
 /** The shell ended. Typed `exit` -> close the pane. Anything else (killed from outside, e.g. the Store updating PowerShell)
  *  -> start a fresh shell in the same pane and folder and bring the agent that was running back to its conversation. */
 async function onShellExit(p: Pane) {
-  if (!panes.has(p.id)) return;
+  if (!panes.has(p.id) || p.asleep) return;
   if (p.relaunchUntil !== undefined && Date.now() < p.relaunchUntil) return;   // the exit caused by relaunchPooled itself
   if (p.shell) {
     // `exit` cannot be seen at these prompts, so an ended shell closes its pane. One that ends right at the start stays, to show why
@@ -997,6 +1005,71 @@ function destroyPane(id: number) {
   p.term.dispose();
   p.el.remove();
   panes.delete(id);
+}
+
+// ---------- sleep: unload a chat from memory and bring it back later ----------
+function showSleepCover(p: Pane) {
+  p.sleepEl?.remove();
+  const el = document.createElement('div'); el.className = 'sleepcover';
+  const text = document.createElement('span');
+  text.textContent = p.agent ? t('Вкладка усыплена: разговор {a} можно продолжить', { a: p.agent.key }) : t('Вкладка усыплена: процессы остановлены');
+  const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = t('Разбудить'); b.onclick = () => void wakePanes([p]);
+  el.append(text, b);
+  p.el.appendChild(el); p.sleepEl = el;
+}
+const tabPanes = (tb: Tab) => leaves(tb.root).map(l => panes.get(l.id)).filter((p): p is Pane => !!p);
+const tabAsleep = (tb: Tab) => tabPanes(tb).every(p => p.asleep);
+async function sleepPane(p: Pane) {
+  if (p.asleep) return;
+  p.asleep = true;
+  p.relaunchUntil = Date.now() + 8000; // the exit of the shell we are about to stop is expected
+  const screen = plainScreen(p.term);
+  if (screen.trim()) savedScreens[p.sid] = screen; // an asleep pane is not read again: this is what a restart shows
+  if (p.agent?.cwd) p.cwd = p.agent.cwd;
+  endBoot(p);
+  p.spawned = false; p.spawnErr = false; p.hold = false; p.pendingResume = undefined; p.resumedAt = undefined; p.lastAgent = undefined;
+  p.idleCnt = 0; p.lastData = 0; p.scrText = undefined; p.wst = undefined; p.wq = ''; p.qSince = undefined;
+  await invoke('pty_kill', { id: p.id });
+  // the stopped program could not restore the terminal: leave its full screen, mouse and paste modes
+  p.term.write('\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?25h\x1b[0m\r\n\x1b[2m── ' + t('вкладка усыплена') + ' ──\x1b[0m\r\n');
+  releaseWebgl(p);
+  showSleepCover(p);
+}
+async function sleepTab(tb: Tab) {
+  const running = tabPanes(tb).some(p => p.spawned && (p.wst === 'busy' || (!p.agent && !atShellPrompt(p.term))));
+  if (running && !await confirmDialog(t('Усыпить вкладку «{name}»?', { name: tabName(tb) }), t('В ней что-то выполняется: это будет прервано.'), t('Усыпить'))) return;
+  for (const p of tabPanes(tb)) await sleepPane(p);
+  renderTabs(); save(); void saveScreens();
+}
+/** A new shell in the same folder; the agent that was there continues its conversation. */
+async function wakePanes(list: Pane[]) {
+  for (const p of list) {
+    if (!p.asleep || !panes.has(p.id)) continue;
+    p.asleep = false; p.sleepEl?.remove(); p.sleepEl = undefined;
+    p.exitTyped = false; p.respawnedAt = undefined; p.relaunchUntil = undefined;
+    if (p.agent) {
+      const a = p.agent;
+      const picker = [...panes.values()].some(o => o !== p && o.agent && o.agent.key === a.key && o.agent.cwd.toLowerCase() === a.cwd.toLowerCase());
+      p.pendingResume = resumeCommand(a, picker);
+    }
+    // what was on the screen goes into the scrollback: the new shell clears the visible part
+    p.term.write('\r\n'.repeat(p.term.rows) + '\x1b[H');
+    setWebgl(p, ui.webgl);
+    await spawnPane(p);
+    p.term.focus();
+  }
+  renderTabs(); save();
+}
+function tabMenu(ev: MouseEvent, tb: Tab) {
+  ev.preventDefault();
+  const i = tabs.indexOf(tb);
+  showCtxMenu(ev.clientX, ev.clientY, [
+    tabAsleep(tb)
+      ? { label: t('Разбудить'), run: () => { switchTab(tabs.indexOf(tb)); void wakePanes(tabPanes(tb)); } }
+      : { label: t('Усыпить'), run: () => void sleepTab(tb) },
+    { label: t('Переименовать'), run: () => startRename(i) },
+    { label: t('Закрыть'), hint: 'Ctrl+W', run: () => void askCloseTab(tb) },
+  ]);
 }
 
 // ---------- rendering ----------
@@ -1117,12 +1190,13 @@ function renderTabs() {
     if (cwd && !branchCache.has(cwd)) { branchCache.set(cwd, ''); refreshBranch(cwd); }
     const branch = branchCache.get(cwd);
     const el = document.createElement('div');
-    el.className = 'tab fitrow' + (i === activeTab ? ' active' : '');
+    const asleep = tabAsleep(tb);
+    el.className = 'tab fitrow' + (i === activeTab ? ' active' : '') + (asleep ? ' asleep' : '');
     el.dataset.label = name;
     const info = document.createElement('div');
     info.className = 'ti';
     const ag = tabAgent(panes.get(tb.active));
-    el.title = (ag ? ag + ' · ' : '') + name;
+    el.title = (ag ? ag + ' · ' : '') + name + (asleep ? ' · ' + t('усыплена') : '');
     const t1 = document.createElement('div'); t1.className = 't1';
     if (ag) { const b = document.createElement('span'); b.className = 'abadge'; b.dataset.a = ag; b.textContent = AGENT_GLYPH[ag] ?? ag[0].toUpperCase(); b.title = ag; t1.append(b); } else { const b = document.createElement('span'); b.className = 'tbadge'; b.innerHTML = ic('terminal', 12); t1.append(b); }
     const ws = tabWait(tb);
@@ -1138,6 +1212,7 @@ function renderTabs() {
       t1.append(inp);
       window.setTimeout(() => { inp.focus(); inp.select(); }, 0);
     } else { const t1s = document.createElement('span'); t1s.textContent = name; t1.append(t1s); }
+    if (asleep) { const z = document.createElement('span'); z.className = 'zzz'; z.textContent = 'zZ'; t1.append(z); }
     const t2 = document.createElement('div'); t2.className = 't2';
     t2.textContent = branch ? branch : cwd;
     t2.title = cwd;
@@ -1153,6 +1228,7 @@ function renderTabs() {
       lastTabClick = { i, at: Date.now() };
       switchTab(i);
     };
+    el.oncontextmenu = ev => tabMenu(ev, tb);
     el.onauxclick = ev => { if (ev.button === 1) void askCloseTab(tabs[i]); };
     el.onmousedown = ev => { if (ev.button === 0 && !(ev.target as HTMLElement).closest('.x')) startTabDrag(ev, el, i); };
     $tabs.appendChild(el);
@@ -2053,7 +2129,7 @@ window.addEventListener('keydown', e => {
 
 const $decorBox = document.getElementById('decorBox')!;
 function fillDecorBox() { if (!$decorBox.childElementCount) $decorBox.replaceChildren(decorSettings()); }
-function openSettings(v: boolean) { $settings.hidden = !v; if (v) { closePhrases(); phraseEditor(document.getElementById('phraseBox')!); drawThemeCards(); syncLookUi(); $decorBox.replaceChildren(); if ($setQ.value) { $setQ.value = ''; applySetSearch(); } else if (setTab === 'decor') fillDecorBox(); } }
+function openSettings(v: boolean) { $settings.hidden = !v; if (v) { closePhrases(); void syncProvPlugin(); phraseEditor(document.getElementById('phraseBox')!); drawThemeCards(); syncLookUi(); $decorBox.replaceChildren(); if ($setQ.value) { $setQ.value = ''; applySetSearch(); } else if (setTab === 'decor') fillDecorBox(); } }
 document.getElementById('btnSet')!.onclick = () => openSettings($settings.hidden);
 document.getElementById('setClose')!.onclick = () => openSettings(false);
 $settings.addEventListener('mousedown', ev => { if (ev.target === $settings) openSettings(false); });
@@ -2456,6 +2532,23 @@ async function reloadPlugins(): Promise<{ added: number; updated: number; remove
   return { added, updated, removed };
 }
 const wantTool = ui.tool;
+// The providers plugin ships with the app; it can be removed here and put back (src-tauri/src/bundled.rs).
+const $provPlug = document.getElementById('provPlug') as HTMLButtonElement;
+let provInstalled = false;
+async function syncProvPlugin() {
+  const list = await invoke<{ id: string; installed: boolean }[]>('bundled_plugins').catch(() => null);
+  provInstalled = !!list?.find(p => p.id === 'providers')?.installed;
+  $provPlug.textContent = provInstalled ? t('Удалить') : t('Установить');
+}
+$provPlug.onclick = async () => {
+  $provPlug.disabled = true;
+  try {
+    await invoke('bundled_plugin_set', { id: 'providers', install: !provInstalled });
+    await reloadPlugins();
+  } catch (e) { document.getElementById('provMsg')!.textContent = tErr(e); }
+  await syncProvPlugin();
+  $provPlug.disabled = false;
+};
 // external plugins are read and imported AFTER the first tab is on screen (startPlugins is called from the start-up code below)
 const startPlugins = () => void reloadPlugins().then(() => { mark('plugins'); if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
 document.getElementById('tAll')!.onclick = e => {
@@ -2690,7 +2783,7 @@ $fq.addEventListener('input', () => { clearTimeout(fqTimer); fqTimer = window.se
 let savedScreens: Record<string, string> = {};
 async function restoreNode(s: SNode, ids: number[]): Promise<Node> {
   if (s.t === 'leaf') {
-    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent, shell: s.shell });
+    const id = await createPane(s.agent?.cwd || s.cwd, { sid: s.sid, screen: s.sid ? savedScreens[s.sid] : undefined, agent: s.agent, shell: s.shell, asleep: s.asleep });
     ids.push(id);
     return { t: 'leaf', id };
   }
@@ -2711,7 +2804,7 @@ async function offerResumeInner(only?: Tab[]) {
   const items: { p: Pane; cmd: string }[] = [];
   for (const t of only ?? tabs) for (const l of leaves(t.root)) {
     const p = panes.get(l.id);
-    if (!p?.agent) continue;
+    if (!p?.agent || p.asleep) continue; // a sleeping tab stays asleep over a restart
     const k = p.agent.key + '|' + p.agent.cwd.toLowerCase();
     // free-pi allows one session at a time: only the first pane gets it back
     if (p.agent.key === 'free-pi' && items.some(i => i.p.agent?.key === 'free-pi')) { p.agent = undefined; continue; }

@@ -1,6 +1,14 @@
 import type { Dict } from '../i18n';
 /** Translations for the main module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
+  'Вкладка усыплена: разговор {a} можно продолжить': { uk: 'Вкладку приспано: розмову {a} можна продовжити', en: 'The tab is asleep: the {a} conversation can be continued' },
+  'Вкладка усыплена: процессы остановлены': { uk: 'Вкладку приспано: процеси зупинено', en: 'The tab is asleep: its processes are stopped' },
+  'Разбудить': { uk: 'Розбудити', en: 'Wake up' },
+  'Усыпить': { uk: 'Приспати', en: 'Put to sleep' },
+  'вкладка усыплена': { uk: 'вкладку приспано', en: 'the tab is asleep' },
+  'усыплена': { uk: 'приспана', en: 'asleep' },
+  'Усыпить вкладку «{name}»?': { uk: 'Приспати вкладку «{name}»?', en: 'Put tab “{name}” to sleep?' },
+  'В ней что-то выполняется: это будет прервано.': { uk: 'У ній щось виконується: це буде перервано.', en: 'Something is running in it: it will be stopped.' },
   'Терминалы': { uk: 'Термінали', en: 'Terminals' },
   'По порядку (вручную)': { uk: 'За порядком (вручну)', en: 'Manual order' },
   'Сгруппировать по типу': { uk: 'Згрупувати за типом', en: 'Group by type' },

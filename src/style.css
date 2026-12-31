@@ -327,6 +327,10 @@ aside[hidden] { display:none; }
 .tab { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:var(--r-md); cursor:pointer; user-select:none; margin-bottom:4px; border:1px solid transparent; transition:background var(--dur); }
 .tab:hover { background:var(--bg-hover); }
 .tab { position:relative; }
+.tab.asleep .ti { opacity:.5; }
+.tab .zzz { flex:none; font-size:10px; font-weight:700; color:var(--text-muted); }
+#side.min .tab .zzz { display:none; }
+.sleepcover { position:absolute; left:50%; bottom:24px; transform:translateX(-50%); z-index:5; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px; max-width:calc(100% - 32px); padding:10px 14px; border-radius:var(--r-md); background:var(--bg-elevated); border:1px solid var(--border-default); box-shadow:var(--shadow-modal); font-size:var(--text-sm); }
 .tab.dragging { opacity:.45; }
 body.tabdrag, body.tabdrag * { cursor:grabbing !important; }
 .tab.dropbefore::before, .tab.dropafter::after { content:''; position:absolute; left:0; right:0; height:2px; background:var(--accent); border-radius:1px; }
@@ -955,6 +959,9 @@ body.toolswide #main { display:none; }
 #tab-stt > div, #tab-stt > label.icb { grid-column:1 / -1; }
 #tab-stt > .grid2 { display:contents; }
 #tab-stt > div:not(.grid2):not(.card):not(.dimtxt):not(.row2) { display:grid !important; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); gap:10px; align-items:start; }
+/* full width from the first frame: by its content the box was narrow until the device list arrived, then jumped */
+#tab-stt > .card { align-self:stretch; width:100%; box-sizing:border-box; }
+#tab-stt > .card > .row2 > select { flex:1; min-width:0; }
 #tab-stt > .row2 { justify-content:flex-start; }
 #tab-stt > .row2 > select { max-width:320px; }
 #tab-stt > label textarea.field { min-height:96px; }

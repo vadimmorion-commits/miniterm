@@ -2,9 +2,8 @@ import { test, expect, Page } from '@playwright/test';
 import fs from 'node:fs';
 import { openApp } from './mock';
 
-// Плагин «Провайдеры и ключи» живёт в соседнем репозитории; тесты берут его собранный файл и пропускаются, если его нет.
-const DIST = 'C:/Work/miniterm-plugins/dist/providers.plugin.js';
-test.skip(!fs.existsSync(DIST), 'нет собранного providers.plugin.js');
+// Плагин «Провайдеры и ключи» идёт вместе с приложением: тесты берут собранный файл (scripts/plugins-build.mjs).
+const DIST = 'plugins/tools/providers.plugin.js';
 
 const CARD = (id: string, name: string, keys: object[] = []) => ({ id, name, preset: '', baseUrl: 'https://api.example.com/v1', header: 'Authorization', scheme: 'Bearer ', checkPath: '/models', modelsPath: '/models', fmt: 'openai', env: 'ACME_API_KEY', risk: 'low', train: 'no', note: '', multiOk: false, keys, models: {}, active: keys.length ? (keys[0] as any).id : '' });
 
@@ -103,4 +102,23 @@ test('Провайдеры: смена адреса провайдера сбр�
   await page.locator('#tools .pv-field', { hasText: 'Base URL' }).locator('input').fill('https://api.other.example/v1');
   await page.keyboard.press('Tab');   // поле сохраняется по событию change (уход из поля)
   await expect.poll(() => page.evaluate(() => (window as any).__mt.calls.filter((c: any) => c.cmd === 'key_unbind' && c.args.id === 'acme.k1').length)).toBeGreaterThan(0);
+});
+
+test('Провайдеры: плагин удаляется и ставится снова в настройках', async ({ page }) => {
+  const errors = await openProviders(page);
+  await page.evaluate(() => {
+    const mt = (window as any).__mt;
+    let installed = true;
+    mt.override('bundled_plugins', () => [{ id: 'providers', installed }]);
+    mt.override('bundled_plugin_set', (a: any) => { installed = a.install; if (!installed) mt.override('plugins_read', () => []); });
+  });
+  await page.keyboard.press('Control+,');
+  await page.locator('#settings .mtab[data-tab="system"]').click();
+  await expect(page.locator('#provPlug')).toHaveText('Удалить');
+  await page.locator('#provPlug').click();
+  await expect(page.locator('#provPlug')).toHaveText('Установить');
+  await expect(page.locator('.ttab[data-id="providers"]')).toHaveCount(0);
+  await page.locator('#provPlug').click();
+  expect(await page.evaluate(() => (window as any).__mt.last('bundled_plugin_set'))).toMatchObject({ id: 'providers', install: true });
+  expect(errors).toEqual([]);
 });

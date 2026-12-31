@@ -114,6 +114,8 @@ export const D: Dict = {
   'Отладочный лог (курсор, ресайз)': { uk: 'Налагоджувальний лог (курсор, зміна розміру)', en: 'Debug log (cursor, resize)' },
   '<папка данных>\\debug.log': { uk: '<папка даних>\\debug.log', en: '<data folder>\\debug.log' },
   'Проверить обновления': { uk: 'Перевірити оновлення', en: 'Check for updates' },
+  'Плагин «Провайдеры и ключи»': { uk: 'Плагін «Провайдери та ключі»', en: '“Providers and keys” plugin' },
+  'Ключи LLM-провайдеров и запуск агентов. При удалении ключи и настройки сохраняются.': { uk: 'Ключі LLM-провайдерів і запуск агентів. Після видалення ключі та налаштування зберігаються.', en: 'LLM provider keys and agent launch. Removing it keeps your keys and settings.' },
   'DEV-сборка не обновляется с GitHub': { uk: 'DEV-збірка не оновлюється з GitHub', en: 'DEV build is not updated from GitHub' },
   'Вернуть вкладки и панели по умолчанию': { uk: 'Повернути вкладки й панелі за замовчуванням', en: 'Restore default tabs and panels' },
   'Сбросить раскладку': { uk: 'Скинути розкладку', en: 'Reset layout' },

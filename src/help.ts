@@ -64,6 +64,11 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.71', date: '31.12.2026', items: [
+      'Правый клик по вкладке → «Усыпить»: процессы останавливаются и освобождают память, вкладка остаётся в списке. «Разбудить» открывает ту же папку и продолжает разговор агента. Спящие вкладки остаются спящими и после перезапуска.',
+      '«Провайдеры и ключи» (ключи LLM-провайдеров и запуск агентов) теперь есть у всех; удалить и поставить снова: ⚙ → «Система».',
+      'Настройки диктовки: блок микрофона больше не «прыгает» при открытии.',
+    ] },
     { v: '0.7.70', date: '31.12.2026', items: [
       'Git: сводка «не закоммичено / не отправлено / последний пуш / сборка на GitHub», история коммитов и поиск.',
       'Новое оформление по макету: контрастнее подписи и рамки; в шапке списка вкладок — «Новая», порядок вкладок, поиск и щит (ключи, администратор); «▾» в инструментах — список всех инструментов; в HTTP редкие действия в «⋯»; найденные слова в истории подсвечены.',
@@ -225,6 +230,11 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.71', date: '31.12.2026', items: [
+      'Правий клік по вкладці → «Приспати»: процеси зупиняються та звільняють пам’ять, вкладка лишається в списку. «Розбудити» відкриває ту саму теку й продовжує розмову агента. Приспані вкладки лишаються приспаними й після перезапуску.',
+      '«Провайдери та ключі» (ключі LLM-провайдерів і запуск агентів) тепер є в усіх; видалити й поставити знову: ⚙ → «Система».',
+      'Налаштування диктування: блок мікрофона більше не «стрибає» під час відкриття.',
+    ] },
     { v: '0.7.70', date: '31.12.2026', items: [
       'Git: зведення «не закомічено / не надіслано / останній пуш / збірка на GitHub», історія комітів і пошук.',
       'Нове оформлення за макетом: контрастніші підписи й рамки; у шапці списку вкладок — «Нова», порядок вкладок, пошук і щит (ключі, адміністратор); «▾» в інструментах — список усіх інструментів; у HTTP рідкісні дії в «⋯»; знайдені слова в історії підсвічені.',
@@ -386,6 +396,11 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.71', date: '2026-12-31', items: [
+      'Right-click a tab → “Put to sleep”: its processes stop and free the memory, the tab stays in the list. “Wake up” opens the same folder and continues the agent’s conversation. Sleeping tabs stay asleep after a restart.',
+      '“Providers and keys” (LLM provider keys and agent launch) is now included for everyone; remove and re-install in ⚙ → "System".',
+      'Dictation settings: the microphone box no longer jumps when opened.',
+    ] },
     { v: '0.7.70', date: '2026-12-31', items: [
       'Git: a summary (not committed / not pushed / last push / GitHub build), commit history and search.',
       'New look from the design: stronger text and border contrast; the tab list header has “New”, tab order, search and a shield (keys, administrator); “▾” in the tools panel lists every tool; rare HTTP actions are under “⋯”; matched words are highlighted in history.',
@@ -494,7 +509,7 @@ const EN: Pack = {
 type PlugDoc = { id: string; h: string; items: string[]; how?: string };
 const PLUG: Record<Lang, PlugDoc[]> = {
   ru: [
-    { id: 'providers', h: 'Провайдеры (ключи агентов и LLM)', how: 'Плагин внутренний: файл `providers.plugin.js` кладётся в папку плагинов (кнопка ниже), затем перезапустите MiniTerm. Ключи при этом остаются в диспетчере учётных данных Windows.', items: [
+    { id: 'providers', h: 'Провайдеры (ключи агентов и LLM)', how: 'Ставится вместе с MiniTerm. Если вы его удалили: ⚙ → «Система» → «Установить».', items: [
       'Хранит API-ключи провайдеров (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen и др.) в диспетчере учётных данных Windows; на диск и в экран ключ целиком не попадает, видны только начало и конец.',
       'Карточка провайдера: вкладки «Ключи» (проверка, замена, участие в ротации), «Модели» (список модели тарифа, роли ○ ● ★ ▽, проба ▶) и «API» (адрес и формат, если провайдер что-то изменил).',
       'Роли моделей: ★ основная, ● в ротации, ▽ запасная (берётся, только если остальные не отвечают), ○ выключена.',
@@ -514,7 +529,7 @@ const PLUG: Record<Lang, PlugDoc[]> = {
     { id: 'db', h: 'БД', items: ['SQLite и PostgreSQL: дерево баз, таблицы и SQL-вкладки, сохранённые запросы, экспорт в CSV.'] },
   ],
   uk: [
-    { id: 'providers', h: 'Провайдери (ключі агентів і LLM)', how: 'Плагін внутрішній: файл `providers.plugin.js` кладеться в теку плагінів (кнопка нижче), потім перезапустіть MiniTerm. Ключі при цьому лишаються в диспетчері облікових даних Windows.', items: [
+    { id: 'providers', h: 'Провайдери (ключі агентів і LLM)', how: 'Ставиться разом із MiniTerm. Якщо ви його видалили: ⚙ → «Система» → «Установити».', items: [
       'Зберігає API-ключі провайдерів (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen тощо) у диспетчері облікових даних Windows; на диск і на екран ключ повністю не потрапляє, видно лише початок і кінець.',
       'Картка провайдера: вкладки «Ключі» (перевірка, заміна, участь у ротації), «Моделі» (список моделей тарифу, ролі ○ ● ★ ▽, проба ▶) і «API» (адреса й формат, якщо провайдер щось змінив).',
       'Ролі моделей: ★ основна, ● у ротації, ▽ запасна (береться, лише коли решта не відповідає), ○ вимкнена.',
@@ -534,7 +549,7 @@ const PLUG: Record<Lang, PlugDoc[]> = {
     { id: 'db', h: 'БД', items: ['SQLite і PostgreSQL: дерево баз, таблиці й SQL-вкладки, збережені запити, експорт у CSV.'] },
   ],
   en: [
-    { id: 'providers', h: 'Providers (agent and LLM keys)', how: 'An internal plugin: put `providers.plugin.js` into the plugins folder (button below) and restart MiniTerm. Your keys stay in the Windows Credential Manager.', items: [
+    { id: 'providers', h: 'Providers (agent and LLM keys)', how: 'Comes with MiniTerm. If you removed it: ⚙ → "System" → "Install".', items: [
       'Keeps provider API keys (NVIDIA, Groq, OpenRouter, Z.ai, Kilo, OpenCode Zen and others) in the Windows Credential Manager; a whole key never reaches the disk or the screen, only its start and end are shown.',
       'Provider card: tabs "Keys" (check, replace, rotation), "Models" (models of the plan, roles ○ ● ★ ▽, probe ▶) and "API" (address and format if the provider changed something).',
       'Model roles: ★ main, ● in rotation, ▽ reserve (used only when the others do not answer), ○ off.',

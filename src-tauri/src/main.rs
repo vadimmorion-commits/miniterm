@@ -3,6 +3,7 @@
 mod db;
 mod local_stt;
 mod admin;
+mod bundled;
 mod git;
 mod shells;
 mod keys;
@@ -1534,6 +1535,7 @@ async fn fs_copy_files(src_root: String, dst_root: String, rels: Vec<String>, ba
 #[tauri::command]
 fn plugins_read(app: AppHandle) -> Result<Vec<(String, String)>, String> {
     let _t = track("plugins_read");
+    bundled::sync_app(&app);
     let dir = store_path(&app, "plugins")?;
     let _ = std::fs::create_dir_all(&dir);
     let mut out = vec![];
@@ -2056,7 +2058,7 @@ fn main() {
             start_watchdog(app.handle().clone());
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![git::git_overview, git::git_file_diff, git::git_history, git::git_commit_files, git::git_commit_diff, git::git_remote_check, svc::ci_commit, admin::admin_tab_prepare, shells::shells_list, pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, clip_write, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs, local_stt::local_stt_status, local_stt::local_stt_install, local_stt::local_stt_remove, local_stt::local_stt_url, svc::proc_list, svc::proc_kill, svc::exe_info, svc::ci_status])
+        .invoke_handler(tauri::generate_handler![bundled::bundled_plugins, bundled::bundled_plugin_set, git::git_overview, git::git_file_diff, git::git_history, git::git_commit_files, git::git_commit_diff, git::git_remote_check, svc::ci_commit, admin::admin_tab_prepare, shells::shells_list, pty_spawn, pty_write, pty_resize, pty_kill, read_history, list_dir, search_paths, list_dir_meta, dir_size, stt_post, known_dirs, fs_stat, clip_write, open_default, fs_delete, preview_file, fs_transfer, fs_trash, fs_rename, fs_mkdir, git_branch, read_text_file, parquet_read, http_request, store_read, store_write, fs_extract, fs_copy_tree, fs_copy_file, fs_read_text, fs_write_text, fs_find, fs_temp_dir, fs_remove_temp, fs_compare, fs_copy_files, plugins_read, plugins_dir, plugins_catalog, plugin_install, launch_exe, path_exists, downloads_dir, send_key, app_info, check_update, apply_update, ps_colors_write, debug_log, js_beat, db::db_connect, db::db_disconnect, db::db_schema, db::db_query, db::db_exec_tx, db::db_cred_set, db::db_cred_has, db::db_export_secrets, db::db_import_secrets, db::db_cred_apply, db::db_import_done, db::db_cred_del, keys::key_set, keys::key_hint, keys::key_del, keys::key_probe, keys::key_unbind, keys::key_scan_file, keys::key_import_file, keys::keys_export, keys::keys_import, db::write_downloads, db::read_file_bytes, db::db_list_dbs, local_stt::local_stt_status, local_stt::local_stt_install, local_stt::local_stt_remove, local_stt::local_stt_url, svc::proc_list, svc::proc_kill, svc::exe_info, svc::ci_status])
         .build(tauri::generate_context!())
         .expect("error while building app")
         .run(|app, event| {

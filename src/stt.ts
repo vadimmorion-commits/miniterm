@@ -456,6 +456,9 @@ function localBox(redraw: () => void): HTMLElement {
   return box;
 }
 
+// Windows takes a noticeable fraction of a second to list the devices: the last list is shown while it is asked again
+let mics: MediaDeviceInfo[] = [];
+
 // microphone check: permission, device list, live level for 5 seconds
 function micTest(): HTMLElement {
   const box = el('div', 'card'); box.style.cssText = 'flex-direction:column;align-items:stretch;gap:6px';
@@ -465,16 +468,19 @@ function micTest(): HTMLElement {
   top.append(dev, go);
   const bar = el('div'); bar.style.cssText = 'height:8px;border-radius:4px;background:var(--bg-hover);overflow:hidden';
   const fill = el('div'); fill.style.cssText = 'height:100%;width:0;background:var(--accent);transition:width .08s'; bar.append(fill);
-  const msg = el('div', 'dimtxt');
+  const msg = el('div', 'dimtxt'); msg.style.minHeight = '1.4em'; // its text comes a moment later
   box.append(top, bar, msg);
-  const fillDevs = async () => {
-    let list: MediaDeviceInfo[] = [];
-    try { list = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { /* ignore */ }
+  const showDevs = (list: MediaDeviceInfo[]) => {
     dev.replaceChildren();
     const d0 = el('option', '', t('Устройство по умолчанию')); d0.value = ''; dev.append(d0);
     for (const d of list) { if (d.deviceId === 'default' || d.deviceId === 'communications') continue; const o = el('option', '', d.label || t('Микрофон') + ' ' + d.deviceId.slice(0, 6)); o.value = d.deviceId; dev.append(o); }
     dev.value = cfg.dev; if (dev.value !== cfg.dev) dev.value = '';
   };
+  const fillDevs = async () => {
+    try { mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { /* ignore */ }
+    showDevs(mics);
+  };
+  showDevs(mics);
   dev.onchange = () => { cfg.dev = dev.value; save(); };
   void fillDevs();
   void (async () => {
