@@ -1,6 +1,12 @@
 import type { Dict } from '../i18n';
 /** Translations for the main module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
+  'Терминалы': { uk: 'Термінали', en: 'Terminals' },
+  'По порядку (вручную)': { uk: 'За порядком (вручну)', en: 'Manual order' },
+  'Сгруппировать по типу': { uk: 'Згрупувати за типом', en: 'Group by type' },
+  'Сортировать А–Я': { uk: 'Сортувати А–Я', en: 'Sort A–Z' },
+  'Сгруппировать по проектам': { uk: 'Згрупувати за проєктами', en: 'Group by project' },
+  'Ключи и провайдеры': { uk: 'Ключі та провайдери', en: 'Keys and providers' },
   'Настройки сохранены: {path}': { uk: 'Налаштування збережено: {path}', en: 'Settings saved: {path}' },
   'Это не файл настроек MiniTerm': { uk: 'Це не файл налаштувань MiniTerm', en: 'This is not a MiniTerm settings file' },
   'Импорт настроек': { uk: 'Імпорт налаштувань', en: 'Settings import' },

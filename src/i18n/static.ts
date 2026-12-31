@@ -24,6 +24,11 @@ export const D: Dict = {
   'Поиск по справке…': { uk: 'Пошук у довідці…', en: 'Search help…' },
 
   // sidebar
+  'Новая': { uk: 'Нова', en: 'New' },
+  'Группировка и сортировка вкладок': { uk: 'Групування і сортування вкладок', en: 'Group and sort tabs' },
+  'Ключи и права': { uk: 'Ключі та права', en: 'Keys and rights' },
+  'Все': { uk: 'Усі', en: 'All' },
+  'Все инструменты': { uk: 'Усі інструменти', en: 'All tools' },
   'Свернуть панель вкладок': { uk: 'Згорнути панель вкладок', en: 'Collapse tab panel' },
   'Поиск вкладок…': { uk: 'Пошук вкладок…', en: 'Search tabs…' },
   'Другая вкладка: cmd, Git Bash, WSL, от администратора': { uk: 'Інша вкладка: cmd, Git Bash, WSL, від адміністратора', en: 'Another tab: cmd, Git Bash, WSL, administrator' },

@@ -258,6 +258,52 @@ pub fn proc_kill(pid: u32, path: String) -> Result<(), String> {
     { let _ = (pid, path); Err("только Windows".into()) }
 }
 
+#[derive(serde::Serialize)]
+pub struct CiRun {
+    name: String,
+    /// `queued`, `in_progress`, `completed`, …
+    status: String,
+    /// `success`, `failure`, … once completed.
+    conclusion: String,
+    url: String,
+}
+
+/// The GitHub Actions runs of one commit (the newest run of every workflow). Read only.
+fn ci_commit_blocking(repo: &str, sha: &str, user: &str) -> Result<Vec<CiRun>, String> {
+    let repo_ok = repo.split('/').count() == 2 && repo.split('/').all(|p| plain(p, "-_."));
+    if !repo_ok || !plain(sha, "") || !(user.is_empty() || plain(user, "-_.@")) {
+        return Err("неверные параметры проверки (репозиторий, ветка или аккаунт)".into());
+    }
+    let token = github_token(user)?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut r = agent.get(&format!("https://api.github.com/repos/{repo}/actions/runs?head_sha={sha}&per_page=50"))
+        .header("User-Agent", "MiniTerm")
+        .header("Accept", "application/vnd.github+json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|e| format!("нет связи с GitHub: {e}"))?;
+    let status = r.status().as_u16();
+    if status == 404 { return Err("GitHub: нет доступа к репозиторию у этого аккаунта или нет такой ветки (404)".into()); }
+    if status != 200 { return Err(format!("GitHub ответил {status}")); }
+    let text = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut seen = std::collections::HashSet::new();
+    let s = |x: &serde_json::Value| x.as_str().unwrap_or("").to_string();
+    Ok(v["workflow_runs"].as_array().map(|a| a.as_slice()).unwrap_or(&[]).iter() // newest first
+        .filter(|x| seen.insert(x["workflow_id"].as_u64().unwrap_or(0)))
+        .map(|x| CiRun { name: s(&x["name"]), status: s(&x["status"]), conclusion: s(&x["conclusion"]), url: s(&x["html_url"]) })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn ci_commit(repo: String, sha: String, user: String) -> Result<Vec<CiRun>, String> {
+    tauri::async_runtime::spawn_blocking(move || ci_commit_blocking(&repo, &sha, &user)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn exe_info(path: String) -> Result<ExeInfo, String> {
     tauri::async_runtime::spawn_blocking(move || exe_info_blocking(&path)).await.map_err(|e| e.to_string())?
@@ -295,6 +341,16 @@ mod tests {
     }
 
     /// Against the real installation and GitHub (read only): `MT_SVC_LIVE=<exe>;<exe>` cargo test svc_live -- --ignored --nocapture
+    #[test]
+    #[ignore = "asks GitHub with the account from the credential manager: MT_CI_REPO, MT_CI_SHA, MT_CI_USER"]
+    fn ci_commit_live() {
+        let env = |k: &str| std::env::var(k).unwrap_or_default();
+        match ci_commit_blocking(&env("MT_CI_REPO"), &env("MT_CI_SHA"), &env("MT_CI_USER")) {
+            Ok(runs) => for r in runs { println!("{} {} {}", r.name, r.status, r.conclusion); },
+            Err(e) => println!("error: {e}"),
+        }
+    }
+
     #[test]
     #[ignore]
     fn svc_live() {

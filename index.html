@@ -28,12 +28,15 @@
   <div id="body">
     <aside id="side">
       <div class="shead">
+        <div id="newsplit">
+          <button id="newbtn" class="sbtn" title="Новая вкладка (Ctrl+T)"><span data-ic="plus" data-sz="14"></span><span class="lbl">Новая</span></button>
+          <button id="shellbtn" class="sbtn" title="Другая вкладка: cmd, Git Bash, WSL, от администратора" data-ic="chevron-down" data-sz="14"></button>
+        </div>
+        <button id="groupbtn" class="sbtn" title="Группировка и сортировка вкладок" data-ic="layers" data-sz="14"></button>
+        <button id="searchbtn" class="sbtn" title="Поиск вкладок" aria-expanded="false" data-ic="search" data-sz="14"></button>
+        <button id="shieldbtn" class="sbtn" title="Ключи и права" data-ic="shield" data-sz="14"></button>
         <button id="sidemin" class="sbtn" title="Свернуть панель вкладок">‹</button>
-        <button id="searchbtn" class="sbtn" title="Поиск вкладок" aria-expanded="false"><span data-ic="search" data-sz="14"></span><span data-ic="chevron-down" data-sz="10"></span></button>
         <label class="sbox" hidden><span id="tabsearchico" data-ic="search" data-sz="14"></span><input id="tabq" placeholder="Поиск вкладок…" /></label>
-        <button id="groupbtn" class="sbtn" title="Сгруппировать вкладки по проектам" data-ic="layers" data-sz="14" hidden></button>
-        <button id="newbtn" class="sbtn" title="Новая вкладка (Ctrl+T)" data-ic="plus" data-sz="14"></button>
-        <button id="shellbtn" class="sbtn" title="Другая вкладка: cmd, Git Bash, WSL, от администратора" data-ic="chevron-down" data-sz="14"></button>
       </div>
       <div id="tablist"></div>
       <div id="sidesplit" hidden title="Потяните или кликните дважды для авто-высоты"></div>
@@ -64,6 +67,7 @@
       <div class="shead">
         <div id="ttabs"></div>
         <div class="tctl">
+          <button id="tAll" title="Все инструменты"><span>Все</span><span data-ic="chevron-down" data-sz="12"></span></button>
           <button id="tReload" class="ib sm" title="Обновить плагины (подтянуть новые и изменённые без перезапуска)" data-ic="refresh" data-sz="14"></button>
           <button id="tWide" class="ib sm" title="На всю рабочую область" data-ic="maximize" data-sz="14"></button>
           <button id="tClose" class="ib sm" title="Закрыть панель (Ctrl+Shift+J)" data-ic="x" data-sz="14"></button>
@@ -155,7 +159,6 @@
             <div class="sechd">Вкладки и панели</div>
         <label><span class="lbl2">После перезапуска вернуть разговоры агентов (claude, mlai, …)</span><select id="resumeSel" class="field"><option value="ask">Спрашивать</option><option value="auto">Возвращать сами</option><option value="off">Не возвращать</option></select></label>
         <label class="icb" title="Снимите галочку, чтобы случайно не переставить вкладки"><input type="checkbox" id="tdOn"><span>Разрешить перетаскивать вкладки (замок как на панели задач)</span></label>
-        <label class="icb"><input type="checkbox" id="tgOn"><span>Кнопка «Сгруппировать по проектам» в списке вкладок</span></label>
         <button id="groupNow" class="field" title="Вкладки одной папки встанут рядом; порядок групп и внутри групп сохраняется">Сгруппировать по проектам сейчас</button>
         <div class="grid2">
           <div><span class="lbl2">Плотность панелей</span>

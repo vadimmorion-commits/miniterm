@@ -295,14 +295,16 @@ export function mountHttp(root: HTMLElement, api: PluginApi) {
       h('label', { class: 'icb' }, ins, ' ' + t('Не проверять сертификат TLS (-k)')),
       h('label', { class: 'icb' }, t('Таймаут, с') + ' ', to));
 
-    editor.replaceChildren(
-      h('div', { class: 'prow hline' }, method, url, sendBtn),
-      h('div', { class: 'prow' },
-        btn(t('Новый'), newReq),
-        btn(t('Сохранить'), () => void quickSave()),
-        btn(t('Копировать как curl'), () => api.copy(toCurl(st.cur, env()))),
-        btn(t('curl из буфера'), async () => { try { const txt = await navigator.clipboard.readText(); if (!importCurl(txt)) say(t('В буфере не curl-команда')); } catch { /* denied */ } })),
-      saveRow, tbar, ...panes);
+    // the rarely used actions live in one menu, so the request line stays a single row
+    const more = h('details', { class: 'hmore' }, h('summary', { class: 'pbtn', title: t('Ещё действия') }, '⋯'));
+    const item = (label: string, run: () => void) => btn(label, () => { more.open = false; run(); });
+    more.append(h('div', { class: 'hmenu' },
+      item(t('Новый'), newReq),
+      item(t('Сохранить'), () => void quickSave()),
+      item(t('Копировать как curl'), () => api.copy(toCurl(st.cur, env()))),
+      item(t('curl из буфера'), () => void (async () => { try { const txt = await navigator.clipboard.readText(); if (!importCurl(txt)) say(t('В буфере не curl-команда')); } catch { /* denied */ } })())));
+    more.addEventListener('focusout', e => { if (!more.contains(e.relatedTarget as Node)) more.open = false; });
+    editor.replaceChildren(h('div', { class: 'prow hline' }, method, url, sendBtn, more), saveRow, tbar, ...panes);
     show(r.bodyType !== 'none' ? 2 : r.params.length ? 0 : r.headers.length ? 1 : 0);
   }
 

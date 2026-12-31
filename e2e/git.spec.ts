@@ -40,3 +40,37 @@ test('git: папка без репозитория; git не запрашива
   await expect(page.locator('.gitpane')).toContainText('нет репозитория Git');
   expect(errors).toEqual([]);
 });
+
+test('git: сводка (не закоммичено, не отправлено, сборка), поиск и история', async ({ page }) => {
+  const errors = await openApp(page, { ui: { webgl: false } });
+  const head = 'a'.repeat(40);
+  await page.evaluate(([o, sha]) => {
+    const m = (window as any).__mt;
+    m.override('git_overview', () => ({ ...o, unpushed: 1, upstream: 'origin/main', remote_url: 'https://github.com/o/r.git', pushed_head: sha, last_push: { hash: sha, time: 1700000000 },
+      files: (o as any).files.map((f: any, i: number) => ({ ...f, add: i ? null : 3, del: i ? null : 1 })) }));
+    m.override('ci_commit', () => [{ name: 'CI', status: 'completed', conclusion: 'failure', url: 'https://github.com/o/r/actions/runs/1' }]);
+    m.override('git_history', () => [{ hash: 'b'.repeat(40), author: 'me', time: 1700000100, subject: 'local <b>work</b>', pushed: false }, { hash: sha, author: 'me', time: 1700000000, subject: 'sent', pushed: true }]);
+    m.override('git_commit_files', () => [{ path: 'src/a.ts', orig: null, add: 2, del: 0 }]);
+    m.override('git_remote_check', () => ({ server: sha, has_head: false }));
+  }, [overview, head] as const);
+  await page.keyboard.press('Control+Shift+J');
+  await page.locator('.ttab[data-id="git"]').click();
+  const sum = page.locator('.gitsum');
+  await expect(sum).toContainText('Не закоммичено: файлов 3');
+  await expect(sum).toContainText('+3 −1');
+  await expect(sum).toContainText('Не отправлено коммитов: 1');
+  await expect(sum).toContainText('Сборка упала: CI (aaaaaaaa)');
+  expect(await page.evaluate(() => (window as any).__mt.last('ci_commit'))).toMatchObject({ repo: 'o/r', user: '' });
+  expect(await page.evaluate(() => (window as any).__mt.count('git_remote_check'))).toBe(0); // the server is asked only by the button
+  await sum.getByRole('button', { name: 'Проверить на сервере' }).click();
+  await expect(sum).toContainText('ваших новых коммитов на сервере нет');
+  await page.locator('.gitfind').fill('a.ts');
+  await expect(page.locator('.gitpane .gitrow')).toHaveCount(1);
+  await page.locator('.gitfind').fill('');
+  await page.locator('.gittab', { hasText: 'История' }).click();
+  await expect(page.locator('.gitsubj')).toHaveText(['local <b>work</b>', 'sent']); // shown as text, not as markup
+  await expect(page.locator('.gitmark')).toHaveText(['↑', '✓']);
+  await page.locator('.gitcommit', { hasText: 'sent' }).click();
+  await expect(page.locator('.gitfiles .gitrow')).toContainText('a.ts');
+  expect(errors).toEqual([]);
+});

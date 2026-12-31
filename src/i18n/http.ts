@@ -2,6 +2,7 @@ import type { Dict } from '../i18n';
 /** Translations for the http module: key = the Russian source text exactly as written in the code. */
 export const D: Dict = {
   'Удалить': { uk: 'Видалити', en: 'Delete' },
+  'Ещё действия': { uk: 'Ще дії', en: 'More actions' },
   '+ добавить': { uk: '+ додати', en: '+ add' },
   'Сохранено: {path}': { uk: 'Збережено: {path}', en: 'Saved: {path}' },
   'Переименовать / в другую группу': { uk: 'Перейменувати / в іншу групу', en: 'Rename / move to another group' },

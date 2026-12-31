@@ -34,6 +34,7 @@ test('вкладки: перетаскивание можно выключить
 test('вкладки: «Сгруппировать» собирает вкладки одной папки рядом', async ({ page }) => {
   await openApp(page, { ui: { ...ui, groupBtn: true }, layout: layoutOf([['A1', 'C:\\a'], ['B1', 'C:\\b'], ['A2', 'C:\\a'], ['B2', 'C:\\b']]) });
   await page.locator('#groupbtn').click();
+  await page.locator('.ctxm .ctxi', { hasText: 'по проектам' }).click();
   expect(await names(page)).toEqual(['A1', 'A2', 'B1', 'B2']);
 });
 

@@ -9,13 +9,13 @@ type Pack = { guide: Sec[]; rel: Rel[] };
 const RU: Pack = {
   guide: [
     { h: 'Вкладки и панели', items: [
-      'Git (вкладка инструментов, `Ctrl+Shift+J`): ветка активной вкладки, изменённые и новые файлы; клик по файлу показывает различия. Только просмотр — ничего не коммитит и не переключает.',
+      'Git (вкладка инструментов, `Ctrl+Shift+J`): ветка активной вкладки, изменённые и новые файлы; клик по файлу показывает различия. Сверху сводка: что не закоммичено и не отправлено, когда был последний пуш («Проверить на сервере») и прошла ли сборка на GitHub. Вкладка «История» — последние 200 коммитов с отметкой, отправлены ли они; есть поиск. Только просмотр — ничего не коммитит и не переключает.',
       'Настройки на другой компьютер: ⚙ → «Система» → «Экспорт настроек», там «Импорт настроек…» и перезапуск. Вкладки и ключи API не переносятся; прежние настройки перед импортом сохраняются в «Загрузки».',
       'Новая вкладка — `Ctrl+T` или `+` над списком. Закрыть — `Ctrl+W` (всегда спрашивает, чтобы не оборвать агента).',
-      'Вкладка от администратора: кнопка со щитом над списком вкладок. Windows спросит подтверждение (если sudo был выключен — два раза: включить sudo и запустить оболочку), после запуска sudo сам выключается обратно. В приглашении такой вкладки написано `[ADMIN]`, `exit` возвращает обычную оболочку. Агенты (claude, codex, opencode и другие из списка) по имени в ней не запускаются — выводится предупреждение; это защита от случайности, а не запрет: по полному пути они запустятся. Агента с правами администратора лучше не запускать: он меняет систему без вопросов.',
+      'Вкладка от администратора: кнопка со щитом или стрелка рядом с «+» над списком вкладок. Windows спросит подтверждение (если sudo был выключен — два раза: включить sudo и запустить оболочку), после запуска sudo сам выключается обратно. В приглашении такой вкладки написано `[ADMIN]`, `exit` возвращает обычную оболочку. Агенты (claude, codex, opencode и другие из списка) по имени в ней не запускаются — выводится предупреждение; это защита от случайности, а не запрет: по полному пути они запустятся. Агента с правами администратора лучше не запускать: он меняет систему без вопросов.',
       'Разделить панель: `Ctrl+Shift+D` (вправо), `Ctrl+Shift+E` (вниз); между панелями — `Alt+стрелки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
       'Перетащить вкладку мышью — поменять порядок. Замок в ⚙ отключает перетаскивание, чтобы не переставить случайно.',
-      'Группировка по проектам: вкладки одной папки встают рядом (кнопка в ⚙, по желанию — кнопка над списком вкладок).',
+      'Кнопка со слоями над списком вкладок: порядок вручную, по типу чата (Claude Code, OpenCode, …, терминалы), по алфавиту или «Сгруппировать по проектам». `Ctrl+Tab` и `Ctrl+1..9` идут по тому порядку, который на экране; перетаскивать вкладки можно только в ручном.',
       'Вкладки, папки и экраны панелей запоминаются при перезапуске.',
     ] },
     { h: 'Агенты (claude, mlai, codex…)', items: [
@@ -65,8 +65,10 @@ const RU: Pack = {
   ],
   rel: [
     { v: '0.7.68', date: '29.12.2026', items: [
+      'Git: сводка «не закоммичено / не отправлено / последний пуш / сборка на GitHub», история коммитов и поиск.',
+      'Новое оформление по макету: контрастнее подписи и рамки; в шапке списка вкладок — «Новая», порядок вкладок, поиск и щит (ключи, администратор); «▾» в инструментах — список всех инструментов; в HTTP редкие действия в «⋯»; найденные слова в истории подсвечены.',
       'Другие оболочки: стрелка рядом с «+» открывает вкладку с cmd, Git Bash или WSL. Это обычный терминал: агенты в нём не запоминаются, история команд и цвета темы только в PowerShell.',
-      'Вкладка от администратора перенесена в это же меню (кнопки со щитом больше нет); поиск вкладок открывается кнопкой с лупой (`Esc` закрывает).',
+      'Вкладка от администратора есть в этом же меню; поиск вкладок открывается кнопкой с лупой (`Esc` закрывает).',
     ] },
     { v: '0.7.67', date: '29.12.2026', items: [
       'Обзор Git в инструментах: ветка, изменённые файлы и различия (только просмотр).',
@@ -168,13 +170,13 @@ const RU: Pack = {
 const UK: Pack = {
   guide: [
     { h: 'Вкладки та панелі', items: [
-      'Git (вкладка інструментів, `Ctrl+Shift+J`): гілка активної вкладки, змінені та нові файли; клік по файлу показує відмінності. Лише перегляд — нічого не комітить і не перемикає.',
+      'Git (вкладка інструментів, `Ctrl+Shift+J`): гілка активної вкладки, змінені та нові файли; клік по файлу показує відмінності. Зверху зведення: що не закомічено і не надіслано, коли був останній пуш («Перевірити на сервері») і чи пройшла збірка на GitHub. Вкладка «Історія» — останні 200 комітів з позначкою, чи надіслані вони; є пошук. Лише перегляд — нічого не комітить і не перемикає.',
       'Налаштування на інший комп’ютер: ⚙ → «Система» → «Експорт налаштувань», там «Імпорт налаштувань…» і перезапуск. Вкладки та ключі API не переносяться; попередні налаштування перед імпортом зберігаються в «Завантаження».',
       'Нова вкладка — `Ctrl+T` або `+` над списком. Закрити — `Ctrl+W` (завжди питає, щоб не обірвати агента).',
-      'Вкладка від адміністратора: кнопка зі щитом над списком вкладок. Windows попросить підтвердження (якщо sudo був вимкнений — двічі: увімкнути sudo і запустити оболонку), після запуску sudo сам вимикається назад. У запрошенні такої вкладки написано `[ADMIN]`, `exit` повертає звичайну оболонку. Агенти (claude, codex, opencode та інші зі списку) за назвою в ній не запускаються — виводиться попередження; це захист від випадковості, а не заборона: за повним шляхом вони запустяться. Агента з правами адміністратора краще не запускати: він змінює систему без запитань.',
+      'Вкладка від адміністратора: кнопка зі щитом або стрілка поруч із «+» над списком вкладок. Windows попросить підтвердження (якщо sudo був вимкнений — двічі: увімкнути sudo і запустити оболонку), після запуску sudo сам вимикається назад. У запрошенні такої вкладки написано `[ADMIN]`, `exit` повертає звичайну оболонку. Агенти (claude, codex, opencode та інші зі списку) за назвою в ній не запускаються — виводиться попередження; це захист від випадковості, а не заборона: за повним шляхом вони запустяться. Агента з правами адміністратора краще не запускати: він змінює систему без запитань.',
       'Розділити панель: `Ctrl+Shift+D` (праворуч), `Ctrl+Shift+E` (вниз); між панелями — `Alt+стрілки`. Вкладки — `Ctrl+Tab`, `Ctrl+1..9`.',
       'Перетягніть вкладку мишею, щоб змінити порядок. Замок у ⚙ вимикає перетягування, щоб не переставити випадково.',
-      'Групування за проєктами: вкладки однієї теки стають поруч (кнопка в ⚙, за бажанням — кнопка над списком вкладок).',
+      'Кнопка з шарами над списком вкладок: порядок вручну, за типом чату (Claude Code, OpenCode, …, термінали), за абеткою або «Згрупувати за проєктами». `Ctrl+Tab` і `Ctrl+1..9` ідуть у тому порядку, що на екрані; перетягувати вкладки можна лише в ручному.',
       'Вкладки, теки та екрани панелей запам’ятовуються після перезапуску.',
     ] },
     { h: 'Агенти (claude, mlai, codex…)', items: [
@@ -224,8 +226,10 @@ const UK: Pack = {
   ],
   rel: [
     { v: '0.7.68', date: '29.12.2026', items: [
+      'Git: зведення «не закомічено / не надіслано / останній пуш / збірка на GitHub», історія комітів і пошук.',
+      'Нове оформлення за макетом: контрастніші підписи й рамки; у шапці списку вкладок — «Нова», порядок вкладок, пошук і щит (ключі, адміністратор); «▾» в інструментах — список усіх інструментів; у HTTP рідкісні дії в «⋯»; знайдені слова в історії підсвічені.',
       'Інші оболонки: стрілка поруч із «+» відкриває вкладку з cmd, Git Bash або WSL. Це звичайний термінал: агенти в ньому не запам’ятовуються, історія команд і кольори теми лише в PowerShell.',
-      'Вкладку від адміністратора перенесено в це ж меню (кнопки зі щитом більше немає); пошук вкладок відкривається кнопкою з лупою (`Esc` закриває).',
+      'Вкладка від адміністратора є в цьому ж меню; пошук вкладок відкривається кнопкою з лупою (`Esc` закриває).',
     ] },
     { v: '0.7.67', date: '29.12.2026', items: [
       'Огляд Git в інструментах: гілка, змінені файли та відмінності (лише перегляд).',
@@ -327,13 +331,13 @@ const UK: Pack = {
 const EN: Pack = {
   guide: [
     { h: 'Tabs and panes', items: [
-      'Git (a tools tab, `Ctrl+Shift+J`): the branch of the active tab, changed and new files; a click shows the diff. View only: it commits and switches nothing.',
+      'Git (a tools tab, `Ctrl+Shift+J`): the branch of the active tab, changed and new files; a click shows the diff. On top is a summary: what is not committed and not pushed, when the last push was (“Check on the server”) and whether the GitHub build passed. The “History” tab has the last 200 commits, each marked as pushed or not; both tabs have a search. View only: it commits and switches nothing.',
       'Settings to another computer: ⚙ → “System” → “Export settings”, then “Import settings…” there and restart. Tabs and API keys are not carried over; the previous settings are saved to Downloads before the import.',
       'New tab: `Ctrl+T` or `+` above the list. Close: `Ctrl+W` (always asks, so a running agent is not cut off).',
-      'Administrator tab: the shield button above the tab list. Windows asks for confirmation (twice if sudo was off: to turn sudo on and to start the shell); sudo is switched back off once the shell has started. The prompt of such a tab says `[ADMIN]`, `exit` returns to the ordinary shell. Agents (claude, codex, opencode and the others on the list) do not start there by name, a warning is shown instead; it guards against accidents and is not a lock: a full path still works. Better not run an agent with administrator rights: it changes the system without asking.',
+      'Administrator tab: the shield button or the arrow next to “+” above the tab list. Windows asks for confirmation (twice if sudo was off: to turn sudo on and to start the shell); sudo is switched back off once the shell has started. The prompt of such a tab says `[ADMIN]`, `exit` returns to the ordinary shell. Agents (claude, codex, opencode and the others on the list) do not start there by name, a warning is shown instead; it guards against accidents and is not a lock: a full path still works. Better not run an agent with administrator rights: it changes the system without asking.',
       'Split a pane: `Ctrl+Shift+D` (right), `Ctrl+Shift+E` (down); move between panes with `Alt+arrows`. Tabs: `Ctrl+Tab`, `Ctrl+1..9`.',
       'Drag a tab with the mouse to reorder. The lock in ⚙ turns dragging off so nothing is moved by accident.',
-      'Group by project: tabs of the same folder end up together (button in ⚙, optionally a button above the tab list).',
+      'The layers button above the tab list: manual order, by chat type (Claude Code, OpenCode, …, terminals), A–Z, or “Group by project”. `Ctrl+Tab` and `Ctrl+1..9` follow the order on screen; tabs can be dragged only in manual order.',
       'Tabs, folders and pane screens are remembered across restarts.',
     ] },
     { h: 'Agents (claude, mlai, codex…)', items: [
@@ -383,8 +387,10 @@ const EN: Pack = {
   ],
   rel: [
     { v: '0.7.68', date: '2026-12-29', items: [
+      'Git: a summary (not committed / not pushed / last push / GitHub build), commit history and search.',
+      'New look from the design: stronger text and border contrast; the tab list header has “New”, tab order, search and a shield (keys, administrator); “▾” in the tools panel lists every tool; rare HTTP actions are under “⋯”; matched words are highlighted in history.',
       'Other shells: the arrow next to “+” opens a tab with cmd, Git Bash or WSL. It is a plain terminal: agents are not remembered there; command history and theme colours are PowerShell only.',
-      'The administrator tab moved into the same menu (the shield button is gone); tab search opens with the magnifier button (`Esc` closes it).',
+      'The administrator tab is in the same menu; tab search opens with the magnifier button (`Esc` closes it).',
     ] },
     { v: '0.7.67', date: '2026-12-29', items: [
       'Git overview in the tools panel: branch, changed files and diffs (view only).',

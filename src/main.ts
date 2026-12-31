@@ -90,7 +90,7 @@ import { initStt, mountSttSettings } from './stt';
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
 const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
-  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, glSleep: false, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, groupBtn: false };
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, glSleep: false, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, tabSort: 'manual' as 'manual' | 'type' | 'alpha' };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
 // the debug log writes on every cursor move: it is switched off by itself after a day so it does not stay on for months
@@ -1104,10 +1104,16 @@ function renderTabs() {
   const scrolled = $tabs.scrollTop;
   $tabs.replaceChildren();
   const q = $tabq.value.trim().toLowerCase();
-  tabs.forEach((tb, i) => {
+  let group = '';
+  shownOrder().forEach(i => {
+    const tb = tabs[i];
     const cwd = panes.get(tb.active)?.cwd ?? '';
-    const name = tb.name || basename(cwd) || 'shell';
+    const name = tabName(tb);
     if (q && !(name + ' ' + cwd).toLowerCase().includes(q)) return;
+    if (ui.tabSort === 'type' && tabType(tb) !== group) {
+      group = tabType(tb);
+      const g = document.createElement('div'); g.className = 'tgrp'; g.textContent = group; $tabs.appendChild(g);
+    }
     if (cwd && !branchCache.has(cwd)) { branchCache.set(cwd, ''); refreshBranch(cwd); }
     const branch = branchCache.get(cwd);
     const el = document.createElement('div');
@@ -1118,7 +1124,7 @@ function renderTabs() {
     const ag = tabAgent(panes.get(tb.active));
     el.title = (ag ? ag + ' · ' : '') + name;
     const t1 = document.createElement('div'); t1.className = 't1';
-    if (ag) { const b = document.createElement('span'); b.className = 'abadge'; b.dataset.a = ag; b.textContent = AGENT_GLYPH[ag] ?? ag[0].toUpperCase(); b.title = ag; t1.append(b); } else t1.innerHTML = ic('terminal', 14);
+    if (ag) { const b = document.createElement('span'); b.className = 'abadge'; b.dataset.a = ag; b.textContent = AGENT_GLYPH[ag] ?? ag[0].toUpperCase(); b.title = ag; t1.append(b); } else { const b = document.createElement('span'); b.className = 'tbadge'; b.innerHTML = ic('terminal', 12); t1.append(b); }
     const ws = tabWait(tb);
     if (ws) { const d = document.createElement('span'); d.className = 'wdot ' + ws.st; d.title = ws.st === 'ask' ? t('Ждёт ответа') + (ws.q ? ': ' + ws.q : '') : ws.st === 'quiet' ? t('Молчит, возможно ждёт') : t('Идёт вывод'); t1.append(d); }
     if (i === renameIdx) {
@@ -1165,7 +1171,7 @@ function moveTab(from: number, to: number) { // `to` = index in the array as it 
   renderTabs(); save();
 }
 function startTabDrag(ev: MouseEvent, row: HTMLElement, from: number) {
-  if (!ui.tabsDrag || $tabq.value.trim()) return; // locked, or a filtered list (indexes would not match)
+  if (!ui.tabsDrag || ui.tabSort !== 'manual' || $tabq.value.trim()) return; // locked, sorted or filtered list (indexes would not match)
   const x0 = ev.clientX, y0 = ev.clientY;
   const rows = () => Array.from($tabs.children) as HTMLElement[];
   let dragging = false, to = from;
@@ -1209,17 +1215,37 @@ function groupTabs() {
   activeTab = tabs.indexOf(cur);
   renderTabs(); save();
 }
+// ---------- how the list is shown: by hand, by the type of the chat, or by name ----------
+function tabName(tb: Tab) { return tb.name || basename(panes.get(tb.active)?.cwd ?? '') || 'shell'; }
+const TYPE_NAMES: Record<string, string> = { claude: 'Claude Code', opencode: 'OpenCode', mlai: 'MLAI', codex: 'Codex', gemini: 'Gemini', codebuddy: 'CodeBuddy', qodercli: 'Qoder', 'free-pi': 'Pi' };
+function tabType(tb: Tab) { const a = tabAgent(panes.get(tb.active)); return a ? TYPE_NAMES[a] ?? a : t('Терминалы'); }
+/** Indexes into `tabs` in the order the list shows them; Ctrl+Tab and Ctrl+1..9 follow the same order. */
+function shownOrder(): number[] {
+  const order = tabs.map((_, i) => i);
+  if (ui.tabSort === 'alpha') order.sort((a, b) => tabName(tabs[a]).localeCompare(tabName(tabs[b])));
+  if (ui.tabSort === 'type') {
+    const rank = (i: number) => { const n = tabType(tabs[i]); return n === t('Терминалы') ? '￿' : n; };
+    order.sort((a, b) => (rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0));
+  }
+  return order;
+}
+function setTabSort(v: typeof ui.tabSort) { ui.tabSort = v; saveUi(); syncTabOpts(); renderTabs(); }
 function syncTabOpts() {
-  $groupBtn.hidden = !ui.groupBtn;
-  $tdOn.checked = ui.tabsDrag; $tgOn.checked = ui.groupBtn;
+  $groupBtn.classList.toggle('on', ui.tabSort !== 'manual');
+  $tdOn.checked = ui.tabsDrag;
 }
 const $groupBtn = document.getElementById('groupbtn') as HTMLButtonElement;
 const $tdOn = document.getElementById('tdOn') as HTMLInputElement;
-const $tgOn = document.getElementById('tgOn') as HTMLInputElement;
-$groupBtn.onclick = groupTabs;
-document.getElementById('groupNow')!.onclick = groupTabs;
+$groupBtn.onclick = () => {
+  const r = $groupBtn.getBoundingClientRect();
+  const mode = (v: typeof ui.tabSort, label: string) => ({ label, hint: ui.tabSort === v ? '✓' : '', run: () => setTabSort(v) });
+  showCtxMenu(r.left, r.bottom + 4, [
+    mode('manual', t('По порядку (вручную)')), mode('type', t('Сгруппировать по типу')), mode('alpha', t('Сортировать А–Я')),
+    { label: t('Сгруппировать по проектам'), run: () => { setTabSort('manual'); groupTabs(); } },
+  ]);
+};
+document.getElementById('groupNow')!.onclick = () => { setTabSort('manual'); groupTabs(); };
 $tdOn.onchange = () => { ui.tabsDrag = $tdOn.checked; saveUi(); };
-$tgOn.onchange = () => { ui.groupBtn = $tgOn.checked; saveUi(); syncTabOpts(); };
 syncTabOpts();
 function updateTabTitles() { renderTabs(); }
 $tabq.addEventListener('input', renderTabs);
@@ -1563,6 +1589,19 @@ function renderFavForm() {
   $favform.append(cmd, row);
   title.focus();
 }
+/** Puts the text into `el` with every occurrence of the searched words wrapped in <mark>. */
+function markWords(el: HTMLElement, text: string, words: string[]) {
+  const low = text.toLowerCase();
+  const hit: boolean[] = [];
+  for (const w of words) for (let at = low.indexOf(w); at >= 0; at = low.indexOf(w, at + w.length)) hit.fill(true, at, at + w.length);
+  for (let i = 0; i < text.length;) {
+    let j = i + 1;
+    while (j < text.length && !!hit[j] === !!hit[i]) j++;
+    const part = text.slice(i, j);
+    if (hit[i]) { const m = document.createElement('mark'); m.textContent = part; el.append(m); } else el.append(part);
+    i = j;
+  }
+}
 function histRender() {
   const words = $histq.value.toLowerCase().split(/\s+/).filter(Boolean);
   document.querySelectorAll<HTMLElement>('.htab').forEach(b => b.classList.toggle('on', b.dataset.v === histTab));
@@ -1577,7 +1616,7 @@ function histRender() {
       const fav = histShown[i].fav;
       const d = document.createElement('div');
       d.className = 'hi' + (i === histSel ? ' sel' : '');
-      const c = document.createElement('span'); c.className = 'hc'; c.textContent = h.cmd;
+      const c = document.createElement('span'); c.className = 'hc'; markWords(c, h.cmd, words);
       if (fav?.title) { const tg = document.createElement('span'); tg.className = 'htag'; tg.textContent = fav.title; d.append(tg); }
       d.append(c);
       if (h.t || h.d) {
@@ -1713,8 +1752,8 @@ window.addEventListener('keydown', e => {
   }
   if (c && !s && !a && e.code === 'KeyT') { stop(); void newTab(); }
   else if (c && !s && !a && e.code === 'KeyW') { stop(); if (tab) void askClosePane(tab.active); }
-  else if (c && !a && e.code === 'Tab') { stop(); switchTab((activeTab + (s ? -1 : 1) + tabs.length) % tabs.length); }
-  else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(Number(e.code.slice(5)) - 1); }
+  else if (c && !a && e.code === 'Tab') { stop(); const o = shownOrder(); switchTab(o[(o.indexOf(activeTab) + (s ? -1 : 1) + o.length) % o.length]); }
+  else if (c && !s && !a && /^Digit[1-9]$/.test(e.code)) { stop(); switchTab(shownOrder()[Number(e.code.slice(5)) - 1] ?? -1); }
   else if (c && s && !a && e.code === 'End') { stop(); if (tab) { panes.get(tab.active)?.toEnd?.(); } }
   else if (c && s && !a && e.code === 'KeyF') { stop(); if (tab) openPaneSearch(tab.active); }
   else if (c && s && e.code === 'KeyD') { stop(); void splitActive('row'); }
@@ -1753,6 +1792,13 @@ document.getElementById('btnPhrases')!.onclick = () => togglePhrases();
 
 document.getElementById('newbtn')!.onclick = () => void newTab();
 document.getElementById('shellbtn')!.onclick = e => void shellMenu(e.currentTarget as HTMLElement);
+document.getElementById('shieldbtn')!.onclick = e => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  showCtxMenu(r.left, r.bottom + 4, [
+    ...(plugins.some(p => p.id === 'providers') ? [{ label: t('Ключи и провайдеры'), run: () => { toggleTools(true); selectTool('providers'); } }] : []),
+    { label: t('PowerShell от администратора'), run: () => void newAdminTab() },
+  ]);
+};
 
 // ---------- layout: sidebar, explorer, settings, window controls ----------
 const MAIN_MIN = 440; // the terminal never gets narrower than this (~45 columns): ConPTY clips prompts when squeezed further
@@ -1793,10 +1839,17 @@ function fitFilesWidth() {
   $files.style.width = Math.max(300, Math.min(ui.xpW, max)) + 'px';
 }
 window.addEventListener('resize', fitFilesWidth);
+/** In a narrow window an open side panel folds the tab list to icons, or the three would not fit; the choice is not saved. */
+const sideFolded = () => ui.sideMin || (window.innerWidth < 960 && (ui.files || (ui.tools && !ui.wide)));
+function syncSideMin() {
+  const min = sideFolded();
+  $side.classList.toggle('min', min);
+  $sideMin.textContent = min ? '›' : '‹';
+  $sideMin.title = min ? t('Развернуть панель вкладок') : t('Свернуть панель вкладок');
+}
+window.addEventListener('resize', syncSideMin);
 function applyLayout() {
-  $side.classList.toggle('min', ui.sideMin);
-  $sideMin.textContent = ui.sideMin ? '›' : '‹';
-  $sideMin.title = ui.sideMin ? t('Развернуть панель вкладок') : t('Свернуть панель вкладок');
+  syncSideMin();
   applyMainMin();
   $side.hidden = !ui.side;
   $files.hidden = !ui.files;
@@ -1829,6 +1882,7 @@ const $searchBtn = document.getElementById('searchbtn')!;
 const $searchBox = $tabq.parentElement as HTMLElement;
 function setTabSearch(open: boolean) {
   if (open && ui.sideMin) { ui.sideMin = false; applyLayout(); }
+  if (open) $side.classList.remove('min'); // folded only because the window is narrow: unfold for the search
   $searchBox.hidden = !open;
   $searchBtn.setAttribute('aria-expanded', String(open));
   if (open) $tabq.focus();
@@ -1837,7 +1891,7 @@ function setTabSearch(open: boolean) {
     panes.get(tabs[activeTab]?.active ?? -1)?.term.focus();
   }
 }
-$searchBtn.onclick = () => setTabSearch($searchBox.hidden || ui.sideMin);
+$searchBtn.onclick = () => setTabSearch($searchBox.hidden || $side.classList.contains('min'));
 $tabq.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); setTabSearch(false); } });
 function toggleSide() { ui.side = !ui.side; applyLayout(); }
 function toggleFiles() {
@@ -2404,6 +2458,10 @@ async function reloadPlugins(): Promise<{ added: number; updated: number; remove
 const wantTool = ui.tool;
 // external plugins are read and imported AFTER the first tab is on screen (startPlugins is called from the start-up code below)
 const startPlugins = () => void reloadPlugins().then(() => { mark('plugins'); if (plugins.some(p => p.id === wantTool) && ui.tools) selectTool(wantTool); });
+document.getElementById('tAll')!.onclick = e => {
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  showCtxMenu(r.right - 220, r.bottom + 4, plugins.map(p => ({ label: p.title, hint: p.id === ui.tool ? '✓' : '', run: () => selectTool(p.id) })));
+};
 document.getElementById('tReload')!.onclick = () => { void reloadPlugins().catch(() => { /* a broken file is skipped by the loader */ }); };
 function toggleTools(force?: boolean) {
   ui.tools = force ?? !ui.tools;

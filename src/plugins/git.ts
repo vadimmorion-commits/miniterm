@@ -1,27 +1,48 @@
-// Git overview: branch, changed files, the diff of one file. Read-only (see src-tauri/src/git.rs).
-// It asks git only when it is looked at (shown, the folder changes, the refresh button): no polling.
+// Git overview: what is not committed, not pushed and not built; changed files, history and diffs.
+// Read-only (see src-tauri/src/git.rs). It asks git only when it is looked at (shown, the folder changes, the refresh button):
+// no polling. GitHub is asked about the pushed commit; the server itself is asked only by the button.
 import type { PluginApi } from './types';
 import { h } from './dom';
+import { ic } from '../icons';
 
-interface GitFile { x: string; y: string; path: string; orig: string | null }
-interface Overview { root: string | null; branch: string; ahead: number; behind: number; files: GitFile[]; truncated: boolean }
+interface GitFile { x: string; y: string; path: string; orig: string | null; add?: number | null; del?: number | null }
+interface Overview {
+  root: string | null; branch: string; ahead: number; behind: number; files: GitFile[]; truncated: boolean;
+  upstream?: string | null; remote_url?: string | null; unpushed?: number | null; pushed_head?: string | null; last_push?: { hash: string; time: number } | null;
+}
 interface Diff { text: string; truncated: boolean }
+interface Commit { hash: string; author: string; time: number; subject: string; pushed: boolean | null }
+interface Stat { path: string; orig: string | null; add: number | null; del: number | null }
+interface CiRun { name: string; status: string; conclusion: string; url: string }
 type Group = 'conflict' | 'staged' | 'changed' | 'new';
+type Level = 'ok' | 'warn' | 'bad' | 'none';
 
 const isConflict = (f: GitFile) => f.x === 'U' || f.y === 'U' || (f.x === f.y && (f.x === 'A' || f.x === 'D'));
 const DIFF_LINES = 3000;
+const STORE = 'git.json';
+/** `owner/repo` of a GitHub address, null for any other server. */
+export const githubRepo = (url: string) => /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? null;
+const when = (sec: number) => { const d = new Date(sec * 1000), p = (n: number) => String(n).padStart(2, '0'); return `${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 
 export function mountGit(root: HTMLElement, api: PluginApi) {
   const t = api.t;
   const head = h('div', { class: 'githead' });
+  const sum = h('div', { class: 'gitsum', hidden: true });
+  const bar = h('div', { class: 'gitbar', hidden: true });
   const list = h('div', { class: 'gitlist' });
   const view = h('pre', { class: 'gitdiff mono', hidden: true });
   root.classList.add('gitpane');
-  root.append(head, list, view);
+  root.append(head, sum, bar, list, view);
 
   let seq = 0;          // a newer request makes older answers stale
   let shownKey = '';    // the file whose diff is open
   let repo = '';
+  let over: Overview | null = null;
+  let commits: Commit[] | null = null;
+  let tab: 'changes' | 'history' = 'changes';
+  const openCommits = new Map<string, Stat[] | string>(); // hash -> its files, or why they could not be read
+  const ciCache = new Map<string, { at: number; runs: CiRun[] }>();
+  let accounts: Record<string, string> = {}; // GitHub owner -> the account to ask with
 
   const groups: { id: Group; title: string; has: (f: GitFile) => boolean }[] = [
     { id: 'conflict', title: 'Конфликты', has: isConflict },
@@ -30,15 +51,20 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     { id: 'new', title: 'Новые файлы', has: f => f.x === '?' },
   ];
 
+  const search = h('input', { class: 'pin gitfind', spellcheck: false, placeholder: t('поиск…') });
+  search.addEventListener('input', () => { closeDiff(); renderList(); });
+  const tabChanges = h('button', { class: 'gittab', onclick: () => pickTab('changes') });
+  const tabHistory = h('button', { class: 'gittab', onclick: () => pickTab('history') });
+  bar.append(tabChanges, tabHistory, search);
+
   function closeDiff() { shownKey = ''; view.hidden = true; view.replaceChildren(); list.querySelectorAll('.gitrow.on').forEach(r => r.classList.remove('on')); }
 
-  async function showDiff(f: GitFile, g: Group, row: HTMLElement) {
-    const key = g + ':' + f.path;
+  async function openDiff(key: string, row: HTMLElement, load: () => Promise<Diff>) {
     if (shownKey === key) { closeDiff(); return; }
     closeDiff(); shownKey = key; row.classList.add('on');
     view.hidden = false; view.textContent = t('Загрузка…');
     try {
-      const d = await api.invoke<Diff>('git_file_diff', { root: repo, path: f.path, orig: f.orig, staged: g === 'staged', untracked: g === 'new' });
+      const d = await load();
       if (shownKey !== key) return;
       const lines = d.text.split('\n');
       const out = lines.slice(0, DIFF_LINES).map(l => h('div', {
@@ -50,40 +76,212 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     } catch (e) { if (shownKey === key) view.textContent = api.tErr(e); }
   }
 
+  const iconBtn = (name: string, label: string, run: () => void) => h('button', { class: 'ib sm', title: label, innerHTML: ic(name, 12), onclick: run });
+  const counts = (add?: number | null, del?: number | null) => add == null && del == null ? null
+    : h('span', { class: 'gitnum' }, h('span', { class: 'na' }, '+' + (add ?? 0)), ' ', h('span', { class: 'nd' }, '−' + (del ?? 0)));
+
+  function fileLine(code: string, path: string, orig: string | null, nums: HTMLElement | null, run: (row: HTMLElement) => void) {
+    const cut = path.lastIndexOf('/'), name = path.slice(cut + 1), dir = path.slice(0, Math.max(cut, 0));
+    const row = h('button', { class: 'gitrow', title: orig ? `${orig} → ${path}` : path },
+      h('span', { class: 'gitcode', 'data-c': code }, code), h('span', { class: 'gitname' }, name), h('span', { class: 'gitdir' }, dir), nums);
+    row.onclick = () => run(row);
+    return h('div', { class: 'gitline' }, row, h('span', { class: 'gitact' },
+      iconBtn('copy', t('Скопировать путь'), () => api.copy(path)),
+      iconBtn('folder-open', t('Открыть папку'), () => { void api.invoke('open_default', { path: dir ? `${repo}/${dir}` : repo }).catch(() => { /* the folder is gone */ }); })));
+  }
+
+  const note = (text: string) => h('div', { class: 'dimtxt' }, text);
+  const matches = (text: string) => text.toLowerCase().includes(search.value.trim().toLowerCase());
+
+  function renderChanges(o: Overview): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    for (const g of groups) {
+      const fs = o.files.filter(f => g.has(f) && matches(f.path));
+      if (!fs.length) continue;
+      out.push(h('div', { class: 'gitgrp' }, `${t(g.title)} (${fs.length})`));
+      for (const f of fs) {
+        const code = g.id === 'staged' ? f.x : g.id === 'new' ? 'N' : g.id === 'conflict' ? '!' : f.y;
+        out.push(fileLine(code, f.path, f.orig, counts(f.add, f.del), row => void openDiff(g.id + ':' + f.path, row,
+          () => api.invoke<Diff>('git_file_diff', { root: repo, path: f.path, orig: f.orig, staged: g.id === 'staged', untracked: g.id === 'new' }))));
+      }
+    }
+    if (o.truncated) out.push(note(t('Показаны не все файлы')));
+    return out.length ? out : [note(search.value.trim() ? t('Ничего не найдено') : t('Изменений нет'))];
+  }
+
+  function renderHistory(): HTMLElement[] {
+    if (!commits) return [note(t('Загрузка…'))];
+    const out: HTMLElement[] = [];
+    for (const c of commits.filter(x => matches(`${x.subject} ${x.author} ${x.hash}`))) {
+      const open = openCommits.get(c.hash);
+      const state = c.pushed === null ? '' : c.pushed ? t('отправлен на сервер') : t('только у вас, не отправлен');
+      const row = h('button', { class: 'gitcommit', title: `${c.hash.slice(0, 8)}${state ? ' · ' + state : ''}`, 'aria-expanded': String(open !== undefined) },
+        h('span', { class: 'gitmark ' + (c.pushed === false ? 'warn' : c.pushed ? 'ok' : 'none') }, c.pushed === false ? '↑' : c.pushed ? '✓' : '·'),
+        h('span', { class: 'gitsubj' }, c.subject), h('span', { class: 'gitmeta' }, `${c.author} · ${when(c.time)}`));
+      row.onclick = () => void toggleCommit(c.hash);
+      out.push(row);
+      if (open === undefined) continue;
+      if (typeof open === 'string') { out.push(note(open)); continue; }
+      out.push(h('div', { class: 'gitfiles' },
+        h('div', { class: 'gitgrp' }, `${c.hash.slice(0, 8)} · ${t('файлов: {n}', { n: open.length })}`, iconBtn('copy', t('Скопировать номер коммита'), () => api.copy(c.hash))),
+        ...open.map(f => fileLine('·', f.path, f.orig, counts(f.add, f.del), r => void openDiff(c.hash + ':' + f.path, r,
+          () => api.invoke<Diff>('git_commit_diff', { root: repo, hash: c.hash, path: f.path, orig: f.orig }))))));
+    }
+    return out.length ? out : [note(search.value.trim() ? t('Ничего не найдено') : t('Коммитов пока нет'))];
+  }
+
+  async function toggleCommit(hash: string) {
+    closeDiff();
+    if (openCommits.delete(hash)) { renderList(); return; }
+    const my = seq;
+    let files: Stat[] | string;
+    try { files = await api.invoke<Stat[]>('git_commit_files', { root: repo, hash }); }
+    catch (e) { files = api.tErr(e); }
+    if (my !== seq) return;
+    openCommits.set(hash, files); renderList();
+  }
+
+  function renderList() {
+    if (!over?.root) return;
+    tabChanges.textContent = `${t('Изменения')} (${over.files.length})`;
+    tabHistory.textContent = t('История');
+    tabChanges.classList.toggle('on', tab === 'changes');
+    tabHistory.classList.toggle('on', tab === 'history');
+    const scroll = list.scrollTop;
+    list.replaceChildren(...(tab === 'changes' ? renderChanges(over) : renderHistory()));
+    list.scrollTop = scroll;
+  }
+
+  async function loadHistory() {
+    const my = seq;
+    let got: Commit[];
+    try { got = await api.invoke<Commit[]>('git_history', { root: repo }) ?? []; }
+    catch (e) { if (my === seq && tab === 'history') list.replaceChildren(note(api.tErr(e))); return; }
+    if (my !== seq) return;
+    commits = got; renderList();
+  }
+
+  function pickTab(next: 'changes' | 'history') {
+    closeDiff(); tab = next; list.scrollTop = 0; renderList();
+    if (tab === 'history' && !commits) void loadHistory();
+  }
+
+  // ---------- the summary: where the work is stuck ----------
+  const sumLine = (level: Level, ...kids: (Node | string)[]) => h('div', { class: 'gitstat ' + level }, h('span', { class: 'gitdot' }), ...kids);
+
+  function renderSummary(o: Overview) {
+    const lines: HTMLElement[] = [];
+    const add = o.files.reduce((n, f) => n + (f.add ?? 0), 0), del = o.files.reduce((n, f) => n + (f.del ?? 0), 0);
+    lines.push(o.files.length
+      ? sumLine('warn', t('Не закоммичено: файлов {n}', { n: o.files.length }), add || del ? counts(add, del)! : '')
+      : sumLine('ok', t('Всё закоммичено')));
+    const behind = o.behind ? ' · ' + t('на сервере новых: {n}', { n: o.behind }) : '';
+    lines.push(o.unpushed == null ? sumLine('none', t('Нет удалённого репозитория'))
+      : o.unpushed ? sumLine('warn', t('Не отправлено коммитов: {n}', { n: o.unpushed }) + behind)
+      : sumLine(o.behind ? 'warn' : 'ok', t('Все коммиты отправлены') + behind));
+    if (o.upstream) {
+      const result = h('span', { class: 'gitres' });
+      const check = h('button', { class: 'pbtn', title: t('Спросить у сервера, что на нём сейчас (ничего не меняет)'), onclick: () => void checkServer(o, check, result) }, t('Проверить на сервере'));
+      lines.push(sumLine('none', o.last_push ? t('Последний пуш: {when}, {hash}', { when: when(o.last_push.time), hash: o.last_push.hash.slice(0, 8) }) : t('С этого компьютера эту ветку не пушили'), check, result));
+    }
+    const gh = o.remote_url && o.pushed_head ? githubRepo(o.remote_url) : null;
+    if (gh) {
+      const ci = h('div', { class: 'gitci' });
+      lines.push(ci);
+      void loadCi(gh, o.pushed_head!, ci, false);
+    }
+    sum.replaceChildren(...lines);
+    sum.hidden = false;
+  }
+
+  async function checkServer(o: Overview, button: HTMLButtonElement, result: HTMLElement) {
+    button.disabled = true; result.className = 'gitres'; result.textContent = t('Спрашиваю сервер…');
+    try {
+      const r = await api.invoke<{ server: string | null; has_head: boolean }>('git_remote_check', { root: repo });
+      const short = r.server?.slice(0, 8) ?? '';
+      const [level, text]: [Level, string] = r.has_head ? ['ok', t('на сервере всё есть')]
+        : !r.server ? ['bad', t('такой ветки на сервере нет')]
+        : r.server === o.pushed_head ? ['bad', t('ваших новых коммитов на сервере нет ({hash})', { hash: short })]
+        : ['warn', t('на сервере другие коммиты ({hash}): сделайте git fetch', { hash: short })];
+      result.className = 'gitres ' + level; result.textContent = text;
+    } catch (e) { result.className = 'gitres bad'; result.textContent = api.tErr(e); }
+    button.disabled = false;
+  }
+
+  async function loadCi(gh: string, sha: string, box: HTMLElement, force: boolean) {
+    const owner = gh.split('/')[0], key = gh + '@' + sha, short = sha.slice(0, 8);
+    const draw = (runs: CiRun[]) => {
+      const bad = runs.find(r => ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion));
+      const busy = runs.find(r => r.status !== 'completed');
+      const stopped = runs.find(r => r.conclusion === 'cancelled' || r.conclusion === 'action_required');
+      const run = bad ?? busy ?? stopped ?? runs[0];
+      const [level, text]: [Level, string] = !run ? ['none', t('Для коммита {hash} сборок нет', { hash: short })]
+        : bad ? ['bad', t('Сборка упала: {name} ({hash})', { name: run.name, hash: short })]
+        : busy ? ['warn', t('Сборка идёт: {name} ({hash})', { name: run.name, hash: short })]
+        : stopped ? ['warn', t('Сборка не доведена до конца: {name} ({hash})', { name: run.name, hash: short })]
+        : ['ok', t('Сборка прошла ({hash})', { hash: short })];
+      const open = run && /^https:\/\/github\.com\//.test(run.url)
+        ? h('button', { class: 'pbtn', onclick: () => void api.invoke('open_default', { path: run.url }) }, h('span', {}, t('открыть')), h('span', { innerHTML: ic('arrow-right', 11) })) : '';
+      box.replaceChildren(sumLine(level, text, open, iconBtn('refresh', t('Проверить сборку ещё раз'), () => void loadCi(gh, sha, box, true))));
+    };
+    const hit = ciCache.get(key);
+    if (hit && !force && (Date.now() - hit.at < 30_000 || (hit.runs.length && hit.runs.every(r => r.status === 'completed')))) { draw(hit.runs); return; }
+    box.replaceChildren(sumLine('none', t('Проверяю сборку…')));
+    try {
+      const ask = (user: string) => api.invoke<CiRun[]>('ci_commit', { repo: gh, sha, user });
+      // no account chosen: the only sign-in there is, else the one named like the owner of the repository
+      const runs = await (accounts[owner] ? ask(accounts[owner]) : ask('').catch(() => ask(owner))) ?? [];
+      ciCache.set(key, { at: Date.now(), runs });
+      draw(runs);
+    } catch (e) {
+      // usually the wrong GitHub account: let the user name the one that sees this repository
+      const who = h('input', { class: 'pin gitwho', spellcheck: false, value: accounts[owner] ?? '', placeholder: t('аккаунт GitHub') });
+      const use = () => {
+        accounts[owner] = who.value.trim();
+        void api.invoke('store_write', { name: STORE, text: JSON.stringify({ accounts }) });
+        void loadCi(gh, sha, box, true);
+      };
+      who.addEventListener('keydown', ev => { if (ev.key === 'Enter') use(); });
+      box.replaceChildren(sumLine('none', t('Сборку узнать не удалось: {e}', { e: api.tErr(e) })),
+        h('div', { class: 'prow' }, who, h('button', { class: 'pbtn', onclick: use }, t('Проверить'))));
+    }
+  }
+
   function title(text: string, extra?: HTMLElement) {
     const refreshBtn = h('button', { class: 'pbtn gitref', title: t('Обновить'), onclick: () => void refresh() }, '↻');
     head.replaceChildren(h('b', {}, text), ...(extra ? [extra] : []), refreshBtn);
   }
 
+  function nothing(text: string) {
+    repo = ''; over = null; sum.hidden = true; bar.hidden = true;
+    title('Git'); list.replaceChildren(note(text));
+  }
+
+  let accountsRead: Promise<void> | null = null;
+  const readAccounts = () => accountsRead ??= (async () => {
+    try { const txt = await api.invoke<string>('store_read', { name: STORE }); if (txt) accounts = (JSON.parse(txt) as { accounts?: Record<string, string> }).accounts ?? {}; }
+    catch { /* first run */ }
+  })();
+
   async function refresh() {
     const my = ++seq;
     const cwd = api.cwd?.() ?? '';
     let o: Overview;
+    await readAccounts();
     try { o = await api.invoke<Overview>('git_overview', { cwd }); }
-    catch (e) { if (my === seq) { closeDiff(); title('Git'); list.replaceChildren(h('div', { class: 'dimtxt' }, api.tErr(e))); } return; }
+    catch (e) { if (my === seq) { closeDiff(); nothing(api.tErr(e)); } return; }
     if (my !== seq) return;
     closeDiff();
-    if (!o?.root) { repo = ''; title('Git'); list.replaceChildren(h('div', { class: 'dimtxt' }, t('В этой папке нет репозитория Git'))); return; }
-    repo = o.root;
+    if (!o?.root) { nothing(t('В этой папке нет репозитория Git')); return; }
+    if (o.root !== repo) { openCommits.clear(); search.value = ''; }
+    repo = o.root; over = o; commits = null;
     const sync = [o.ahead ? '↑' + o.ahead : '', o.behind ? '↓' + o.behind : ''].filter(Boolean).join(' ');
     title(o.branch, sync ? h('span', { class: 'dimtxt', title: t('Коммиты: ↑ не отправлены, ↓ не получены') }, sync) : undefined);
     head.title = o.root;
-    const out: HTMLElement[] = [];
-    for (const g of groups) {
-      const fs = o.files.filter(g.has);
-      if (!fs.length) continue;
-      out.push(h('div', { class: 'gitgrp' }, `${t(g.title)} (${fs.length})`));
-      for (const f of fs) {
-        const code = g.id === 'staged' ? f.x : g.id === 'new' ? 'N' : g.id === 'conflict' ? '!' : f.y;
-        const cut = f.path.lastIndexOf('/'), name = f.path.slice(cut + 1), dir = f.path.slice(0, Math.max(cut, 0));
-        const row = h('button', { class: 'gitrow', title: f.orig ? `${f.orig} → ${f.path}` : f.path },
-          h('span', { class: 'gitcode', 'data-c': code }, code), h('span', { class: 'gitname' }, name), h('span', { class: 'gitdir' }, dir));
-        row.onclick = () => void showDiff(f, g.id, row);
-        out.push(row);
-      }
-    }
-    if (o.truncated) out.push(h('div', { class: 'dimtxt' }, t('Показаны не все файлы')));
-    list.replaceChildren(...(out.length ? out : [h('div', { class: 'dimtxt' }, t('Изменений нет'))]));
+    renderSummary(o);
+    bar.hidden = false;
+    renderList();
+    if (tab === 'history') void loadHistory();
   }
 
   const visible = () => root.getClientRects().length > 0;
