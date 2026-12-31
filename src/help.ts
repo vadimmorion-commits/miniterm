@@ -64,7 +64,7 @@ const RU: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.68', date: '29.12.2026', items: [
+    { v: '0.7.70', date: '31.12.2026', items: [
       'Git: сводка «не закоммичено / не отправлено / последний пуш / сборка на GitHub», история коммитов и поиск.',
       'Новое оформление по макету: контрастнее подписи и рамки; в шапке списка вкладок — «Новая», порядок вкладок, поиск и щит (ключи, администратор); «▾» в инструментах — список всех инструментов; в HTTP редкие действия в «⋯»; найденные слова в истории подсвечены.',
       'Другие оболочки: стрелка рядом с «+» открывает вкладку с cmd, Git Bash или WSL. Это обычный терминал: агенты в нём не запоминаются, история команд и цвета темы только в PowerShell.',
@@ -225,7 +225,7 @@ const UK: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.68', date: '29.12.2026', items: [
+    { v: '0.7.70', date: '31.12.2026', items: [
       'Git: зведення «не закомічено / не надіслано / останній пуш / збірка на GitHub», історія комітів і пошук.',
       'Нове оформлення за макетом: контрастніші підписи й рамки; у шапці списку вкладок — «Нова», порядок вкладок, пошук і щит (ключі, адміністратор); «▾» в інструментах — список усіх інструментів; у HTTP рідкісні дії в «⋯»; знайдені слова в історії підсвічені.',
       'Інші оболонки: стрілка поруч із «+» відкриває вкладку з cmd, Git Bash або WSL. Це звичайний термінал: агенти в ньому не запам’ятовуються, історія команд і кольори теми лише в PowerShell.',
@@ -386,7 +386,7 @@ const EN: Pack = {
     ] },
   ],
   rel: [
-    { v: '0.7.68', date: '2026-12-29', items: [
+    { v: '0.7.70', date: '2026-12-31', items: [
       'Git: a summary (not committed / not pushed / last push / GitHub build), commit history and search.',
       'New look from the design: stronger text and border contrast; the tab list header has “New”, tab order, search and a shield (keys, administrator); “▾” in the tools panel lists every tool; rare HTTP actions are under “⋯”; matched words are highlighted in history.',
       'Other shells: the arrow next to “+” opens a tab with cmd, Git Bash or WSL. It is a plain terminal: agents are not remembered there; command history and theme colours are PowerShell only.',
