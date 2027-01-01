@@ -2,14 +2,14 @@ import { lang, t, type Lang } from './i18n';
 
 /** Release history: the minor number (0.X.0) is a big change and is added here by hand; the last number grows by itself with every commit (.githooks/pre-commit).
  *  "Info" window: a short user guide and a release history. Content is kept per language here (the texts are long, so they do not go through the t() dictionaries). */
-type Sec = { h: string; items: string[] };
+type Sec = { h: string; items: string[]; id?: string };
 type Rel = { v: string; date: string; items: string[] };
 type Pack = { guide: Sec[]; rel: Rel[] };
 
 const RU: Pack = {
   guide: [
     { h: 'Вкладки и панели', items: [
-      'Git (вкладка инструментов, `Ctrl+Shift+J`): ветка активной вкладки, изменённые и новые файлы; клик по файлу показывает различия. Сверху сводка: что не закоммичено и не отправлено, когда был последний пуш («Проверить на сервере») и прошла ли сборка на GitHub. Вкладка «История» — последние 200 коммитов с отметкой, отправлены ли они; есть поиск. Только просмотр — ничего не коммитит и не переключает.',
+      'Git (вкладка инструментов, `Ctrl+Shift+J`): ветка активной вкладки, изменённые и новые файлы; клик по файлу показывает различия. Сверху сводка: что не закоммичено и не отправлено, когда был последний пуш («Проверить на сервере») и прошла ли сборка на GitHub. Вкладка «История» — последние 200 коммитов с отметкой, отправлены ли они; есть поиск. Здесь же коммит отмеченных файлов и отправка; настройка — в разделе «Git и GitHub: настройка».',
       'Настройки на другой компьютер: ⚙ → «Система» → «Экспорт настроек», там «Импорт настроек…» и перезапуск. Вкладки и ключи API не переносятся; прежние настройки перед импортом сохраняются в «Загрузки».',
       'Новая вкладка — `Ctrl+T` или `+` над списком. Закрыть — `Ctrl+W` (всегда спрашивает, чтобы не оборвать агента).',
       'Вкладка от администратора: кнопка со щитом или стрелка рядом с «+» над списком вкладок. Windows спросит подтверждение (если sudo был выключен — два раза: включить sudo и запустить оболочку), после запуска sudo сам выключается обратно. В приглашении такой вкладки написано `[ADMIN]`, `exit` возвращает обычную оболочку. Агенты (claude, codex, opencode и другие из списка) по имени в ней не запускаются — выводится предупреждение; это защита от случайности, а не запрет: по полному пути они запустятся. Агента с правами администратора лучше не запускать: он меняет систему без вопросов.',
@@ -61,6 +61,17 @@ const RU: Pack = {
     ] },
     { h: 'Обновления', items: [
       '⚙ → «Проверить обновления» или зелёная кнопка в шапке. DEV-сборка не обновляется. Бейдж версии в шапке показывает DEV/PROD, версию и время сборки.',
+    ] },
+    { id: 'git', h: 'Git и GitHub: настройка', items: [
+      'Нужен Git для Windows (git-scm.com). При установке оставьте «Git Credential Manager»: он хранит вход в диспетчере учётных данных Windows. MiniTerm паролей и токенов не спрашивает и не хранит; программа `gh` не нужна.',
+      'Один раз укажите, от чьего имени коммиты: `git config --global user.name "Имя"` и `git config --global user.email "почта"`.',
+      'Вход в GitHub: при первом пуше откроется окно входа — выберите вход через браузер. Заранее то же самое: `git credential-manager github login`. Посмотреть, какие входы есть: `git credential-manager github list`.',
+      'Привязать папку к репозиторию: `git remote add origin https://github.com/владелец/репозиторий.git`. Сами репозитории MiniTerm не создаёт — это делается на сайте GitHub.',
+      'Несколько аккаунтов GitHub: укажите для репозитория нужный: `git config credential.username имя-аккаунта` (в папке репозитория). Если сборка на GitHub не определяется, впишите аккаунт в поле под сводкой.',
+      'Коммит из инструмента Git: отметьте файлы (новые по умолчанию не отмечены), напишите сообщение, нажмите «Закоммитить» или «Закоммитить и отправить». В коммит попадают только отмеченные файлы; подготовленные, но не отмеченные, убираются из подготовленного (сами файлы не меняются). Файл берётся целиком, даже если раньше вы добавили только часть изменений. Хуки репозитория выполняются как обычно.',
+      'Отправка только обычная: без принудительного пуша, без переключения веток и переписывания истории. Если на сервере есть новые коммиты, сделайте `git pull` в терминале.',
+      'Не пускает («Authentication failed», «Repository not found», 403): вход выполнен не тем аккаунтом или у него нет доступа. Выйти и войти заново: `git credential-manager github logout имя-аккаунта`, затем `git credential-manager github login`.',
+      'Репозиторий по SSH (`git@github.com:…`) работает, если ключ без пароля или уже добавлен в ssh-agent: спросить пароль ключа здесь негде.',
     ] },
   ],
   rel: [
@@ -175,7 +186,7 @@ const RU: Pack = {
 const UK: Pack = {
   guide: [
     { h: 'Вкладки та панелі', items: [
-      'Git (вкладка інструментів, `Ctrl+Shift+J`): гілка активної вкладки, змінені та нові файли; клік по файлу показує відмінності. Зверху зведення: що не закомічено і не надіслано, коли був останній пуш («Перевірити на сервері») і чи пройшла збірка на GitHub. Вкладка «Історія» — останні 200 комітів з позначкою, чи надіслані вони; є пошук. Лише перегляд — нічого не комітить і не перемикає.',
+      'Git (вкладка інструментів, `Ctrl+Shift+J`): гілка активної вкладки, змінені та нові файли; клік по файлу показує відмінності. Зверху зведення: що не закомічено і не надіслано, коли був останній пуш («Перевірити на сервері») і чи пройшла збірка на GitHub. Вкладка «Історія» — останні 200 комітів з позначкою, чи надіслані вони; є пошук. Тут же коміт позначених файлів і надсилання; налаштування — у розділі «Git і GitHub: налаштування».',
       'Налаштування на інший комп’ютер: ⚙ → «Система» → «Експорт налаштувань», там «Імпорт налаштувань…» і перезапуск. Вкладки та ключі API не переносяться; попередні налаштування перед імпортом зберігаються в «Завантаження».',
       'Нова вкладка — `Ctrl+T` або `+` над списком. Закрити — `Ctrl+W` (завжди питає, щоб не обірвати агента).',
       'Вкладка від адміністратора: кнопка зі щитом або стрілка поруч із «+» над списком вкладок. Windows попросить підтвердження (якщо sudo був вимкнений — двічі: увімкнути sudo і запустити оболонку), після запуску sudo сам вимикається назад. У запрошенні такої вкладки написано `[ADMIN]`, `exit` повертає звичайну оболонку. Агенти (claude, codex, opencode та інші зі списку) за назвою в ній не запускаються — виводиться попередження; це захист від випадковості, а не заборона: за повним шляхом вони запустяться. Агента з правами адміністратора краще не запускати: він змінює систему без запитань.',
@@ -227,6 +238,17 @@ const UK: Pack = {
     ] },
     { h: 'Оновлення', items: [
       '⚙ → «Перевірити оновлення» або зелена кнопка в шапці. DEV-збірка не оновлюється. Бейдж версії в шапці показує DEV/PROD, версію і час збірки.',
+    ] },
+    { id: 'git', h: 'Git і GitHub: налаштування', items: [
+      'Потрібен Git для Windows (git-scm.com). Під час встановлення залиште «Git Credential Manager»: він зберігає вхід у диспетчері облікових даних Windows. MiniTerm паролів і токенів не питає і не зберігає; програма `gh` не потрібна.',
+      'Один раз вкажіть, від чийого імені коміти: `git config --global user.name "Ім’я"` і `git config --global user.email "пошта"`.',
+      'Вхід у GitHub: під час першого пушу відкриється вікно входу — виберіть вхід через браузер. Заздалегідь те саме: `git credential-manager github login`. Переглянути наявні входи: `git credential-manager github list`.',
+      'Прив’язати теку до репозиторію: `git remote add origin https://github.com/власник/репозиторій.git`. Самі репозиторії MiniTerm не створює — це роблять на сайті GitHub.',
+      'Кілька акаунтів GitHub: вкажіть для репозиторію потрібний: `git config credential.username ім’я-акаунта` (у теці репозиторію). Якщо збірка на GitHub не визначається, впишіть акаунт у поле під зведенням.',
+      'Коміт з інструмента Git: позначте файли (нові типово не позначені), напишіть повідомлення, натисніть «Закомітити» або «Закомітити й надіслати». У коміт потрапляють лише позначені файли; підготовлені, але не позначені, прибираються з підготовленого (самі файли не змінюються). Файл береться цілим, навіть якщо раніше ви додали лише частину змін. Хуки репозиторію виконуються як зазвичай.',
+      'Надсилання лише звичайне: без примусового пушу, без перемикання гілок і переписування історії. Якщо на сервері є нові коміти, зробіть `git pull` у терміналі.',
+      'Не пускає («Authentication failed», «Repository not found», 403): вхід виконано не тим акаунтом або в нього немає доступу. Вийти й увійти знову: `git credential-manager github logout ім’я-акаунта`, потім `git credential-manager github login`.',
+      'Репозиторій через SSH (`git@github.com:…`) працює, якщо ключ без пароля або вже доданий в ssh-agent: запитати пароль ключа тут ніде.',
     ] },
   ],
   rel: [
@@ -341,7 +363,7 @@ const UK: Pack = {
 const EN: Pack = {
   guide: [
     { h: 'Tabs and panes', items: [
-      'Git (a tools tab, `Ctrl+Shift+J`): the branch of the active tab, changed and new files; a click shows the diff. On top is a summary: what is not committed and not pushed, when the last push was (“Check on the server”) and whether the GitHub build passed. The “History” tab has the last 200 commits, each marked as pushed or not; both tabs have a search. View only: it commits and switches nothing.',
+      'Git (a tools tab, `Ctrl+Shift+J`): the branch of the active tab, changed and new files; a click shows the diff. On top is a summary: what is not committed and not pushed, when the last push was (“Check on the server”) and whether the GitHub build passed. The “History” tab has the last 200 commits, each marked as pushed or not; both tabs have a search. It also commits the ticked files and pushes; setup is in the section “Git and GitHub: setup”.',
       'Settings to another computer: ⚙ → “System” → “Export settings”, then “Import settings…” there and restart. Tabs and API keys are not carried over; the previous settings are saved to Downloads before the import.',
       'New tab: `Ctrl+T` or `+` above the list. Close: `Ctrl+W` (always asks, so a running agent is not cut off).',
       'Administrator tab: the shield button or the arrow next to “+” above the tab list. Windows asks for confirmation (twice if sudo was off: to turn sudo on and to start the shell); sudo is switched back off once the shell has started. The prompt of such a tab says `[ADMIN]`, `exit` returns to the ordinary shell. Agents (claude, codex, opencode and the others on the list) do not start there by name, a warning is shown instead; it guards against accidents and is not a lock: a full path still works. Better not run an agent with administrator rights: it changes the system without asking.',
@@ -393,6 +415,17 @@ const EN: Pack = {
     ] },
     { h: 'Updates', items: [
       '⚙ → "Check for updates" or the green button in the header. A DEV build does not update. The version badge in the header shows DEV/PROD, the version and the build time.',
+    ] },
+    { id: 'git', h: 'Git and GitHub: setup', items: [
+      'You need Git for Windows (git-scm.com). Keep “Git Credential Manager” when installing: it stores your sign-in in the Windows Credential Manager. MiniTerm neither asks for nor stores passwords or tokens; the `gh` program is not needed.',
+      'Tell Git once who commits: `git config --global user.name "Name"` and `git config --global user.email "email"`.',
+      'GitHub sign-in: the first push opens a sign-in window — choose the browser sign-in. To do it beforehand: `git credential-manager github login`. To see the sign-ins you have: `git credential-manager github list`.',
+      'Bind a folder to a repository: `git remote add origin https://github.com/owner/repository.git`. MiniTerm does not create repositories — do that on the GitHub site.',
+      'Several GitHub accounts: name the right one for the repository: `git config credential.username account-name` (in the repository folder). If the GitHub build is not found, type the account into the field under the summary.',
+      'Committing from the Git tool: tick the files (new ones are not ticked by default), write a message, press “Commit” or “Commit and push”. Only ticked files go into the commit; files that were staged but not ticked are unstaged (the files themselves do not change). A file is taken whole, even if you had staged only a part of it. The repository’s hooks run as usual.',
+      'Pushing is plain only: never forced, no branch switching, no history rewriting. If the server has new commits, run `git pull` in a terminal.',
+      'Refused (“Authentication failed”, “Repository not found”, 403): you are signed in with the wrong account or it has no access. Sign out and in again: `git credential-manager github logout account-name`, then `git credential-manager github login`.',
+      'A repository over SSH (`git@github.com:…`) works if the key has no passphrase or is already in ssh-agent: there is nowhere to ask for it here.',
     ] },
   ],
   rel: [
@@ -589,7 +622,7 @@ function list(items: string[]): HTMLElement {
   return ul;
 }
 
-export function initHelp(opts: { version: () => string; onClose: () => void; installed: () => string[]; reload: () => Promise<{ added: number; updated: number; removed: number }>; openDir: () => void }) {
+export function initHelp(opts: { version: () => string; onClose: () => void; installed: () => string[]; reload: () => Promise<{ added: number; updated: number; removed: number }>; openDir: () => void }): (section: string) => void {
   const ov = document.getElementById('help')!;
   const pack = PACKS[lang] ?? RU;
   const guide = document.getElementById('help-guide')!;
@@ -598,6 +631,7 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
   const nav = document.createElement('div'); nav.className = 'hnav';
   const secs: HTMLDetailsElement[] = [];
   const body = document.createElement('div'); body.className = 'hbody';
+  const byId = new Map<string, HTMLElement>(); // sections that other windows can link to
   pack.guide.forEach((s, i) => {
     const sec = document.createElement('details'); sec.className = 'hsec'; sec.open = i === 0;
     const h = document.createElement('summary'); h.className = 'ksec'; h.textContent = s.h;
@@ -606,6 +640,7 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
     chip.title = s.h;
     chip.onclick = () => { secs.forEach(x => { x.open = x === sec; }); sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
     nav.append(chip);
+    if (s.id) byId.set(s.id, chip);
   });
   const all = document.createElement('button'); all.className = 'hchip all'; all.textContent = t('Развернуть всё');
   all.onclick = () => { const open = secs.some(x => !x.open); secs.forEach(x => { x.open = open; }); all.textContent = open ? t('Свернуть всё') : t('Развернуть всё'); };
@@ -690,4 +725,9 @@ export function initHelp(opts: { version: () => string; onClose: () => void; ins
   document.getElementById('btnHelp')!.onclick = () => open(ov.hidden);
   ov.addEventListener('mousedown', ev => { if (ev.target === ov) open(false); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && !ov.hidden) { e.preventDefault(); e.stopPropagation(); if (find.value) { find.value = ''; applyFind(); } else open(false); } }, true);
+  return section => {
+    open(true);
+    ov.querySelector<HTMLElement>('.mtab[data-tab="guide"]')?.click();
+    byId.get(section)?.click();
+  };
 }

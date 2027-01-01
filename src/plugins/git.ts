@@ -1,6 +1,6 @@
-// Git overview: what is not committed, not pushed and not built; changed files, history and diffs.
-// Read-only (see src-tauri/src/git.rs). It asks git only when it is looked at (shown, the folder changes, the refresh button):
-// no polling. GitHub is asked about the pushed commit; the server itself is asked only by the button.
+// Git tool: what is not committed, not pushed and not built; changed files, history and diffs; commit and push.
+// It writes only on the commit and push buttons (see src-tauri/src/git.rs). It asks git only when it is looked at
+// (shown, the folder changes, the refresh button): no polling. GitHub is asked about the pushed commit; the server itself is asked only by the button.
 import type { PluginApi } from './types';
 import { h } from './dom';
 import { ic } from '../icons';
@@ -19,6 +19,9 @@ type Level = 'ok' | 'warn' | 'bad' | 'none';
 
 const isConflict = (f: GitFile) => f.x === 'U' || f.y === 'U' || (f.x === f.y && (f.x === 'A' || f.x === 'D'));
 const DIFF_LINES = 3000;
+/** Files that usually hold secrets: never ticked for a commit by default. */
+const SECRET = /(^|\/)(\.env(\.(?!example$|sample$|template$)[\w.-]+)?|id_(rsa|ed25519|ecdsa)|[^/]*\.(pem|key|pfx|p12|kdbx|mtkeys)|credentials(\.json)?|secrets?\.(json|ya?ml|toml)|settings\.local\.json)$/i;
+const FOLDER_ROW = 3; // from this many files in one top folder there is a tick for the whole folder
 const STORE = 'git.json';
 /** `owner/repo` of a GitHub address, null for any other server. */
 export const githubRepo = (url: string) => /^(?:https?:\/\/|ssh:\/\/git@|git@)github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1] ?? null;
@@ -31,8 +34,14 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
   const bar = h('div', { class: 'gitbar', hidden: true });
   const list = h('div', { class: 'gitlist' });
   const view = h('pre', { class: 'gitdiff mono', hidden: true });
+  const message = h('textarea', { class: 'pin gitmsg', rows: 2, spellcheck: false, placeholder: t('Сообщение коммита') });
+  const btnCommit = h('button', { class: 'pbtn', onclick: () => void doCommit(false) });
+  const btnBoth = h('button', { class: 'pbtn', onclick: () => ask(true) }, t('Закоммитить и отправить'));
+  const help = () => h('button', { class: 'pbtn gitlink', onclick: () => api.help?.('git') }, t('Как настроить'));
+  const answer = h('div', { class: 'gitask', hidden: true }); // "push where?" and what came of the last action
+  const commitBox = h('div', { class: 'gitcommitbox', hidden: true }, message, h('div', { class: 'prow' }, btnCommit, btnBoth, help()));
   root.classList.add('gitpane');
-  root.append(head, sum, bar, list, view);
+  root.append(head, sum, bar, list, commitBox, answer, view);
 
   let seq = 0;          // a newer request makes older answers stale
   let shownKey = '';    // the file whose diff is open
@@ -43,6 +52,8 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
   const openCommits = new Map<string, Stat[] | string>(); // hash -> its files, or why they could not be read
   const ciCache = new Map<string, { at: number; runs: CiRun[] }>();
   let accounts: Record<string, string> = {}; // GitHub owner -> the account to ask with
+  const ticks = new Map<string, boolean>(); // the user's own ticks; other files have the default
+  let working = false; // a commit or a push is running
 
   const groups: { id: Group; title: string; has: (f: GitFile) => boolean }[] = [
     { id: 'conflict', title: 'Конфликты', has: isConflict },
@@ -80,12 +91,25 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
   const counts = (add?: number | null, del?: number | null) => add == null && del == null ? null
     : h('span', { class: 'gitnum' }, h('span', { class: 'na' }, '+' + (add ?? 0)), ' ', h('span', { class: 'nd' }, '−' + (del ?? 0)));
 
-  function fileLine(code: string, path: string, orig: string | null, nums: HTMLElement | null, run: (row: HTMLElement) => void) {
+  // ---------- what goes into the commit ----------
+  const ticked = (f: GitFile) => !isConflict(f) && (ticks.get(f.path) ?? (f.x !== '?' && !SECRET.test(f.path)));
+  const chosen = () => over?.files.filter(ticked) ?? [];
+  function tickBox(files: GitFile[], label: string) {
+    const box = h('input', { type: 'checkbox', class: 'gittick', title: label, 'aria-label': label });
+    const n = files.filter(ticked).length;
+    box.checked = n > 0 && n === files.length;
+    box.indeterminate = n > 0 && n < files.length;
+    box.addEventListener('change', () => { for (const f of files) ticks.set(f.path, box.checked); renderList(); });
+    return box;
+  }
+
+  function fileLine(code: string, path: string, orig: string | null, nums: HTMLElement | null, run: (row: HTMLElement) => void, tick?: HTMLElement) {
     const cut = path.lastIndexOf('/'), name = path.slice(cut + 1), dir = path.slice(0, Math.max(cut, 0));
     const row = h('button', { class: 'gitrow', title: orig ? `${orig} → ${path}` : path },
       h('span', { class: 'gitcode', 'data-c': code }, code), h('span', { class: 'gitname' }, name), h('span', { class: 'gitdir' }, dir), nums);
     row.onclick = () => run(row);
-    return h('div', { class: 'gitline' }, row, h('span', { class: 'gitact' },
+    if (SECRET.test(path)) row.append(h('span', { class: 'gitsecret', title: t('Похоже на файл с паролями или ключами') }, '⚠'));
+    return h('div', { class: 'gitline' }, ...(tick ? [tick] : []), row, h('span', { class: 'gitact' },
       iconBtn('copy', t('Скопировать путь'), () => api.copy(path)),
       iconBtn('folder-open', t('Открыть папку'), () => { void api.invoke('open_default', { path: dir ? `${repo}/${dir}` : repo }).catch(() => { /* the folder is gone */ }); })));
   }
@@ -98,11 +122,21 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     for (const g of groups) {
       const fs = o.files.filter(f => g.has(f) && matches(f.path));
       if (!fs.length) continue;
-      out.push(h('div', { class: 'gitgrp' }, `${t(g.title)} (${fs.length})`));
-      for (const f of fs) {
+      const tickable = g.id !== 'conflict';
+      out.push(h('label', { class: 'gitgrp' }, ...(tickable ? [tickBox(fs, t('Отметить всю группу'))] : []), `${t(g.title)} (${fs.length})`));
+      const top = (p: string) => p.includes('/') ? p.slice(0, p.indexOf('/')) : '';
+      let folder = '';
+      for (const f of [...fs].sort((a, b) => a.path.localeCompare(b.path))) {
+        const dir = top(f.path);
+        if (tickable && dir && dir !== folder) {
+          const inside = fs.filter(x => top(x.path) === dir);
+          if (inside.length >= FOLDER_ROW) out.push(h('label', { class: 'gitgrp gitfolder' }, tickBox(inside, t('Отметить всю папку')), `${dir}/ (${inside.length})`));
+        }
+        folder = dir;
         const code = g.id === 'staged' ? f.x : g.id === 'new' ? 'N' : g.id === 'conflict' ? '!' : f.y;
         out.push(fileLine(code, f.path, f.orig, counts(f.add, f.del), row => void openDiff(g.id + ':' + f.path, row,
-          () => api.invoke<Diff>('git_file_diff', { root: repo, path: f.path, orig: f.orig, staged: g.id === 'staged', untracked: g.id === 'new' }))));
+          () => api.invoke<Diff>('git_file_diff', { root: repo, path: f.path, orig: f.orig, staged: g.id === 'staged', untracked: g.id === 'new' })),
+          tickable ? tickBox([f], t('Включить в коммит')) : undefined));
       }
     }
     if (o.truncated) out.push(note(t('Показаны не все файлы')));
@@ -150,6 +184,57 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     const scroll = list.scrollTop;
     list.replaceChildren(...(tab === 'changes' ? renderChanges(over) : renderHistory()));
     list.scrollTop = scroll;
+    renderCommit();
+  }
+
+  function renderCommit() {
+    commitBox.hidden = tab !== 'changes' || !over?.files.length;
+    const n = chosen().length;
+    btnCommit.textContent = t('Закоммитить ({n})', { n });
+    btnCommit.disabled = btnBoth.disabled = working || !n || !message.value.trim();
+    btnBoth.hidden = over?.unpushed == null;
+  }
+  message.addEventListener('input', () => { answer.hidden = true; renderCommit(); });
+
+  function say(level: Level, text: string, extra?: HTMLElement) {
+    answer.className = 'gitask ' + level; answer.replaceChildren(h('span', {}, text), ...(extra ? [extra] : [])); answer.hidden = false;
+  }
+
+  /** Nothing leaves the computer before the user has seen where to and how much. */
+  function ask(commitFirst: boolean) {
+    if (!over || working) return;
+    const to = over.upstream ?? over.branch, count = (over.unpushed ?? 0) + (commitFirst ? 1 : 0);
+    const text = commitFirst ? t('Закоммитить файлов: {n} и отправить коммитов: {count} в {to}?', { n: chosen().length, count, to })
+      : t('Отправить коммитов: {count} в {to}?', { count, to });
+    say('warn', text, h('span', { class: 'prow' },
+      h('button', { class: 'pbtn gityes', onclick: () => void (commitFirst ? doCommit(true) : doPush()) }, t('Отправить')),
+      h('button', { class: 'pbtn', onclick: () => { answer.hidden = true; } }, t('Отмена'))));
+  }
+
+  /** Runs one write; the repository it was started in stays the target even if the tab is switched meanwhile. */
+  async function act(doing: string, run: (root: string) => Promise<string>) {
+    if (working) return;
+    const target = repo;
+    working = true; renderCommit(); say('none', doing);
+    let level: Level = 'ok', text: string;
+    try { text = await run(target); }
+    catch (e) { level = 'bad'; text = api.tErr(e); }
+    working = false;
+    await refresh();
+    say(level, repo === target ? text : `${target}: ${text}`, level === 'bad' ? help() : undefined);
+  }
+
+  const push = async (target: string) => t('Отправлено в {to}', { to: await api.invoke<string>('git_push', { root: target }) });
+  const doPush = () => act(t('Отправляю…'), push);
+  function doCommit(andPush: boolean) {
+    const text = message.value, paths = chosen().flatMap(f => f.orig ? [f.orig, f.path] : [f.path]);
+    return act(t('Коммичу…'), async target => {
+      await api.invoke('git_commit', { root: target, paths, message: text });
+      message.value = ''; ticks.clear();
+      if (!andPush) return t('Коммит сделан');
+      try { return await push(target); }
+      catch (e) { throw t('Коммит сделан, но не отправлен: {e}', { e: api.tErr(e) }); }
+    });
   }
 
   async function loadHistory() {
@@ -177,9 +262,9 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
       : sumLine('ok', t('Всё закоммичено')));
     const behind = o.behind ? ' · ' + t('на сервере новых: {n}', { n: o.behind }) : '';
     lines.push(o.unpushed == null ? sumLine('none', t('Нет удалённого репозитория'))
-      : o.unpushed ? sumLine('warn', t('Не отправлено коммитов: {n}', { n: o.unpushed }) + behind)
+      : o.unpushed ? sumLine('warn', t('Не отправлено коммитов: {n}', { n: o.unpushed }) + behind, pushButton(o))
       : sumLine(o.behind ? 'warn' : 'ok', t('Все коммиты отправлены') + behind));
-    if (!o.upstream && o.unpushed != null) lines.push(sumLine('none', t('Эту ветку на сервер ещё не отправляли')));
+    if (!o.upstream && o.unpushed != null) lines.push(sumLine('none', t('Эту ветку на сервер ещё не отправляли'), ...(o.unpushed ? [] : [pushButton(o)])));
     if (o.upstream) {
       const result = h('span', { class: 'gitres' });
       const check = h('button', { class: 'pbtn', title: t('Спросить у сервера, что на нём сейчас (ничего не меняет)'), onclick: () => void checkServer(o, check, result) }, t('Проверить на сервере'));
@@ -193,6 +278,10 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     }
     sum.replaceChildren(...lines);
     sum.hidden = false;
+  }
+
+  function pushButton(o: Overview) {
+    return h('button', { class: 'pbtn', disabled: o.behind > 0, title: o.behind ? t('Сначала заберите новые коммиты: git pull') : '', onclick: () => ask(false) }, t('Отправить…'));
   }
 
   async function checkServer(o: Overview, button: HTMLButtonElement, result: HTMLElement) {
@@ -254,7 +343,7 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
   }
 
   function nothing(text: string) {
-    repo = ''; over = null; sum.hidden = true; bar.hidden = true;
+    repo = ''; over = null; sum.hidden = true; bar.hidden = true; commitBox.hidden = true;
     title('Git'); list.replaceChildren(note(text));
   }
 
@@ -272,9 +361,9 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     try { o = await api.invoke<Overview>('git_overview', { cwd }); }
     catch (e) { if (my === seq) { closeDiff(); nothing(api.tErr(e)); } return; }
     if (my !== seq) return;
-    closeDiff();
+    closeDiff(); answer.hidden = true;
     if (!o?.root) { nothing(t('В этой папке нет репозитория Git')); return; }
-    if (o.root !== repo) { openCommits.clear(); search.value = ''; }
+    if (o.root !== repo) { openCommits.clear(); search.value = ''; ticks.clear(); message.value = ''; }
     repo = o.root; over = o; commits = null;
     const sync = [o.ahead ? '↑' + o.ahead : '', o.behind ? '↓' + o.behind : ''].filter(Boolean).join(' ');
     title(o.branch, sync ? h('span', { class: 'dimtxt', title: t('Коммиты: ↑ не отправлены, ↓ не получены') }, sync) : undefined);

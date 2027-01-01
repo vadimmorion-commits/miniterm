@@ -1,6 +1,6 @@
-//! Read-only Git overview for the tools panel: branch, changed files and their diffs, history, what was pushed.
-//! The only network call is `ls-remote` on the user's button (see `remote_check`).
-//! Nothing here writes to the repository: optional locks are off (an agent working in the same folder is not disturbed),
+//! Git tool: branch, changed files and their diffs, history, what was pushed; commit and push.
+//! The network is used only on the user's buttons (`remote_check`, `push`), the repository is written only by
+//! `commit` and `push`. Looking never writes: optional locks are off (an agent working in the same folder is not disturbed),
 //! and what a repository's own config could make git run for `status`/`diff` (fsmonitor, external diff, textconv) is off too.
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -83,13 +83,17 @@ struct Out {
 }
 
 fn run(dir: &str, args: &[&str], cap: usize) -> Result<Out, String> {
+    exec(dir, args, cap, None, TIMEOUT)
+}
+
+fn exec(dir: &str, args: &[&str], cap: usize, input: Option<Vec<u8>>, timeout: Duration) -> Result<Out, String> {
     let mut cmd = Command::new("git");
     cmd.args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-C", dir])
         .args(args)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("LC_ALL", "C")
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
@@ -101,6 +105,9 @@ fn run(dir: &str, args: &[&str], cap: usize) -> Result<Out, String> {
         std::io::ErrorKind::NotFound => "Git не установлен или не найден в PATH".to_string(),
         _ => format!("не удалось запустить git: {e}"),
     })?;
+    if let (Some(data), Some(mut pipe)) = (input, child.stdin.take()) {
+        std::thread::spawn(move || { let _ = std::io::Write::write_all(&mut pipe, &data); });
+    }
     let drain = |mut r: Box<dyn Read + Send>, cap: usize| {
         std::thread::spawn(move || {
             let (mut keep, mut over, mut buf) = (Vec::new(), false, [0u8; 8192]);
@@ -119,10 +126,10 @@ fn run(dir: &str, args: &[&str], cap: usize) -> Result<Out, String> {
     let code = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(st) => break st.code(),
-            None if start.elapsed() > TIMEOUT => {
+            None if start.elapsed() > timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("git не ответил за 15 секунд".into());
+                return Err(if timeout == TIMEOUT { "git не ответил за 15 секунд" } else { "git не закончил за 5 минут и остановлен" }.into());
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }
@@ -307,7 +314,7 @@ fn runs_programs(root: &str) -> Result<bool, String> {
     let r = run(root, &["config", "--local", "--includes", "--name-only", "--list"], STATUS_CAP)?;
     Ok(String::from_utf8_lossy(&r.out).lines().any(|k| {
         let k = k.to_ascii_lowercase();
-        ["core.sshcommand", "core.gitproxy", "core.askpass"].contains(&k.as_str()) || k.starts_with("protocol.") || k.starts_with("credential.")
+        ["core.sshcommand", "core.gitproxy", "core.askpass"].contains(&k.as_str()) || k.starts_with("protocol.") || (k.starts_with("credential.") && !k.ends_with(".username"))
             || (k.starts_with("remote.") && (k.ends_with(".uploadpack") || k.ends_with(".vcs")))
     }))
 }
@@ -383,6 +390,101 @@ pub async fn git_commit_diff(root: String, hash: String, path: String, orig: Opt
 #[tauri::command]
 pub async fn git_remote_check(root: String) -> Result<GitRemote, String> {
     tauri::async_runtime::spawn_blocking(move || remote_check(&root)).await.map_err(|e| e.to_string())?
+}
+
+// ---------- commit and push: the only writes, and only on the user's button ----------
+
+/// Hooks and a slow network take much longer than a status request.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(300);
+const MAX_MESSAGE: usize = 10_000;
+
+/// A command that changes something; on failure the error is what git (or a hook) said, last lines only.
+fn write(root: &str, args: &[&str], input: Option<Vec<u8>>) -> Result<(), String> {
+    let r = exec(root, args, STATUS_CAP, input, WRITE_TIMEOUT)?;
+    if r.code == Some(0) { return Ok(()); }
+    let all = format!("{}\n{}", String::from_utf8_lossy(&r.out), r.err);
+    let lines: Vec<&str> = all.lines().filter(|l| !l.trim().is_empty()).collect();
+    Err(lines[lines.len().saturating_sub(12)..].join("\n"))
+}
+
+/// A `-z` list of paths from git, complete or an error.
+fn path_list(root: &str, args: &[&str]) -> Result<Vec<String>, String> {
+    let r = run(root, args, STATUS_CAP)?;
+    if r.code != Some(0) { return Err(r.err); }
+    if r.truncated { return Err("слишком много файлов: сделайте коммит в терминале".into()); }
+    Ok(String::from_utf8_lossy(&r.out).split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
+}
+
+/// Paths are passed on stdin: a long list does not fit into a Windows command line.
+fn with_paths(root: &str, command: &[&str], paths: &[&String]) -> Result<(), String> {
+    if paths.is_empty() { return Ok(()); }
+    let mut input = Vec::new();
+    for p in paths { input.extend_from_slice(p.as_bytes()); input.push(0); }
+    let mut args = vec!["--literal-pathspecs"];
+    args.extend_from_slice(command);
+    args.extend_from_slice(&["--pathspec-from-file=-", "--pathspec-file-nul"]);
+    write(root, &args, Some(input))
+}
+
+/// Commits exactly the chosen files (a rename: both names). Anything else that was staged is unstaged, the files
+/// themselves stay as they are. It is an ordinary `git commit`, so the repository's hooks behave as in a terminal.
+fn commit(root: &str, paths: &[String], message: &str) -> Result<(), String> {
+    let message = message.trim();
+    if message.is_empty() || message.len() > MAX_MESSAGE { return Err("напишите сообщение коммита".into()); }
+    let busy = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD"].iter().any(|h| line(root, &["rev-parse", "-q", "--verify", h]).is_some());
+    if busy { return Err("идёт слияние или перенос коммитов: завершите его в терминале".into()); }
+    let chosen: std::collections::HashSet<&str> = paths.iter().map(String::as_str).collect();
+    let staged = path_list(root, &["diff", "--cached", "--name-only", "--no-renames", "-z"])?;
+    let mut unstaged = path_list(root, &["diff", "--no-ext-diff", "--name-only", "--no-renames", "-z"])?;
+    unstaged.extend(path_list(root, &["ls-files", "--others", "--exclude-standard", "-z"])?);
+    // only files that git itself lists as changed are ever named to it
+    let add: Vec<&String> = unstaged.iter().filter(|p| chosen.contains(p.as_str())).collect();
+    let drop: Vec<&String> = staged.iter().filter(|p| !chosen.contains(p.as_str())).collect();
+    if add.is_empty() && drop.len() == staged.len() { return Err("не выбрано ни одного изменённого файла".into()); }
+    with_paths(root, &["reset", "-q"], &drop)?;
+    with_paths(root, &["add", "-A"], &add)?;
+    write(root, &["commit", "-q", "-m", message], None)
+}
+
+/// Where a push of the current branch goes: (remote, branch on it, the branch is not bound to it yet).
+fn push_target(root: &str) -> Result<(String, String, bool), String> {
+    let branch = line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok_or("сейчас нет текущей ветки (detached HEAD): отправьте из терминала")?;
+    let bound = line(root, &["config", "--get", &format!("branch.{branch}.merge")]).is_some();
+    if let Some((remote, merge, _)) = tracked(root, &branch) {
+        if merge != format!("refs/heads/{branch}") { return Err("ветка отслеживает ветку с другим именем: отправьте из терминала".into()); }
+        return Ok((remote, branch, !bound));
+    }
+    if bound { return Err("ветка настроена на сервер, но её там не видно: сделайте git fetch".into()); }
+    let remotes = line(root, &["remote"]).ok_or("нет удалённого репозитория")?;
+    let remote = remotes.lines().find(|r| *r == "origin").or_else(|| remotes.lines().next()).unwrap_or_default();
+    Ok((remote.to_string(), branch, true))
+}
+
+/// An ordinary push of the current branch: never forced, no tags, no other branches.
+/// Signing in is git's own business (Git Credential Manager may show its window); MiniTerm sees no password.
+fn push(root: &str) -> Result<String, String> {
+    let (remote, branch, unbound) = push_target(root)?;
+    let spec = format!("HEAD:refs/heads/{branch}");
+    let mut args = vec!["-c", "protocol.ext.allow=never", "push", "--porcelain"];
+    if unbound { args.push("-u"); }
+    args.extend_from_slice(&["--", &remote, &spec]);
+    write(root, &args, None).map_err(|e| {
+        if e.contains("fetch first") || e.contains("non-fast-forward") { "на сервере есть новые коммиты: сделайте git pull в терминале и отправьте снова".into() }
+        else if e.contains("Authentication failed") || e.contains("could not read Username") || e.contains("Repository not found") || e.contains("returned error: 403") {
+            format!("сервер не пустил: проверьте вход (кнопка «Как настроить»)\n{e}")
+        } else { e }
+    })?;
+    Ok(format!("{remote}/{branch}"))
+}
+
+#[tauri::command]
+pub async fn git_commit(root: String, paths: Vec<String>, message: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || commit(&root, &paths, &message)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn git_push(root: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || push(&root)).await.map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
@@ -475,6 +577,59 @@ mod tests {
         assert!(commit_files(&w, "--output=x").is_err());
         git(&w, &["config", "core.sshCommand", "calc"]);
         assert!(remote_check(&w).is_err());
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn commit_and_push_chosen_files() {
+        let base = std::env::temp_dir().join(format!("miniterm-git-commit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("work/docs")).unwrap();
+        std::fs::create_dir_all(base.join("server")).unwrap();
+        let w = base.join("work").to_string_lossy().into_owned();
+        let s = base.join("server").to_string_lossy().into_owned();
+        let git = |d: &str, a: &[&str]| assert_eq!(run(d, a, 4000).unwrap().code, Some(0), "{a:?}");
+        git(&s, &["init", "-q", "--bare"]);
+        git(&w, &["init", "-q", "-b", "main"]);
+        git(&w, &["config", "user.email", "t@example.invalid"]);
+        git(&w, &["config", "user.name", "t"]);
+        git(&w, &["config", "core.autocrlf", "false"]);
+        let put = |p: &str, text: &str| std::fs::write(base.join("work").join(p), text).unwrap();
+        let names = || { let mut n: Vec<String> = overview(&w).unwrap().files.into_iter().map(|f| f.path).collect(); n.sort(); n };
+        let owned = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        put("a.txt", "one\n"); put("b.txt", "one\n"); put("gone.txt", "x\n"); put("old.txt", "same text\nsecond line\n");
+        // the very first commit: only what was chosen, [brackets] are not a pattern
+        put("docs/[1].md", "d\n");
+        commit(&w, &owned(&["a.txt", "b.txt", "gone.txt", "old.txt"]), "first").unwrap();
+        assert_eq!(names(), owned(&["docs/[1].md"]));
+        put("a.txt", "two\n"); put("b.txt", "two\n");
+        git(&w, &["add", "b.txt"]); // staged, but not chosen below
+        std::fs::remove_file(base.join("work/gone.txt")).unwrap();
+        git(&w, &["mv", "old.txt", "new.txt"]);
+        assert!(commit(&w, &owned(&["a.txt"]), "  ").is_err());
+        assert!(commit(&w, &owned(&["../outside", "."]), "nothing").is_err());
+        commit(&w, &owned(&["a.txt", "gone.txt", "new.txt", "old.txt", "docs/[1].md"]), "-second: ok").unwrap();
+        assert_eq!(names(), owned(&["b.txt"]));
+        assert_eq!(history(&w).unwrap()[0].subject, "-second: ok");
+        assert_eq!(std::fs::read_to_string(base.join("work/b.txt")).unwrap(), "two\n");
+        // a hook that refuses is reported with its own words
+        std::fs::write(base.join("work/.git/hooks/pre-commit"), "#!/bin/sh\necho 'not today' >&2\nexit 1\n").unwrap();
+        assert!(commit(&w, &owned(&["b.txt"]), "third").unwrap_err().contains("not today"));
+        std::fs::remove_file(base.join("work/.git/hooks/pre-commit")).unwrap();
+        assert!(push(&w).is_err()); // no remote yet
+        git(&w, &["remote", "add", "origin", &s]);
+        assert_eq!(push(&w).unwrap(), "origin/main"); // the first push binds the branch
+        assert_eq!(overview(&w).unwrap().unpushed, Some(0));
+        // someone else pushed: our push is refused, never forced
+        let other = base.join("other").to_string_lossy().into_owned();
+        git(&w, &["clone", "-q", "-b", "main", &s, &other]);
+        git(&other, &["-c", "user.email=o@example.invalid", "-c", "user.name=o", "commit", "-q", "--allow-empty", "-m", "theirs"]);
+        git(&other, &["push", "-q", "origin", "main"]);
+        commit(&w, &owned(&["b.txt"]), "third").unwrap();
+        assert!(push(&w).unwrap_err().contains("git pull"));
+        // a branch that tracks a branch of another name is not pushed into it
+        git(&w, &["checkout", "-q", "-b", "feature", "--track", "origin/main"]);
+        assert!(push(&w).unwrap_err().contains("другим именем"));
         std::fs::remove_dir_all(&base).ok();
     }
 

@@ -2286,7 +2286,7 @@ initStt({
 });
 
 let appVersion = '';
-initHelp({ installed: () => plugins.map(p => p.id), reload: () => reloadPlugins(), openDir: () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); }, version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
+const openHelp = initHelp({ installed: () => plugins.map(p => p.id), reload: () => reloadPlugins(), openDir: () => { void invoke<string>('plugins_dir').then(d => invoke('open_default', { path: d })).catch(() => { /* the OS reports it */ }); }, version: () => appVersion, onClose: () => { const tab = tabs[activeTab]; if (tab) panes.get(tab.active)?.term.focus(); } });
 // build badge: dev / prod, version, build time
 void invoke<{ version: string; channel: string; built: number }>('app_info').then(i => {
   appVersion = `${i.channel.toUpperCase()} v${i.version}`;
@@ -2454,6 +2454,7 @@ const pluginApi: PluginApi = {
   ui: { h: domH as PluginApi['ui']['h'], btn: domBtn },
   t, tErr,
   cwd: () => panes.get(tabs[activeTab]?.active ?? -1)?.cwd ?? '',
+  help: section => openHelp(section),
   onCwd: cb => { cwdListeners.push(cb); },
   launch: launchPooled,
   relaunch: relaunchPooled,

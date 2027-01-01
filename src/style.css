@@ -985,6 +985,16 @@ body.toolswide #main { display:none; }
 
 /* Git overview (tools panel) */
 .gitpane { min-height:0; }
+.gittick { flex:none; margin:0 4px 0 0; cursor:pointer; accent-color:var(--accent); }
+label.gitgrp { display:flex; flex:none; align-items:center; gap:4px; cursor:pointer; }
+.gitfolder { padding-left:10px; }
+.gitsecret { flex:none; color:var(--warning); }
+.gitcommitbox { display:flex; flex:none; flex-direction:column; gap:4px; }
+.gitcommitbox[hidden], .gitask[hidden] { display:none; }
+.gitmsg { resize:vertical; min-height:40px; font:inherit; font-size:var(--text-sm); }
+.gitlink { margin-left:auto; }
+.gitask { display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:4px 8px; max-height:30%; overflow:auto; font-size:var(--text-sm); white-space:pre-wrap; }
+.gitask.ok { color:var(--success); } .gitask.warn { color:var(--warning); } .gitask.bad { color:var(--danger); }
 .githead { display:flex; align-items:center; gap:8px; }
 .githead b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .githead .gitref { margin-left:auto; }

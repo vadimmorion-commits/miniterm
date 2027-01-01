@@ -17,6 +17,8 @@ export interface PluginApi {
   /** Folder of the active terminal pane, and a call when it changes (tab switched, `cd`). */
   cwd?(): string;
   onCwd?(cb: () => void): void;
+  /** Opens the help window at the section with this id. */
+  help?(section: string): void;
   /** A section in the left sidebar, below the chat tabs; shown only while this tool is open. */
   sidebar?(): HTMLElement;
 }

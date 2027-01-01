@@ -74,3 +74,42 @@ test('git: сводка (не закоммичено, не отправлено,
   await expect(page.locator('.gitfiles .gitrow')).toContainText('a.ts');
   expect(errors).toEqual([]);
 });
+
+test('git: коммит только отмеченных файлов, пуш после подтверждения, «Как настроить»', async ({ page }) => {
+  const errors = await openApp(page, { ui: { webgl: false } });
+  await page.evaluate(() => {
+    const m = (window as any).__mt;
+    const files = [
+      { x: ' ', y: 'M', path: 'src/a.ts', orig: null }, { x: 'R', y: ' ', path: 'src/new.ts', orig: 'src/old.ts' },
+      { x: ' ', y: 'M', path: '.env', orig: null }, { x: '?', y: '?', path: 'docs/1.md', orig: null },
+      { x: '?', y: '?', path: 'docs/2.md', orig: null }, { x: '?', y: '?', path: 'docs/sub/3.md', orig: null },
+    ];
+    m.override('git_overview', () => ({ root: 'C:/e2e', branch: 'main', ahead: 0, behind: 0, truncated: false, unpushed: 0, upstream: 'origin/main', files }));
+    m.override('git_commit', () => null);
+    m.override('git_push', () => 'origin/main');
+  });
+  await page.keyboard.press('Control+Shift+J');
+  await page.locator('.ttab[data-id="git"]').click();
+  const pane = page.locator('.gitpane');
+  const commit = pane.getByRole('button', { name: /^Закоммитить \(/ });
+  await expect(commit).toHaveText('Закоммитить (2)'); // new files and the secret one are not ticked
+  await expect(commit).toBeDisabled(); // no message yet
+  await pane.locator('.gitfolder input').check();
+  await expect(commit).toHaveText('Закоммитить (5)');
+  await pane.getByRole('checkbox', { name: 'Включить в коммит' }).first().uncheck();
+  await pane.locator('.gitmsg').fill('work');
+  await pane.getByRole('button', { name: 'Закоммитить и отправить' }).click();
+  await expect(pane.locator('.gitask')).toContainText('отправить коммитов: 1 в origin/main?');
+  expect(await page.evaluate(() => (window as any).__mt.count('git_commit'))).toBe(0); // nothing before the answer
+  await pane.locator('.gityes').click();
+  await expect(pane.locator('.gitask')).toContainText('Отправлено в origin/main');
+  const sent = await page.evaluate(() => (window as any).__mt.last('git_commit'));
+  expect(sent.message).toBe('work');
+  expect(sent.paths).not.toContain('.env');
+  expect(sent.paths).toEqual(expect.arrayContaining(['docs/1.md', 'docs/2.md', 'docs/sub/3.md']));
+  expect(await page.evaluate(() => (window as any).__mt.count('git_push'))).toBe(1);
+  await pane.getByRole('button', { name: 'Как настроить' }).first().click();
+  await expect(page.locator('#help')).toBeVisible();
+  await expect(page.locator('#help-guide .hsec[open] summary')).toHaveText('Git и GitHub: настройка');
+  expect(errors).toEqual([]);
+});
