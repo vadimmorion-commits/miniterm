@@ -19,6 +19,7 @@ export const D: Dict = {
   'Проверить на сервере': { uk: 'Перевірити на сервері', en: 'Check on the server' },
   'Последний пуш: {when}, {hash}': { uk: 'Останній пуш: {when}, {hash}', en: 'Last push: {when}, {hash}' },
   'С этого компьютера эту ветку не пушили': { uk: 'З цього комп’ютера цю гілку не пушили', en: 'This branch was not pushed from this computer' },
+  'Эту ветку на сервер ещё не отправляли': { uk: 'Цю гілку на сервер ще не надсилали', en: 'This branch has not been sent to the server yet' },
   'Спрашиваю сервер…': { uk: 'Запитую сервер…', en: 'Asking the server…' },
   'на сервере всё есть': { uk: 'на сервері все є', en: 'the server has everything' },
   'такой ветки на сервере нет': { uk: 'такої гілки на сервері немає', en: 'the server has no such branch' },

@@ -179,6 +179,7 @@ export function mountGit(root: HTMLElement, api: PluginApi) {
     lines.push(o.unpushed == null ? sumLine('none', t('Нет удалённого репозитория'))
       : o.unpushed ? sumLine('warn', t('Не отправлено коммитов: {n}', { n: o.unpushed }) + behind)
       : sumLine(o.behind ? 'warn' : 'ok', t('Все коммиты отправлены') + behind));
+    if (!o.upstream && o.unpushed != null) lines.push(sumLine('none', t('Эту ветку на сервер ещё не отправляли')));
     if (o.upstream) {
       const result = h('span', { class: 'gitres' });
       const check = h('button', { class: 'pbtn', title: t('Спросить у сервера, что на нём сейчас (ничего не меняет)'), onclick: () => void checkServer(o, check, result) }, t('Проверить на сервере'));

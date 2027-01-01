@@ -217,11 +217,20 @@ fn without_password(url: &str) -> String {
     }
 }
 
-/// (remote name, branch ref on the server) that the current branch tracks.
-fn tracked(root: &str, branch: &str) -> Option<(String, String)> {
-    let remote = line(root, &["config", "--get", &format!("branch.{branch}.remote")])?;
-    let merge = line(root, &["config", "--get", &format!("branch.{branch}.merge")])?;
-    Some((remote, merge))
+/// (remote name, branch ref on the server, local copy of it) of the current branch: what it tracks, or else the
+/// branch of the same name on a remote (pushed without `-u`).
+fn tracked(root: &str, branch: &str) -> Option<(String, String, String)> {
+    let cfg = |key: &str| line(root, &["config", "--get", &format!("branch.{branch}.{key}")]);
+    if let (Some(remote), Some(merge)) = (cfg("remote"), cfg("merge")) {
+        return Some((remote, merge, line(root, &["rev-parse", "--symbolic-full-name", "@{upstream}"])?));
+    }
+    let mut remotes: Vec<String> = line(root, &["remote"])?.lines().map(str::to_string).collect();
+    remotes.sort_by_key(|r| r != "origin");
+    remotes.into_iter().find_map(|r| {
+        let local = format!("refs/remotes/{r}/{branch}");
+        line(root, &["rev-parse", "--verify", "-q", &local])?;
+        Some((r, format!("refs/heads/{branch}"), local))
+    })
 }
 
 fn add_remote_info(o: &mut GitOverview) {
@@ -229,9 +238,10 @@ fn add_remote_info(o: &mut GitOverview) {
     let remotes = line(&root, &["remote"]).unwrap_or_default();
     if remotes.is_empty() { return; }
     o.unpushed = line(&root, &["rev-list", "--count", "HEAD", "--not", "--remotes"]).and_then(|s| s.parse().ok());
-    let remote = tracked(&root, &o.branch).map(|t| t.0).or_else(|| remotes.lines().next().map(str::to_string));
+    let found = tracked(&root, &o.branch);
+    let remote = found.as_ref().map(|t| t.0.clone()).or_else(|| remotes.lines().next().map(str::to_string));
     o.remote_url = remote.and_then(|r| line(&root, &["remote", "get-url", "--", &r])).map(|u| without_password(&u));
-    let Some(full) = line(&root, &["rev-parse", "--symbolic-full-name", "@{upstream}"]) else { return };
+    let Some((_, _, full)) = found else { return };
     o.upstream = Some(full.trim_start_matches("refs/remotes/").to_string());
     o.pushed_head = line(&root, &["rev-parse", "--verify", "-q", &full]);
     if let Ok(r) = run(&root, &["log", "-g", "--no-show-signature", "--date=unix", "--format=%H%x09%gd%x09%gs", "-n", "200", &full, "--"], 100_000) {
@@ -304,7 +314,7 @@ fn runs_programs(root: &str) -> Result<bool, String> {
 
 fn remote_check(root: &str) -> Result<GitRemote, String> {
     let branch = line(root, &["symbolic-ref", "--short", "-q", "HEAD"]).ok_or("ветка ничего не отслеживает на сервере")?;
-    let (remote, merge) = tracked(root, &branch).ok_or("ветка ничего не отслеживает на сервере")?;
+    let (remote, merge, _) = tracked(root, &branch).ok_or("ветка ничего не отслеживает на сервере")?;
     if runs_programs(root)? { return Err("настройки этого репозитория запускают свои программы: проверьте в терминале".into()); }
     let r = run(root, &["-c", "protocol.ext.allow=never", "-c", "credential.interactive=false", "ls-remote", "--", &remote, &merge], 4000)?;
     if r.code != Some(0) { return Err(format!("не удалось связаться с сервером: {}", r.err.lines().last().unwrap_or(""))); }
@@ -448,6 +458,12 @@ mod tests {
         assert_eq!((o.unpushed, o.upstream.as_deref()), (Some(0), Some("origin/main")));
         assert!(o.last_push.unwrap().time > 0);
         assert_eq!((o.files[0].add, o.files[0].del), (Some(1), Some(0)));
+        assert!(remote_check(&w).unwrap().has_head);
+        // pushed without `-u`: the branch of the same name on the remote is still found
+        git(&w, &["branch", "--unset-upstream"]);
+        let o = overview(&w).unwrap();
+        assert_eq!(o.upstream.as_deref(), Some("origin/main"));
+        assert!(o.last_push.is_some() && o.pushed_head.is_some());
         assert!(remote_check(&w).unwrap().has_head);
         git(&w, &["commit", "-qam", "second"]);
         let h = history(&w).unwrap();
