@@ -153,6 +153,10 @@
         <label class="icb" title="Быстрая отрисовка на GPU. Если текст выглядит растянутым или смазанным — выключите"><input type="checkbox" id="glOn"><span>Ускоренная отрисовка (WebGL)</span></label>
         <label class="icb" title="Через 5 секунд после переключения скрытые вкладки освобождают графическую память и получают её обратно при открытии. Если miniterm начнёт зависать или моргать при переключении — выключите."><input type="checkbox" id="glSleep"><span>Освобождать графику скрытых вкладок</span></label>
         <label class="icb" title="Выделенный текст сразу копируется в буфер обмена (выделение в чате может пропасть само, а скопированное останется)."><input type="checkbox" id="csOn"><span>Копировать при выделении</span></label>
+        <div class="grid2">
+          <label><span class="lbl2">Исправить раскладку (ghbdtn → привет)</span><select id="layKeySel" class="field"><option value="shift2">Двойной Shift</option><option value="ctrl2">Двойной Ctrl</option><option value="pause">Клавиша Pause</option><option value="off">Выключено</option></select></label>
+          <label><span class="lbl2">Кириллическая раскладка</span><select id="layCyrSel" class="field"><option value="auto">Авто</option><option value="ru">Русская</option><option value="uk">Украинская</option></select></label>
+        </div>
         <div id="phraseBox"></div>
           </div>
           <div class="mbody" id="pane-tabs" hidden>

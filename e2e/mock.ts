@@ -24,6 +24,7 @@ const INIT = () => {
       case 'plugins_read': return [];
       case 'list_dir': case 'list_dir_meta': case 'search_paths': case 'read_history': case 'plugins_dir': return cmd === 'plugins_dir' ? 'C:\\e2e\\plugins' : [];
       case 'git_branch': return null;
+      case 'layout_list': return ['en', 'ru', 'uk'];
       case 'db_cred_has': return false;
       default: return null;
     }

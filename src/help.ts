@@ -47,6 +47,11 @@ const RU: Pack = {
       'JSON, сравнение JSON, Parquet, Unix-время, HTTP-клиент, просмотр баз данных (SQLite и PostgreSQL), внешние плагины из папки `plugins`.',
       'Ширину панели можно тянуть за левый край; кнопка «на всю рабочую область» разворачивает её поверх терминала.',
     ] },
+    { h: 'Неверная раскладка', items: [
+      'Набрали `ghbdtn` вместо «привет»? Дважды быстро нажмите `Shift`: переведётся последнее слово. Ещё раз — всё, что набрано в этой раскладке подряд. Третий раз — вернуть как было. Раскладка Windows переключается вслед за текстом. Пока окно MiniTerm активно, вопрос Windows о залипании клавиш (пять нажатий `Shift`) не появляется.',
+      'Исправляется то, что набрано перед курсором. После `Enter`, `Tab`, стрелок или вставки программа не знает, что в строке: выделите нужный текст мышью и дважды нажмите `Shift` — переведённый вставится в строку ввода.',
+      'Другую клавишу (двойной `Ctrl`, `Pause`), выключение и кириллическую раскладку выбирают в ⚙ → «Терминал».',
+    ] },
     { h: 'Диктовка (голосовой ввод)', items: [
       'Кнопка микрофона в шапке (`Ctrl+Alt+D`, клавишу можно поменять): клик — запись, второй клик — текст вставится в терминал. Метка языка на кнопке (`Ctrl+Alt+L`) переключает UK / RU / EN / AUTO. Esc отменяет запись.',
       'Аккаунты Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech или свой сервер добавляются в ⚙ → «Диктовка»; можно несколько аккаунтов одного провайдера, они чередуются или подменяют друг друга при лимите. Ключи хранятся в диспетчере учётных данных Windows. Там же словарь, замены и проверка микрофона.',
@@ -75,6 +80,9 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.75', date: '01.01.2027', items: [
+      'Исправление неверной раскладки: двойной Shift переводит набранное (ghbdtn → привет).',
+    ] },
     { v: '0.7.74', date: '01.01.2027', items: [
       'Git: коммит отмеченных файлов и отправка прямо из инструмента; инструкция по настройке — кнопка «Как настроить».',
       'Git: последний пуш и сборка на GitHub видны и для ветки, отправленной без привязки к серверу.',
@@ -228,6 +236,11 @@ const UK: Pack = {
       'JSON, порівняння JSON, Parquet, Unix-час, HTTP-клієнт, перегляд баз даних (SQLite і PostgreSQL), зовнішні плагіни з теки `plugins`.',
       'Ширину панелі можна тягнути за лівий край; кнопка «на всю робочу область» розгортає її поверх терміналу.',
     ] },
+    { h: 'Неправильна розкладка', items: [
+      'Набрали `ghbdtn` замість «привет»? Двічі швидко натисніть `Shift`: перекладеться останнє слово. Ще раз — усе, що набрано в цій розкладці підряд. Третій раз — повернути як було. Розкладка Windows перемикається слідом за текстом. Поки вікно MiniTerm активне, запитання Windows про залипання клавіш (п’ять натискань `Shift`) не з’являється.',
+      'Виправляється те, що набрано перед курсором. Після `Enter`, `Tab`, стрілок чи вставлення програма не знає, що в рядку: виділіть потрібний текст мишею й двічі натисніть `Shift` — перекладений вставиться в рядок введення.',
+      'Іншу клавішу (подвійний `Ctrl`, `Pause`), вимкнення та кириличну розкладку вибирають у ⚙ → «Термінал».',
+    ] },
     { h: 'Диктування (голосовий ввід)', items: [
       'Кнопка мікрофона в шапці (`Ctrl+Alt+D`, клавішу можна змінити): клік — запис, другий клік — текст вставиться в термінал. Мітка мови на кнопці (`Ctrl+Alt+L`) перемикає UK / RU / EN / AUTO. Esc скасовує запис.',
       'Акаунти Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech або власний сервер додаються в ⚙ → «Диктування»; можна кілька акаунтів одного провайдера, вони чергуються або підміняють один одного при ліміті. Ключі зберігаються в диспетчері облікових даних Windows. Там само словник, заміни та перевірка мікрофона.',
@@ -256,6 +269,9 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.75', date: '01.01.2027', items: [
+      'Виправлення неправильної розкладки: подвійний Shift перекладає набране (ghbdtn → привет).',
+    ] },
     { v: '0.7.74', date: '01.01.2027', items: [
       'Git: коміт позначених файлів і надсилання прямо з інструмента; інструкція з налаштування — кнопка «Як налаштувати».',
       'Git: останній пуш і збірка на GitHub видно й для гілки, надісланої без прив’язки до сервера.',
@@ -409,6 +425,11 @@ const EN: Pack = {
       'JSON, JSON diff, Parquet, Unix time, HTTP client, database viewer (SQLite and PostgreSQL), external plugins from the `plugins` folder.',
       'Drag the left edge to resize the panel; the "full work area" button expands it over the terminal.',
     ] },
+    { h: 'Wrong keyboard layout', items: [
+      'Typed `ghbdtn` meaning «привет»? Tap `Shift` twice quickly: the last word is converted. Again: everything typed in that layout in a row. A third time: back as it was. The Windows layout switches along with the text. While the MiniTerm window is active, the Windows Sticky Keys question (five presses of `Shift`) does not appear.',
+      'What was typed before the cursor is fixed. After `Enter`, `Tab`, arrows or a paste the app does not know what is in the line: select the text with the mouse and tap `Shift` twice — the converted text is typed into the input line.',
+      'Another key (double `Ctrl`, `Pause`), switching it off and the Cyrillic layout are in ⚙ → “Terminal”.',
+    ] },
     { h: 'Dictation (voice input)', items: [
       'Microphone button in the header (`Ctrl+Alt+D`, the key can be changed): click to record, click again to insert the text into the terminal. The language tag on the button (`Ctrl+Alt+L`) switches UK / RU / EN / AUTO. Esc cancels the recording.',
       'Add Groq, OpenAI, Mistral, Cloudflare Workers AI, Azure AI Speech or your own server accounts in ⚙ → "Dictation"; several accounts of one provider rotate or cover for each other on a limit. Keys are kept in the Windows Credential Manager. Vocabulary, replacements and a microphone test are there too.',
@@ -437,6 +458,9 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.75', date: '2027-01-01', items: [
+      'Wrong keyboard layout: a double Shift converts what you typed (ghbdtn → привет).',
+    ] },
     { v: '0.7.74', date: '2027-01-01', items: [
       'Git: commit the ticked files and push right from the tool; the “How to set up” button opens the instructions.',
       'Git: the last push and the GitHub build are shown also for a branch pushed without being bound to the server.',

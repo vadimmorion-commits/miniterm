@@ -86,11 +86,12 @@ import { loadExternalPlugins } from './plugins/external';
 import { decorSettings } from './decor';
 import { h as domH, btn as domBtn } from './plugins/dom';
 import { initStt, mountSttSettings } from './stt';
+import { convert, lastWordAt, runAt, retype, track, type Cyr } from './layoutfix';
 
 // ---------- UI settings ----------
 const UI_KEY = 'miniterm.ui.v1';
 const ui = { side: true, sideMin: false, copyOnSelect: true, files: false, xpMode: false, xpW: 560, xpDual: false, xpPct: 50, tools: false, wide: false, toolsW: 440, tool: 'json', fontSize: 14, sideSplit: null as number | null, debug: false, theme: 'dark' as ThemeId, bgColor: '', gamma: 0, gammaAll: true,
-  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, glSleep: false, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, tabSort: 'manual' as 'manual' | 'type' | 'alpha' };
+  uiFont: 'manrope', fontFamily: "'JetBrains Mono Variable', 'Cascadia Mono', Consolas, monospace", lineHeight: 1.2, cursorStyle: 'block' as 'block' | 'bar' | 'underline', cursorBlink: true, webgl: true, glSleep: false, scrollback: 10000, debugAt: 0, resumeMode: 'ask' as 'ask' | 'auto' | 'off', density: 'compact' as 'compact' | 'comfortable', tabsDrag: true, tabSort: 'manual' as 'manual' | 'type' | 'alpha', layoutKey: 'shift2' as 'shift2' | 'ctrl2' | 'pause' | 'off', layoutCyr: 'auto' as 'auto' | Cyr };
 try { Object.assign(ui, JSON.parse(localStorage.getItem(UI_KEY) || '{}')); } catch { /* ignore */ }
 if (!isThemeId(ui.theme)) ui.theme = 'dark';
 // the debug log writes on every cursor move: it is switched off by itself after a day so it does not stay on for months
@@ -141,6 +142,8 @@ type Pane = {
   unlisten: UnlistenFn[]; spawned: boolean; gl?: WebglAddon;
   sid: string; agent?: AgentRec; pendingResume?: string; hold?: boolean; idleCnt?: number; restore?: string; resumedAt?: number; agentAt?: number; sentAt?: number; typedAt?: number; sawWork?: boolean; toEnd?: () => void; chatAtEnd?: () => void; clocks?: string; clockAt?: number; rsAt?: number; lastData: number;
   boot?: { since: number; kind: 'shell' | 'agent'; label: string; typed: number; bytes: number; calm: number; warned?: boolean; dismissed?: boolean; badge?: HTMLElement };
+  /** What is known to be before the cursor (see layoutfix.track), and the last layout fix, to go further or back. */
+  tail?: string; fix?: { orig: string; now: string; step: 1 | 2 };
   exitTyped?: boolean; respawnedAt?: number; lastAgent?: { rec: AgentRec; at: number };
   /** Provider keys given to this pane's shell, and the label shown in the pane when the agent was started from the provider pool. */
   envKeys?: EnvKey[]; pool?: string; poolTag?: string; relaunchUntil?: number;
@@ -609,7 +612,7 @@ function resumeCommand(a: AgentRec, picker: boolean): string {
   return def ? def.resume(a.cmd, picker) : a.cmd;
 }
 /** Something other than the resume command itself was sent to the pane (dictation, snippets, palette): from now on activity is the agent's. */
-function noteInput(id: number, text: string) { const p = panes.get(id); if (!p) return; if (text.endsWith('\r')) noteSent(p); else p.typedAt = Date.now(); }
+function noteInput(id: number, text: string) { const p = panes.get(id); if (!p) return; p.tail = ''; if (text.endsWith('\r')) noteSent(p); else p.typedAt = Date.now(); }
 /** Something was sent to the agent: from now on screen activity is its work, and the "working" line is looked for anew. */
 function noteSent(p: Pane) { p.sentAt = Date.now(); p.typedAt = 0; p.sawWork = false; }
 async function runResume(p: Pane) {
@@ -875,6 +878,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     if (d === '\r') noteCommand(pane);
     if (d === '\r' || d === '\x1b[1;5F') pane.chatAtEnd?.();
     if (pane.boot && !/^\x1b\[(?:[IO]|<)/.test(d)) { pane.boot.typed += d.length; drawBoot(pane); } // typed / pasted while it is still starting
+    pane.tail = track(pane.tail ?? '', d);
     void invoke('pty_write', { id, data: d });
     if (ui.debug && !/^\x1b\[<\d+;\d+;\d+[Mm]$/.test(d)) dlog('input', { pane: id, data: /^[\x20-\x7e\u00a0-\uffff]+$/.test(d) ? '<text>' : d.slice(0, 20), len: d.length });   // typed text is never written to the log: only control sequences
   });
@@ -902,6 +906,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
     const hasText = cd.getData('text/plain').length > 0;
     if (hasImage && !hasText) {
       ev.preventDefault(); ev.stopPropagation();
+      pane.tail = '';
       void invoke('pty_write', { id, data: '\x1bv' });
     }
   }, true);
@@ -909,7 +914,7 @@ async function createPane(cwd: string, opts: { sid?: string; screen?: string; ag
   term.attachCustomKeyEventHandler(e => {
     // Shift+Enter = newline in chat TUIs (Claude Code expects ESC+CR); plain xterm would send a bare CR (= submit)
     if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.altKey) {
-      if (e.type === 'keydown') { e.preventDefault(); void invoke('pty_write', { id, data: '\x1b\r' }); }
+      if (e.type === 'keydown') { e.preventDefault(); pane.tail = ''; void invoke('pty_write', { id, data: '\x1b\r' }); }
       return false;
     }
     if (e.type !== 'keydown') return true;
@@ -947,6 +952,7 @@ async function spawnPane(pane: Pane) {
     pane.restore = undefined;
   }
   startBoot(pane, 'shell');
+  pane.tail = '';
   try {
     await invoke('pty_spawn', {
       id: pane.id, cwd: pane.cwd || null,
@@ -981,7 +987,7 @@ async function onShellExit(p: Pane) {
   const ag = p.agent ?? (p.lastAgent && Date.now() - p.lastAgent.at < 120_000 ? p.lastAgent.rec : undefined);
   void invoke('js_beat', { note: `pane ${p.id}: shell was ended from outside, restarting${ag ? ' with ' + ag.key : ''}` }).catch(() => {});
   p.term.write('\r\n\x1b[33m── ' + t('оболочка была завершена извне, запускаю заново') + ' ──\x1b[0m\r\n');
-  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined;
+  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined; p.tail = '';
   await invoke('pty_kill', { id: p.id });
   if (!panes.has(p.id)) return;
   p.lastData = 0;
@@ -1445,7 +1451,7 @@ async function relaunchPooled(o: { cwd?: string; command: string; env: EnvKey[];
   p.relaunchUntil = Date.now() + 8000;
   p.term.write('\r\n\x1b[33m── ' + t('меняю ключ: агент перезапускается и продолжает беседу') + ' ──\x1b[0m\r\n');
   p.envKeys = o.env; p.pool = o.label; showPoolBadge(p);
-  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined;
+  p.agent = undefined; p.lastAgent = undefined; p.idleCnt = 0; p.pendingResume = undefined; p.tail = '';
   await invoke('pty_kill', { id: p.id });
   if (!panes.has(p.id)) return true;
   p.lastData = 0;
@@ -1850,6 +1856,85 @@ window.addEventListener('keydown', e => {
   else if (c && s && !a && e.code === 'Space') { stop(); if ($settings.hidden && $keys.hidden) togglePhrases(); }
   else if (c && !s && !a && e.code === 'Comma') { stop(); openSettings($settings.hidden); }
 }, true);
+
+// ---------- text typed in the wrong keyboard layout (like Punto Switcher, on demand) ----------
+let layouts: string[] = [];
+void invoke<string[]>('layout_list').then(l => { layouts = l ?? []; }).catch(() => {});
+/** The Cyrillic layout to convert to: the chosen one, else the only installed one, else by the interface language. */
+function cyrLayout(): Cyr {
+  if (ui.layoutCyr !== 'auto') return ui.layoutCyr;
+  const ru = layouts.includes('ru'), uk = layouts.includes('uk');
+  return ru !== uk ? (ru ? 'ru' : 'uk') : lang === 'uk' ? 'uk' : 'ru';
+}
+function layoutHint(p: Pane, text: string) {
+  p.el.querySelector('.layhint')?.remove();
+  const el = document.createElement('div'); el.className = 'layhint'; el.textContent = text;
+  p.el.appendChild(el);
+  window.setTimeout(() => el.remove(), 3500);
+}
+let fixing = false;
+/** First press: the last word; again: the whole run typed in that layout; once more: back. A selection is converted and typed in. */
+async function fixLayout(p: Pane) {
+  if (fixing || p.asleep || !p.spawned) return;
+  const cyr = cyrLayout();
+  const tail = p.tail ?? '';
+  let next: string, fix: Pane['fix'];
+  const sel = p.term.getSelection().replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  if (sel) {
+    p.term.clearSelection();
+    next = tail + convert(sel, cyr);
+  } else if (!tail.trim()) {
+    layoutHint(p, t('Не знаю, что в строке ввода. Выделите текст мышью и нажмите ещё раз.'));
+    return;
+  } else if (p.fix && p.fix.now === tail) {
+    const { orig, step } = p.fix;
+    const from = runAt(orig);
+    if (step === 1 && from < lastWordAt(orig)) {
+      next = orig.slice(0, from) + convert(orig.slice(from), cyr);
+      fix = { orig, now: next, step: 2 };
+    } else next = orig;
+  } else {
+    const at = lastWordAt(tail);
+    next = tail.slice(0, at) + convert(tail.slice(at), cyr);
+    fix = { orig: tail, now: next, step: 1 };
+  }
+  const { back, text } = retype(tail, next);
+  if (!back && !text) return;
+  fixing = true;
+  try {
+    p.tail = next; p.fix = fix; p.typedAt = Date.now();
+    if (back) await invoke('pty_write', { id: p.id, data: '\x7f'.repeat(back) });
+    if (text) await invoke('pty_write', { id: p.id, data: text });
+    const last = /[a-zа-яёіїєґ](?=[^a-zа-яёіїєґ]*$)/i.exec(next)?.[0];
+    if (last) void invoke('layout_set', { lang: /[a-z]/i.test(last) ? 'en' : cyr }).catch(() => {});
+  } finally { fixing = false; }
+}
+{
+  // a double tap of a lone modifier: pressed and released quickly twice, with no other key or click between
+  let downAt = 0, tapAt = 0;
+  const wanted = () => ui.layoutKey === 'shift2' ? 'Shift' : ui.layoutKey === 'ctrl2' ? 'Control' : '';
+  const inTerminal = () => { const p = activePane(); return p && p.term.textarea === document.activeElement ? p : undefined; };
+  window.addEventListener('keydown', e => {
+    if (ui.layoutKey === 'pause' && e.code === 'Pause') { const p = inTerminal(); if (p) { e.preventDefault(); e.stopPropagation(); void fixLayout(p); } return; }
+    const others = [e.shiftKey && e.key !== 'Shift', e.ctrlKey && e.key !== 'Control', e.altKey, e.metaKey].some(Boolean);
+    if (e.key === wanted() && !others) { if (!e.repeat) downAt = performance.now(); }
+    else downAt = tapAt = 0;
+  }, true);
+  window.addEventListener('keyup', e => {
+    if (e.key !== wanted() || !downAt) return;
+    const now = performance.now(), quick = now - downAt < 300;
+    downAt = 0;
+    if (!quick) { tapAt = 0; return; }
+    if (tapAt && now - tapAt < 450) { tapAt = 0; const p = inTerminal(); if (p) void fixLayout(p); }
+    else tapAt = now;
+  }, true);
+  window.addEventListener('mousedown', () => { downAt = tapAt = 0; }, true);
+}
+/** Several double taps of Shift would open the Windows Sticky Keys question: its shortcut is off while the app has the keyboard. */
+function guardSticky(focused = document.hasFocus()) { void invoke('sticky_guard', { on: focused && ui.layoutKey === 'shift2' }).catch(() => {}); }
+window.addEventListener('focus', () => guardSticky(true));
+window.addEventListener('blur', () => guardSticky(false));
+guardSticky();
 
 // ---------- quick phrases ----------
 const activePane = () => { const tab = tabs[activeTab]; return tab ? panes.get(tab.active) : undefined; };
@@ -2274,6 +2359,10 @@ $glSleep.onchange = () => {
 };
 $scrollSel.onchange = () => { ui.scrollback = Number($scrollSel.value) || 10000; saveUi(); for (const p of panes.values()) p.term.options.scrollback = ui.scrollback; };
 $csOn.onchange = () => { ui.copyOnSelect = $csOn.checked; saveUi(); };
+const $layKey = document.getElementById('layKeySel') as HTMLSelectElement;
+$layKey.value = ui.layoutKey; $layKey.onchange = () => { ui.layoutKey = $layKey.value as typeof ui.layoutKey; saveUi(); guardSticky(); };
+const $layCyr = document.getElementById('layCyrSel') as HTMLSelectElement;
+$layCyr.value = ui.layoutCyr; $layCyr.onchange = () => { ui.layoutCyr = $layCyr.value as typeof ui.layoutCyr; saveUi(); };
 $resumeSel.onchange = () => { ui.resumeMode = $resumeSel.value as typeof ui.resumeMode; saveUi(); };
 document.querySelectorAll<HTMLElement>('#cursorSeg .segb').forEach(b => { b.onclick = () => { ui.cursorStyle = b.dataset.v as typeof ui.cursorStyle; applyLook(); }; });
 document.querySelectorAll<HTMLElement>('#densSeg .segb').forEach(b => { b.onclick = () => { ui.density = b.dataset.v as typeof ui.density; applyLook(); }; });
