@@ -75,6 +75,10 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.74', date: '01.01.2027', items: [
+      'Git: коммит отмеченных файлов и отправка прямо из инструмента; инструкция по настройке — кнопка «Как настроить».',
+      'Git: последний пуш и сборка на GitHub видны и для ветки, отправленной без привязки к серверу.',
+    ] },
     { v: '0.7.71', date: '31.12.2026', items: [
       'Правый клик по вкладке → «Усыпить»: процессы останавливаются и освобождают память, вкладка остаётся в списке. «Разбудить» открывает ту же папку и продолжает разговор агента. Спящие вкладки остаются спящими и после перезапуска.',
       '«Провайдеры и ключи» (ключи LLM-провайдеров и запуск агентов) теперь есть у всех; удалить и поставить снова: ⚙ → «Система».',
@@ -252,6 +256,10 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.74', date: '01.01.2027', items: [
+      'Git: коміт позначених файлів і надсилання прямо з інструмента; інструкція з налаштування — кнопка «Як налаштувати».',
+      'Git: останній пуш і збірка на GitHub видно й для гілки, надісланої без прив’язки до сервера.',
+    ] },
     { v: '0.7.71', date: '31.12.2026', items: [
       'Правий клік по вкладці → «Приспати»: процеси зупиняються та звільняють пам’ять, вкладка лишається в списку. «Розбудити» відкриває ту саму теку й продовжує розмову агента. Приспані вкладки лишаються приспаними й після перезапуску.',
       '«Провайдери та ключі» (ключі LLM-провайдерів і запуск агентів) тепер є в усіх; видалити й поставити знову: ⚙ → «Система».',
@@ -429,6 +437,10 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.74', date: '2027-01-01', items: [
+      'Git: commit the ticked files and push right from the tool; the “How to set up” button opens the instructions.',
+      'Git: the last push and the GitHub build are shown also for a branch pushed without being bound to the server.',
+    ] },
     { v: '0.7.71', date: '2026-12-31', items: [
       'Right-click a tab → “Put to sleep”: its processes stop and free the memory, the tab stays in the list. “Wake up” opens the same folder and continues the agent’s conversation. Sleeping tabs stay asleep after a restart.',
       '“Providers and keys” (LLM provider keys and agent launch) is now included for everyone; remove and re-install in ⚙ → "System".',
