@@ -2389,8 +2389,8 @@ void invoke<{ version: string; channel: string; built: number }>('app_info').the
   appChannel = i.channel;
   if (i.channel === 'prod') {
     window.setTimeout(() => void checkUpdate(false), 4000);
-    // Then simply every 2 hours.
-    window.setInterval(() => { if (!pendingUpd) void checkUpdate(false); }, 2 * 3600 * 1000);
+    // Then simply every 2 hours, also with an offer already shown: a newer release replaces it.
+    window.setInterval(() => void checkUpdate(false), 2 * 3600 * 1000);
   }
 }).catch(() => { /* not in tauri */ });
 
@@ -2411,6 +2411,7 @@ function notesForLang(body: string): string {
   }
   return txt.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').trim();
 }
+let updBusy = false;
 async function offerUpdate(u: UpdInfo) {
   if (!u.asset_url) { $updStatus.textContent = t('v{v}: в релизе нет exe-файла', { v: u.latest }); return; }
   const notes = notesForLang(u.notes).slice(0, 700);
@@ -2418,25 +2419,41 @@ async function offerUpdate(u: UpdInfo) {
     t('Сейчас v{cur}. Приложение закроется, скачает обновление с GitHub и запустится само.', { cur: u.current }) + (notes ? '\n\n' + notes : ''), t('Обновить и перезапустить'));
   if (!ok) return;
   $updStatus.textContent = t('Скачиваю…');
+  // The header button is what the user sees: without progress there it looks like nothing happened.
+  $updBtn.disabled = true; $updBtn.textContent = '⬇ ' + t('Скачиваю…');
   try {
     await invoke('apply_update', { assetUrl: u.asset_url });
     saveNow(); await saveScreens();
     await win.destroy();
-  } catch (e) { $updStatus.textContent = '✗ ' + tErr(e); }
+  } catch (e) {
+    $updStatus.textContent = '✗ ' + tErr(e);
+    $updBtn.disabled = false; $updBtn.textContent = `⬆ ${u.latest}`;
+    await confirmDialog(t('Не удалось обновить'), tErr(e), 'OK');
+  }
+}
+/** The header button: the offer may be hours old, so ask GitHub again and go straight to the newest release. */
+async function updateNow() {
+  if (updBusy || !pendingUpd) return;
+  updBusy = true;
+  try {
+    await checkUpdate(false);
+    await offerUpdate(pendingUpd);
+  } finally { updBusy = false; }
 }
 async function checkUpdate(manual: boolean) {
   if (manual) $updStatus.textContent = t('Проверяю…');
   try {
     const u = await invoke<UpdInfo>('check_update');
+    if ($updBtn.disabled) return;
     if (u.newer) {
       pendingUpd = u;
       $updBtn.hidden = false; $updBtn.textContent = `⬆ ${u.latest}`; $updBtn.title = t('Доступно обновление: {v}', { v: u.latest });
       $updStatus.textContent = t('Доступна {v}', { v: u.latest });
-      if (manual) await offerUpdate(u);
+      if (manual && !updBusy) { updBusy = true; try { await offerUpdate(u); } finally { updBusy = false; } }
     } else if (manual) $updStatus.textContent = t('Установлена последняя версия (v{v})', { v: u.current });
   } catch (e) { if (manual) $updStatus.textContent = '✗ ' + tErr(e); }
 }
-$updBtn.onclick = () => { if (pendingUpd) void offerUpdate(pendingUpd); };
+$updBtn.onclick = () => void updateNow();
 document.getElementById('updCheck')!.onclick = () => void checkUpdate(true);
 
 document.getElementById('fsPlus')!.onclick = () => setFont(ui.fontSize + 1);

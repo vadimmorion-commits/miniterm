@@ -88,6 +88,7 @@ export const D: Dict = {
   'Сейчас v{cur}. Приложение закроется, скачает обновление с GitHub и запустится само.': { uk: 'Зараз v{cur}. Застосунок закриється, завантажить оновлення з GitHub і запуститься сам.', en: 'Currently v{cur}. The app will close, download the update from GitHub and restart by itself.' },
   'Обновить и перезапустить': { uk: 'Оновити й перезапустити', en: 'Update and restart' },
   'Скачиваю…': { uk: 'Завантажую…', en: 'Downloading…' },
+  'Не удалось обновить': { uk: 'Не вдалося оновити', en: 'Update failed' },
   'Проверяю…': { uk: 'Перевіряю…', en: 'Checking…' },
   'Доступно обновление: {v}': { uk: 'Доступне оновлення: {v}', en: 'Update available: {v}' },
   'Доступна {v}': { uk: 'Доступна {v}', en: '{v} available' },

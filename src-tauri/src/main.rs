@@ -1905,7 +1905,11 @@ fn do_apply_update(asset_url: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn apply_update(asset_url: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || do_apply_update(asset_url)).await.map_err(|e| e.to_string())?
+    let r = tauri::async_runtime::spawn_blocking(move || do_apply_update(asset_url)).await.map_err(|e| e.to_string())?;
+    if let Err(e) = &r {
+        ulog(&format!("apply failed: {e}"));
+    }
+    r
 }
 
 #[tauri::command]

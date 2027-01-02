@@ -243,3 +243,19 @@ test('настройки: экспорт берёт только настрой�
   expect(layout).not.toContain('bad');
   expect(errors).toEqual([]);
 });
+
+test('обновление: кнопка в шапке берёт самый новый релиз, а не найденный раньше, и показывает загрузку', async ({ page }) => {
+  await openApp(page, { ui });
+  await page.evaluate(() => (window as any).__mt.override('check_update', () => ({ current: '0.7.1', latest: '9.9.9', newer: true, notes: '', asset_url: 'https://github.com/x/y/releases/download/v9.9.9/miniterm.exe', page: '' })));
+  await openSettings(page, 'system');
+  await page.locator('#updCheck').click();
+  await page.locator('.cdlg .btn', { hasText: 'Отмена' }).click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => (window as any).__mt.override('check_update', () => ({ current: '0.7.1', latest: '9.9.10', newer: true, notes: '', asset_url: 'https://github.com/x/y/releases/download/v9.9.10/miniterm.exe', page: '' })));
+  await page.evaluate(() => (window as any).__mt.override('apply_update', () => new Promise(() => {})));
+  await page.locator('#btnUpd').click();
+  await expect(page.locator('.cdlg')).toContainText('9.9.10');
+  await page.locator('.cdlg .btn', { hasText: 'Обновить и перезапустить' }).click();
+  await expect(page.locator('#btnUpd')).toBeDisabled();
+  await expect(page.locator('#btnUpd')).toContainText('Скачиваю');
+});

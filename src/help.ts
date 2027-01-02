@@ -80,6 +80,9 @@ const RU: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.76', date: '02.01.2027', items: [
+      'Обновление сразу ставит самую новую версию, а на кнопке видно, что идёт загрузка.',
+    ] },
     { v: '0.7.75', date: '01.01.2027', items: [
       'Исправление неверной раскладки: двойной Shift переводит набранное (ghbdtn → привет).',
     ] },
@@ -269,6 +272,9 @@ const UK: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.76', date: '02.01.2027', items: [
+      'Оновлення одразу ставить найновішу версію, а на кнопці видно, що триває завантаження.',
+    ] },
     { v: '0.7.75', date: '01.01.2027', items: [
       'Виправлення неправильної розкладки: подвійний Shift перекладає набране (ghbdtn → привет).',
     ] },
@@ -458,6 +464,9 @@ const EN: Pack = {
     ] },
   ],
   rel: [
+    { v: '0.7.76', date: '2027-01-02', items: [
+      'The update goes straight to the newest version, and the button shows that it is downloading.',
+    ] },
     { v: '0.7.75', date: '2027-01-01', items: [
       'Wrong keyboard layout: a double Shift converts what you typed (ghbdtn → привет).',
     ] },
